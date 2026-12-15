@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Today's spend",
+    "description": "Shows estimated CNY spend below the message composer and opens a popover with today, last-7-days, and this-month views, daily bars, per-purpose and per-model breakdowns, and daily/monthly budgets. The ledger keeps session-log usage plus live model calls outside session logs (auto-review, session titles, …) and persists under the DSH home. Defaults: ¥5/day and ¥100/month; set either to 0 to hide it. History is priced with the configured DeepSeek list prices; public holidays, images, and unpriced models are not included. Turn the plugin off to remove the strip, ledger updates, and both spend tools."
+  }
+}

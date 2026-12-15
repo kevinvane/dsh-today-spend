@@ -1,0 +1,828 @@
+/**
+ * Client half of the today-spend bundle: a compact composer-dock strip that
+ * shows today's estimated DeepSeek API spend. Clicking it opens a host-style
+ * popover with today / 7-day / month views, budgets, a daily bar chart, and
+ * per-purpose and per-model breakdowns served by `/api/today-spend`.
+ */
+window.__ModuleLoader__.load({
+  id: '@local/today-spend',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+
+    const NS = 'today-spend'
+    const ROUTE = 'api/today-spend'
+    const REFRESH_MS = 30_000
+
+    const dictionaries = {
+      en: {
+        'label': "Today's spend",
+        'hint': 'Estimated spend today; click for details and budgets',
+        'loading': 'Loading spend…',
+        'error': 'Spend unavailable',
+        'retry': 'Retry',
+        'refresh': 'Refresh',
+        'refreshing': 'Refreshing…',
+        'period.peak': 'Now: peak',
+        'period.offpeak': 'Now: off-peak',
+        'stale': 'Update failed; showing the last result',
+        'pill.over': 'over budget',
+        'section.budgets': 'Budgets',
+        'heading.today': 'Today',
+        'heading.week': 'Last 7 days',
+        'heading.month': 'This month',
+        'tab.today': 'Today',
+        'tab.week': '7 days',
+        'tab.month': 'Month',
+        'budget.daily': 'Today\'s budget',
+        'budget.monthly': 'This month\'s budget',
+        'budget.over': 'Over by {amount}',
+        'section.purposes': 'By purpose',
+        'section.models': 'By model',
+        'chart.title': 'Daily spend',
+        'chart.peak': 'Peak {amount} · {date}',
+        'purpose.assistant': 'Chat',
+        'purpose.compaction': 'Compaction',
+        'purpose.auto-review': 'Auto-review',
+        'purpose.session-title': 'Title',
+        'purpose.timeline-report': 'Timeline',
+        'purpose.other': 'Other',
+        'tokens': '{tokens} tokens',
+        'sessions': '{count} sessions',
+        'calls': '{count} calls',
+        'input': 'Input',
+        'cacheHit': 'Cache hit',
+        'output': 'Output',
+        'updated': 'Updated {time}',
+        'note': 'Estimated from DeepSeek list prices. Public holidays are not applied.',
+        'noUsage': 'No model usage yet in this range.',
+        'unpriced': '{tokens} tokens used an unpriced model and are excluded from the amount.',
+        'failedLogs': '{count} session logs could not be read; the amount may be low.',
+        'coverage.liveSince': 'Calls outside session logs (auto-review, titles, …) are counted from {date}.',
+        'readError': 'Could not read spend.',
+      },
+      zh: {
+        'label': '今日消耗',
+        'hint': '今日估算消耗，点击查看明细与预算',
+        'loading': '正在读取…',
+        'error': '暂时无法读取',
+        'retry': '重试',
+        'refresh': '刷新',
+        'refreshing': '刷新中…',
+        'period.peak': '当前：高峰时段',
+        'period.offpeak': '当前：空闲时段',
+        'stale': '更新失败，显示上次结果',
+        'pill.over': '超预算',
+        'section.budgets': '预算',
+        'heading.today': '今日消耗',
+        'heading.week': '近 7 天消耗',
+        'heading.month': '本月消耗',
+        'tab.today': '今日',
+        'tab.week': '7 天',
+        'tab.month': '本月',
+        'budget.daily': '今日预算',
+        'budget.monthly': '本月预算',
+        'budget.over': '超出 {amount}',
+        'section.purposes': '按用途',
+        'section.models': '按模型',
+        'chart.title': '每日消耗',
+        'chart.peak': '峰值 {amount} · {date}',
+        'purpose.assistant': '对话',
+        'purpose.compaction': '压缩摘要',
+        'purpose.auto-review': '自动审查',
+        'purpose.session-title': '标题生成',
+        'purpose.timeline-report': '时间线报告',
+        'purpose.other': '其他',
+        'tokens': '{tokens} tokens',
+        'sessions': '{count} 个会话',
+        'calls': '{count} 次调用',
+        'input': '输入',
+        'cacheHit': '缓存命中',
+        'output': '输出',
+        'updated': '更新于 {time}',
+        'note': '按 DeepSeek 官方价格估算，未调整中国法定节假日。',
+        'noUsage': '这个范围内还没有模型用量。',
+        'unpriced': '另有 {tokens} tokens 属于未定价模型，未计入金额。',
+        'failedLogs': '{count} 个会话日志读取失败，金额可能偏低。',
+        'coverage.liveSince': '自动审查、标题生成等会话外调用自 {date} 起计入。',
+        'readError': '用量读取失败。',
+      },
+    }
+
+    const style = {
+      anchor: {
+        position: 'relative',
+        display: 'inline-flex',
+        minWidth: 0,
+        fontSize: 'calc(var(--dsh-content-font-size-secondary, 13px) - 1px)',
+        lineHeight: 'calc(20px + var(--dsh-content-font-delta-secondary, 0px))',
+      },
+      trigger: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '6px',
+        boxSizing: 'border-box',
+        maxWidth: '100%',
+        padding: '1px 8px',
+        border: 'none',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-tertiary)',
+        font: 'inherit',
+        fontVariantNumeric: 'tabular-nums',
+        lineHeight: 'inherit',
+        whiteSpace: 'nowrap',
+        cursor: 'pointer',
+      },
+      label: {
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+      },
+      amount: {
+        flex: '0 0 auto',
+        fontWeight: '600',
+        fontVariantNumeric: 'tabular-nums',
+        whiteSpace: 'nowrap',
+      },
+      amountMuted: {
+        flex: '0 0 auto',
+        color: 'var(--dsw-alias-label-tertiary)',
+        fontWeight: '400',
+        whiteSpace: 'nowrap',
+      },
+      card: {
+        position: 'absolute',
+        bottom: 'calc(100% + 8px)',
+        right: 0,
+        zIndex: 1100,
+        boxSizing: 'border-box',
+        width: 'min(380px, calc(100vw - 24px))',
+        maxHeight: 'min(540px, calc(100dvh - 160px))',
+        overflowX: 'hidden',
+        overflowY: 'auto',
+        padding: '16px',
+        border: 0,
+        borderRadius: 'var(--dsw-radius-lg)',
+        background: 'var(--dsw-specific-menu)',
+        backdropFilter: 'var(--dsw-menu-backdrop-filter)',
+        boxShadow: 'var(--dsw-elevation-prominent)',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontSize: '12px',
+        lineHeight: '18px',
+        textAlign: 'left',
+        cursor: 'default',
+        outline: 'none',
+      },
+      headRow: {
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '12px',
+      },
+      title: { color: 'var(--dsw-alias-label-primary)', fontSize: '13px', fontWeight: '600' },
+      badge: {
+        padding: '0 7px',
+        borderRadius: '999px',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        color: 'var(--dsw-alias-label-tertiary)',
+        fontSize: '11px',
+        lineHeight: '17px',
+        whiteSpace: 'nowrap',
+      },
+      status: {
+        flex: '0 0 auto',
+        fontSize: '11px',
+        fontWeight: '500',
+        whiteSpace: 'nowrap',
+      },
+      chevron: {
+        flex: 'none',
+        opacity: 0.65,
+        transition: 'transform 120ms ease',
+      },
+      tabs: {
+        display: 'flex',
+        gap: '2px',
+        marginTop: '10px',
+        padding: '2px',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'var(--dsw-alias-bg-layer-2)',
+      },
+      tab: {
+        flex: '1 1 0',
+        padding: '2px 6px',
+        border: 'none',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-tertiary)',
+        font: 'inherit',
+        fontSize: '12px',
+        lineHeight: '18px',
+        cursor: 'pointer',
+      },
+      tabActive: {
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-label-primary)',
+        fontWeight: '600',
+      },
+      amountBig: {
+        marginTop: '10px',
+        color: 'var(--dsw-alias-label-primary)',
+        fontSize: '24px',
+        fontWeight: '650',
+        letterSpacing: '0.2px',
+        fontVariantNumeric: 'tabular-nums',
+      },
+      muted: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '12px' },
+      divider: {
+        height: 0,
+        margin: '10px 0',
+        borderTop: '0.5px solid var(--dsw-alias-border-l2)',
+      },
+      budgetRow: { marginTop: '8px' },
+      budgetHead: {
+        display: 'flex',
+        alignItems: 'baseline',
+        justifyContent: 'space-between',
+        gap: '12px',
+        fontSize: '12px',
+      },
+      budgetLabel: { color: 'var(--dsw-alias-label-tertiary)' },
+      budgetValue: { color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' },
+      budgetTrack: {
+        height: '4px',
+        marginTop: '4px',
+        borderRadius: '999px',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        overflow: 'hidden',
+      },
+      budgetFill: { height: '100%', borderRadius: '999px' },
+      sectionTitle: {
+        marginTop: '12px',
+        marginBottom: '3px',
+        color: 'var(--dsw-alias-label-tertiary)',
+        fontSize: '11px',
+      },
+      row: {
+        display: 'flex',
+        alignItems: 'baseline',
+        justifyContent: 'space-between',
+        gap: '12px',
+        lineHeight: '20px',
+      },
+      rowLabel: {
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        color: 'var(--dsw-alias-label-secondary)',
+      },
+      rowValue: {
+        flex: '0 0 auto',
+        color: 'var(--dsw-alias-label-primary)',
+        fontVariantNumeric: 'tabular-nums',
+        whiteSpace: 'nowrap',
+      },
+      chartLabels: {
+        display: 'flex',
+        gap: '3px',
+        marginTop: '2px',
+      },
+      chartLabel: {
+        flex: '1 1 0',
+        textAlign: 'center',
+        color: 'var(--dsw-alias-label-tertiary)',
+        fontSize: '10px',
+        lineHeight: '14px',
+        fontVariantNumeric: 'tabular-nums',
+        whiteSpace: 'nowrap',
+      },
+      visuallyHidden: {
+        position: 'absolute',
+        width: '1px',
+        height: '1px',
+        overflow: 'hidden',
+        clip: 'rect(0 0 0 0)',
+        whiteSpace: 'nowrap',
+      },
+      chartHeader: {
+        display: 'flex',
+        alignItems: 'baseline',
+        justifyContent: 'space-between',
+        gap: '12px',
+        marginTop: '12px',
+      },
+      chart: {
+        display: 'flex',
+        alignItems: 'flex-end',
+        gap: '3px',
+        height: '44px',
+        marginTop: '6px',
+      },
+      chartCol: {
+        flex: '1 1 0',
+        height: '100%',
+        display: 'flex',
+        alignItems: 'flex-end',
+      },
+      chartBar: {
+        width: '100%',
+        minHeight: '2px',
+        borderRadius: '2px',
+        background: 'var(--dsw-alias-brand-primary)',
+      },
+      modelName: {
+        color: 'var(--dsw-alias-label-primary)',
+        fontSize: '12px',
+        fontWeight: '600',
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      },
+      footerRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '6px' },
+      linkButton: {
+        padding: '4px 6px',
+        margin: '-4px -6px',
+        border: 'none',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'transparent',
+        color: 'var(--dsw-alias-brand-primary)',
+        font: 'inherit',
+        fontSize: '12px',
+        cursor: 'pointer',
+      },
+      linkButtonBusy: { opacity: 0.55, cursor: 'default' },
+      error: { color: 'var(--dsw-alias-state-error-primary)' },
+      warn: { color: 'var(--dsw-alias-state-warn-primary)' },
+      brand: { color: 'var(--dsw-alias-brand-primary)' },
+    }
+
+    /**
+     * Format a CNY amount at a useful precision for very small spends.
+     * @param {number} amount - CNY amount.
+     * @returns {string} display text.
+     */
+    function money(amount) {
+      if (!Number.isFinite(amount)) return '—'
+      const digits = amount >= 1 ? 2 : amount >= 0.01 ? 3 : amount >= 0.0001 ? 4 : 6
+      return `¥${amount.toFixed(digits)}`
+    }
+
+    /**
+     * Format a token count compactly.
+     * @param {number} count - token count.
+     * @returns {string} display text.
+     */
+    function tokens(count) {
+      if (!Number.isFinite(count)) return '0'
+      if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(2)}M`
+      if (count >= 1_000) return `${(count / 1_000).toFixed(1)}K`
+      return String(count)
+    }
+
+    /**
+     * Beijing calendar date of one instant, matching the Host's day buckets.
+     * @param {number} time - epoch milliseconds.
+     * @returns {string} YYYY-MM-DD.
+     */
+    function beijingDate(time) {
+      return new Date(time + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    }
+
+    /**
+     * Short model label derived from its id.
+     * @param {string} model - provider model id.
+     * @returns {string} display label.
+     */
+    function modelLabel(model) {
+      if (model === 'deepseek-flash') return 'DeepSeek Flash'
+      if (model === 'deepseek-v4-pro') return 'DeepSeek V4 Pro'
+      return model
+    }
+
+    /** @param {string} purpose - stored purpose id. @param {Function} t - translator. @returns {string} display label. */
+    function purposeLabel(purpose, t) {
+      const known = ['assistant', 'compaction', 'auto-review', 'session-title', 'timeline-report']
+      return t(`purpose.${known.includes(purpose) ? purpose : 'other'}`)
+    }
+
+    /**
+     * Accept both the v2 snapshot and the v1 flat snapshot while a page reload
+     * crosses a plugin update.
+     * @param {unknown} raw - decoded response.
+     * @returns {object} a v2-shaped snapshot.
+     */
+    function normalizeSnapshot(raw) {
+      if (raw !== null && typeof raw === 'object' && raw.ranges !== undefined && raw.ranges?.today !== undefined) {
+        return {
+          ...raw,
+          currency: raw.currency ?? 'CNY',
+          period: raw.period ?? 'offpeak',
+          coverage: raw.coverage ?? {},
+          daily: Array.isArray(raw.daily) ? raw.daily : [],
+          budgets: raw.budgets ?? {
+            daily: { limitCNY: 0, spentCNY: 0, ratio: 0 },
+            monthly: { limitCNY: 0, spentCNY: 0, ratio: 0 },
+          },
+        }
+      }
+      if (raw !== null && typeof raw === 'object' && typeof raw.totalCNY === 'number') {
+        const today = {
+          from: raw.day,
+          to: raw.day,
+          totalCNY: raw.totalCNY,
+          totalTokens: raw.totalTokens ?? 0,
+          inputTokens: raw.inputTokens ?? 0,
+          cacheHitTokens: raw.cacheHitTokens ?? 0,
+          cacheWriteTokens: raw.cacheWriteTokens ?? 0,
+          outputTokens: raw.outputTokens ?? 0,
+          calls: raw.calls ?? 0,
+          sessions: raw.sessions ?? 0,
+          unpricedTokens: raw.unpricedTokens ?? 0,
+          models: Array.isArray(raw.models) ? raw.models : [],
+          purposes: Array.isArray(raw.purposes) ? raw.purposes : [],
+        }
+        return {
+          ...raw,
+          currency: raw.currency ?? 'CNY',
+          period: raw.period ?? 'offpeak',
+          coverage: raw.coverage ?? {},
+          ranges: { today, week: today, month: today },
+          daily: [{ day: raw.day, totalCNY: today.totalCNY, tokens: today.totalTokens, calls: today.calls }],
+          budgets: {
+            daily: { limitCNY: 0, spentCNY: today.totalCNY, ratio: 0 },
+            monthly: { limitCNY: 0, spentCNY: today.totalCNY, ratio: 0 },
+          },
+        }
+      }
+      throw new Error('invalid snapshot')
+    }
+
+    /**
+     * Read the Host snapshot once.
+     * @param {AbortSignal} signal - cancellation for this request.
+     * @returns {Promise<object>} the snapshot.
+     */
+    async function readSnapshot(signal) {
+      const response = await fetch(ROUTE, { signal, headers: { accept: 'application/json' } })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return normalizeSnapshot(await response.json())
+    }
+
+    /**
+     * One budget progress row.
+     * @param {{ label: string, budget: { limitCNY: number, spentCNY: number, ratio: number }, t: Function }} props - row props.
+     */
+    function BudgetBar({ label, budget, t }) {
+      if (!(budget.limitCNY > 0)) return null
+      const over = budget.ratio >= 1
+      const warn = !over && budget.ratio >= 0.8
+      const color = over
+        ? 'var(--dsw-alias-state-error-primary)'
+        : warn
+          ? 'var(--dsw-alias-state-warn-primary)'
+          : 'var(--dsw-alias-brand-primary)'
+      const percent = Math.round(budget.ratio * 1000) / 10
+      return h('div', { style: style.budgetRow },
+        h('div', { style: style.budgetHead },
+          h('span', { style: style.budgetLabel }, label),
+          h('span', { style: { ...style.budgetValue, ...(over ? style.error : warn ? style.warn : null) } },
+            `${money(budget.spentCNY)} / ${money(budget.limitCNY)} · ${percent}%`),
+        ),
+        h('div', {
+          style: style.budgetTrack,
+          role: 'progressbar',
+          'aria-label': label,
+          'aria-valuemin': 0,
+          'aria-valuemax': budget.limitCNY,
+          'aria-valuenow': Math.min(budget.spentCNY, budget.limitCNY),
+          'aria-valuetext': `${money(budget.spentCNY)} / ${money(budget.limitCNY)}`,
+        },
+          h('div', { style: { ...style.budgetFill, width: `${Math.min(100, Math.max(0, budget.ratio * 100))}%`, background: color } }),
+        ),
+        over
+          ? h('div', { style: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '11px', marginTop: '2px' } },
+            t('budget.over', { amount: money(budget.spentCNY - budget.limitCNY) }))
+          : null,
+      )
+    }
+
+    /**
+     * Daily bars for the selected week or month.
+     * @param {{ daily: object[], from: string, to: string, t: Function }} props - chart props.
+     */
+    function DailyChart({ daily, from, to, t }) {
+      const days = daily.filter(day => day.day >= from && day.day <= to)
+      if (days.length === 0) return null
+      const max = Math.max(...days.map(day => day.totalCNY), 0)
+      if (!(max > 0)) return null
+      let peak = days[0]
+      for (const day of days) if (day.totalCNY > peak.totalCNY) peak = day
+      const week = days.length <= 7
+      return h('div', null,
+        h('div', { style: style.chartHeader },
+          h('span', { style: style.muted }, t('chart.title')),
+          h('span', { style: style.muted }, t('chart.peak', { amount: money(peak.totalCNY), date: peak.day })),
+        ),
+        h('div', { style: style.chart, 'aria-hidden': true },
+          days.map(day => h('div', {
+            key: day.day,
+            style: style.chartCol,
+            title: `${day.day} ${money(day.totalCNY)}`,
+          }, day.totalCNY > 0
+            ? h('div', {
+              style: {
+                ...style.chartBar,
+                height: `${Math.max(2, (day.totalCNY / max) * 100)}%`,
+                opacity: day.day === peak.day ? 1 : 0.4,
+              },
+            })
+            : null)),
+        ),
+        h('div', { style: week ? style.chartLabels : { ...style.chartLabels, justifyContent: 'space-between' }, 'aria-hidden': true },
+          week
+            ? days.map(day => h('span', { key: day.day, style: style.chartLabel }, day.day.slice(5)))
+            : [days[0], days[days.length - 1]].map((day, index) => h('span', {
+              key: `${day.day}-${index}`,
+              style: { ...style.chartLabel, flex: '0 0 auto' },
+            }, day.day.slice(5))),
+        ),
+        h('div', { style: style.visuallyHidden, role: 'list', 'aria-label': t('chart.title') },
+          days.map(day => h('div', { key: day.day, role: 'listitem' },
+            `${day.day} ${money(day.totalCNY)}`)),
+        ),
+      )
+    }
+
+    /**
+     * One ambient composer-dock strip plus its expandable breakdown card.
+     * @param {{ t: (key: string, params?: Record<string, string>) => string }} props - locale seat.
+     */
+    function TodaySpend({ t }) {
+      const [result, setResult] = React.useState({ status: 'loading' })
+      const [open, setOpen] = React.useState(false)
+      const [hovered, setHovered] = React.useState(false)
+      const [refreshing, setRefreshing] = React.useState(false)
+      const [period, setPeriod] = React.useState('today')
+      const [attempt, setAttempt] = React.useState(0)
+      const rootRef = React.useRef(null)
+      const triggerRef = React.useRef(null)
+      const cardRef = React.useRef(null)
+
+      React.useEffect(() => {
+        const controller = new AbortController()
+        let alive = true
+        const load = async () => {
+          try {
+            const value = await readSnapshot(controller.signal)
+            if (alive) setResult({ status: 'ready', value })
+          } catch (error) {
+            if (!alive || error?.name === 'AbortError') return
+            setResult(previous => previous.status === 'ready'
+              ? { status: 'ready', value: previous.value, error: error?.message ?? String(error) }
+              : { status: 'error', error: error?.message ?? String(error) })
+          } finally {
+            if (alive) setRefreshing(false)
+          }
+        }
+        void load()
+        const timer = setInterval(() => { void load() }, REFRESH_MS)
+        const onFocus = () => { void load() }
+        window.addEventListener('focus', onFocus)
+        return () => {
+          alive = false
+          controller.abort()
+          clearInterval(timer)
+          window.removeEventListener('focus', onFocus)
+        }
+      }, [attempt])
+
+      React.useEffect(() => {
+        if (!open || cardRef.current === null) return undefined
+        const frame = window.requestAnimationFrame(() => { cardRef.current?.focus() })
+        return () => { window.cancelAnimationFrame(frame) }
+      }, [open])
+
+      React.useEffect(() => {
+        if (!open) return undefined
+        const onPointerDown = (event) => {
+          if (rootRef.current !== null && !rootRef.current.contains(event.target)) setOpen(false)
+        }
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') return
+          setOpen(false)
+          triggerRef.current?.focus()
+        }
+        document.addEventListener('mousedown', onPointerDown)
+        document.addEventListener('keydown', onKeyDown)
+        return () => {
+          document.removeEventListener('mousedown', onPointerDown)
+          document.removeEventListener('keydown', onKeyDown)
+        }
+      }, [open])
+
+      const value = result.status === 'ready' ? result.value : undefined
+      const failed = result.status === 'error' || (result.status === 'ready' && result.error !== undefined)
+      const today = value?.ranges?.today
+      const selected = value?.ranges?.[period] ?? today
+      const models = Array.isArray(selected?.models) ? selected.models : []
+      const purposes = Array.isArray(selected?.purposes) ? selected.purposes : []
+      const daily = Array.isArray(value?.daily) ? value.daily : []
+      const dailyBudget = value?.budgets?.daily
+      const monthlyBudget = value?.budgets?.monthly
+      const dailyOver = dailyBudget !== undefined && dailyBudget.limitCNY > 0 && dailyBudget.ratio >= 1
+      const dailyWarn = dailyBudget !== undefined && dailyBudget.limitCNY > 0 && dailyBudget.ratio >= 0.8 && !dailyOver
+      const amountColor = dailyOver
+        ? 'var(--dsw-alias-state-error-primary)'
+        : dailyWarn
+          ? 'var(--dsw-alias-state-warn-primary)'
+          : 'var(--dsw-alias-label-primary)'
+      const summary = today === undefined
+        ? (result.status === 'error' ? t('error') : t('loading'))
+        : `≈${money(today.totalCNY)}`
+      const active = open || hovered
+      const heading = t(`heading.${period}`)
+      const stale = failed && value !== undefined
+      const hasDailyBudget = dailyBudget !== undefined && dailyBudget.limitCNY > 0
+      const hasMonthlyBudget = monthlyBudget !== undefined && monthlyBudget.limitCNY > 0
+      const pillStatus = dailyOver
+        ? t('pill.over')
+        : dailyWarn
+          ? `${Math.round(dailyBudget.ratio * 1000) / 10}%`
+          : null
+      const pillStatusColor = dailyOver
+        ? 'var(--dsw-alias-state-error-primary)'
+        : dailyWarn
+          ? 'var(--dsw-alias-state-warn-primary)'
+          : null
+
+      const requestRefresh = () => {
+        if (refreshing) return
+        setRefreshing(true)
+        setAttempt(current => current + 1)
+      }
+
+      const trigger = h('button', {
+        ref: triggerRef,
+        type: 'button',
+        style: {
+          ...style.trigger,
+          background: active ? 'var(--dsw-alias-interactive-bg-hover)' : 'transparent',
+          color: active ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-label-tertiary)',
+        },
+        'aria-expanded': open,
+        'aria-haspopup': 'dialog',
+        title: t('hint'),
+        onMouseEnter: () => { setHovered(true) },
+        onMouseLeave: () => { setHovered(false) },
+        onClick: () => { setOpen(current => !current) },
+      },
+        h('span', { style: style.label }, t('label')),
+        h('span', {
+          style: today === undefined
+            ? style.amountMuted
+            : { ...style.amount, color: amountColor },
+        }, summary),
+        pillStatus !== null
+          ? h('span', { style: { ...style.status, color: pillStatusColor } }, pillStatus)
+          : null,
+        stale
+          ? h('span', { style: { ...style.status, color: 'var(--dsw-alias-state-warn-primary)' }, title: t('stale') }, '!')
+          : null,
+        h('svg', {
+          viewBox: '0 0 12 12',
+          width: 10,
+          height: 10,
+          'aria-hidden': true,
+          style: { ...style.chevron, transform: open ? 'rotate(180deg)' : 'none' },
+        }, h('path', {
+          d: 'M3 4.5 6 7.5 9 4.5',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.2,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        })),
+      )
+
+      const card = open
+        ? h('div', {
+          ref: cardRef,
+          style: style.card,
+          role: 'dialog',
+          tabIndex: -1,
+          'aria-label': heading,
+          'aria-busy': refreshing,
+        },
+          h('div', { style: style.headRow },
+            h('span', { style: style.title }, heading),
+            value !== undefined
+              ? h('span', { style: style.badge }, t(value.period === 'peak' ? 'period.peak' : 'period.offpeak'))
+              : null,
+          ),
+          h('div', { style: style.tabs, role: 'group', 'aria-label': heading },
+            ['today', 'week', 'month'].map(id => h('button', {
+              key: id,
+              type: 'button',
+              'aria-pressed': period === id,
+              style: period === id ? { ...style.tab, ...style.tabActive } : style.tab,
+              onClick: () => { setPeriod(id) },
+            }, t(`tab.${id}`))),
+          ),
+          h('div', { style: style.amountBig }, selected === undefined ? summary : `≈${money(selected.totalCNY)}`),
+          selected !== undefined
+            ? h('div', { style: style.muted },
+              `${period === 'today' ? selected.to : `${selected.from} – ${selected.to}`}`
+              + ` · ${t('sessions', { count: String(selected.sessions) })}`
+              + ` · ${t('calls', { count: String(selected.calls) })}`)
+            : null,
+          failed
+            ? h('div', { style: { ...style.muted, ...style.error, marginTop: '6px' } },
+              `${stale ? t('stale') : t('readError')}${result.error !== undefined ? ` (${result.error})` : ''}`)
+            : null,
+          hasDailyBudget || hasMonthlyBudget
+            ? h('div', null,
+              h('div', { style: style.sectionTitle }, t('section.budgets')),
+              hasDailyBudget ? h(BudgetBar, { label: t('budget.daily'), budget: dailyBudget, t }) : null,
+              hasMonthlyBudget ? h(BudgetBar, { label: t('budget.monthly'), budget: monthlyBudget, t }) : null,
+            )
+            : null,
+          selected !== undefined && period !== 'today'
+            ? h(DailyChart, { daily, from: selected.from, to: selected.to, t })
+            : null,
+          selected !== undefined && purposes.length > 0
+            ? h('div', null,
+              h('div', { style: style.sectionTitle }, t('section.purposes')),
+              purposes.map(purpose => h('div', { key: purpose.purpose, style: style.row },
+                h('span', { style: style.rowLabel }, purposeLabel(purpose.purpose, t)),
+                h('span', { style: style.rowValue }, purpose.costCNY > 0 ? money(purpose.costCNY) : '—'),
+              )),
+            )
+            : null,
+          selected !== undefined
+            ? h('div', null,
+              h('div', { style: style.sectionTitle }, t('section.models')),
+              models.length === 0
+                ? h('div', { style: style.muted }, t('noUsage'))
+                : models.map(model => h('div', { key: `${model.provider}/${model.model}` },
+                  h('div', { style: style.row },
+                    h('span', { style: style.modelName }, modelLabel(model.model)),
+                    h('span', { style: style.rowValue }, model.priced ? money(model.costCNY) : '—'),
+                  ),
+                  h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
+                    `${t('input')} ${tokens(model.inputTokens)} · ${t('cacheHit')} ${tokens(model.cacheHitTokens)} · ${t('output')} ${tokens(model.outputTokens)}`),
+                )),
+            )
+            : null,
+          selected !== undefined && selected.unpricedTokens > 0
+            ? h('div', { style: { ...style.muted, marginTop: '4px' } },
+              t('unpriced', { tokens: tokens(selected.unpricedTokens) }))
+            : null,
+          value !== undefined && value.failedSessions > 0
+            ? h('div', { style: { ...style.muted, marginTop: '4px' } },
+              t('failedLogs', { count: String(value.failedSessions) }))
+            : null,
+          value !== undefined
+            ? h('div', { style: style.divider })
+            : null,
+          value?.coverage?.liveSince !== undefined
+            ? h('div', { style: { ...style.muted, lineHeight: '16px' } },
+              t('coverage.liveSince', { date: beijingDate(value.coverage.liveSince) }))
+            : null,
+          h('div', { style: { ...style.muted, lineHeight: '16px', marginTop: '4px' } }, t('note')),
+          h('div', { style: style.footerRow },
+            h('span', { style: style.muted }, value !== undefined
+              ? t('updated', { time: new Date(value.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })
+              : ''),
+            h('button', {
+              type: 'button',
+              style: refreshing ? { ...style.linkButton, ...style.linkButtonBusy } : style.linkButton,
+              'aria-disabled': refreshing,
+              onClick: requestRefresh,
+            }, refreshing ? t('refreshing') : failed ? t('retry') : t('refresh')),
+          ),
+        )
+        : null
+
+      return h('div', { ref: rootRef, style: style.anchor }, trigger, card)
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        ctx.effect(
+          () => ctx.locale.register(NS, dictionaries),
+          'today-spend: dictionaries',
+        )
+        ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+          name: 'conversation.composer.dock',
+          id: 'today-spend',
+          order: 5,
+          locale: NS,
+        }, TodaySpend))
+      },
+    }
+  },
+})

@@ -1,0 +1,290 @@
+/**
+ * Host half of the today-spend bundle.
+ *
+ * Builds a persistent usage ledger from session logs and live `llm/stream`
+ * calls, prices it with the configured DeepSeek list prices, serves the
+ * snapshot to the Client over one authenticated exact Fetch route, and exposes
+ * the `today_spend` / `spend_report` tools.
+ */
+
+import os from 'node:os'
+import path from 'node:path'
+import { LedgerStore } from './ledger.js'
+import { beijingDate, resolvePricing } from './pricing.js'
+
+export const name = 'today-spend'
+
+export const inject = ['sessionQuery', 'connection', 'tools']
+
+const ROUTE_PATH = '/api/today-spend'
+const DEFAULT_HISTORY_DAYS = 35
+const MIN_HISTORY_DAYS = 31
+const MAX_HISTORY_DAYS = 365
+const DEFAULT_DAILY_BUDGET_CNY = 5
+const DEFAULT_MONTHLY_BUDGET_CNY = 100
+
+const PURPOSE_LABELS = {
+  assistant: '对话',
+  compaction: '压缩摘要',
+  'auto-review': '自动审查',
+  'session-title': '标题生成',
+  'timeline-report': '时间线报告',
+  other: '其他',
+}
+
+/**
+ * Read a finite non-negative number from config, falling back when absent.
+ * @param {unknown} value - configured value.
+ * @param {number} fallback - default used when the value is absent or invalid.
+ * @returns {number} resolved value.
+ */
+function numberConfig(value, fallback) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback
+}
+
+/**
+ * A budget of 0 or null disables it; other invalid values fall back.
+ * @param {unknown} value - configured budget.
+ * @param {number} fallback - default budget.
+ * @returns {number} resolved limit.
+ */
+function budgetConfig(value, fallback) {
+  if (value === null || value === 0) return 0
+  return numberConfig(value, fallback)
+}
+
+/**
+ * Resolve the ledger file path under the DSH home. The launcher-provided
+ * profile context is authoritative; environment variables are a fallback for
+ * runs without one.
+ * @param {object} ctx - Cordis Host context.
+ * @returns {string} absolute ledger path.
+ */
+function ledgerPath(ctx) {
+  const profileContext = ctx.get?.('profileContext')
+  const home = profileContext?.home || process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+  const name = profileContext?.name || process.env.DSH_PROFILE || 'default'
+  const profile = String(name).replace(/[^A-Za-z0-9._-]/g, '_')
+  return path.join(home, 'storages', 'today-spend', `ledger-${profile}.json`)
+}
+
+/** @param {number} amount - CNY amount. @returns {string} compact display text. */
+function money(amount) {
+  if (!Number.isFinite(amount)) return '—'
+  const digits = amount >= 1 ? 2 : amount >= 0.01 ? 3 : 4
+  return `¥${amount.toFixed(digits)}`
+}
+
+/** @param {number} count - token count. @returns {string} compact display text. */
+function tokens(count) {
+  if (!Number.isFinite(count)) return '0'
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(2)}M`
+  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}K`
+  return String(count)
+}
+
+/** @param {string} purpose - stored purpose id. @returns {string} display label. */
+function purposeLabel(purpose) {
+  return PURPOSE_LABELS[purpose] ?? purpose
+}
+
+/**
+ * Build one budget line for the tool text.
+ * @param {string} heading - localized label.
+ * @param {{ limitCNY: number, spentCNY: number, ratio: number } | undefined} budget - budget info.
+ * @returns {string | undefined} text, or undefined when the budget is disabled.
+ */
+function budgetText(heading, budget) {
+  if (budget === undefined || !(budget.limitCNY > 0)) return undefined
+  const percent = Math.round(budget.ratio * 1000) / 10
+  const over = budget.ratio >= 1
+  return `${heading} ${money(budget.limitCNY)}：已用 ${money(budget.spentCNY)}（${percent}%）`
+    + (over ? `，超出 ${money(budget.spentCNY - budget.limitCNY)}` : '')
+}
+
+/**
+ * The v1-compatible tool value for today's usage.
+ * @param {object} snapshot - day snapshot.
+ * @returns {object} tool value.
+ */
+function todayValue(snapshot) {
+  return {
+    day: snapshot.day,
+    range: 'today',
+    generatedAt: snapshot.generatedAt,
+    currency: snapshot.currency,
+    period: snapshot.period,
+    peakMultiplier: snapshot.peakMultiplier,
+    ...snapshot.ranges.today,
+    budgets: snapshot.budgets,
+    coverage: snapshot.coverage,
+    failedSessions: snapshot.failedSessions,
+  }
+}
+
+/**
+ * Tool value for one selectable range.
+ * @param {object} snapshot - day snapshot.
+ * @param {'today' | 'week' | 'month'} range - selected range.
+ * @returns {object} tool value.
+ */
+function reportValue(snapshot, range) {
+  const selected = snapshot.ranges[range] ?? snapshot.ranges.today
+  return {
+    range,
+    from: selected.from,
+    to: selected.to,
+    generatedAt: snapshot.generatedAt,
+    currency: snapshot.currency,
+    period: snapshot.period,
+    peakMultiplier: snapshot.peakMultiplier,
+    ...selected,
+    daily: snapshot.daily.filter(day => day.day >= selected.from && day.day <= selected.to),
+    budgets: snapshot.budgets,
+    coverage: snapshot.coverage,
+    failedSessions: snapshot.failedSessions,
+  }
+}
+
+/**
+ * Render one usage value as plain text for a model tool result.
+ * @param {object} value - today or report tool value.
+ * @returns {string} summary text.
+ */
+function renderUsage(value) {
+  const range = value.range ?? 'today'
+  const heading = range === 'today'
+    ? `今日（${value.to}，北京时间）`
+    : range === 'week'
+      ? `近 7 天（${value.from} 至 ${value.to}，北京时间）`
+      : `本月（${value.from} 至 ${value.to}，北京时间）`
+  const lines = [
+    `${heading}估算消耗：≈${money(value.totalCNY)}`,
+    `模型调用 ${value.calls} 次，共 ${tokens(value.totalTokens)} tokens`
+      + `（输入 ${tokens(value.inputTokens)}、缓存命中 ${tokens(value.cacheHitTokens)}、输出 ${tokens(value.outputTokens)}）。`,
+  ]
+  const purposes = (value.purposes ?? []).filter(purpose => purpose.calls > 0)
+  if (purposes.length > 0) {
+    lines.push(`用途：${purposes.map(purpose => `${purposeLabel(purpose.purpose)} ${money(purpose.costCNY)}`).join('、')}。`)
+  }
+  const models = value.models ?? []
+  if (models.length > 0) {
+    lines.push(`模型：${models.map(model => `${model.model} ${money(model.costCNY)}`).join('、')}。`)
+  }
+  const daily = Array.isArray(value.daily) ? value.daily.filter(day => day.totalCNY > 0 || day.calls > 0) : []
+  if (range !== 'today' && daily.length > 0) {
+    lines.push(`每日：${daily.map(day => `${day.day.slice(5)} ${money(day.totalCNY)}`).join('、')}。`)
+  }
+  if (value.unpricedTokens > 0) {
+    lines.push(`另有 ${tokens(value.unpricedTokens)} tokens 属于未配置价格模型，未计入金额。`)
+  }
+  if (value.failedSessions > 0) {
+    lines.push(`有 ${value.failedSessions} 个会话日志读取失败，结果可能偏低。`)
+  }
+  const dailyBudget = budgetText('今日预算', value.budgets?.daily)
+  const monthlyBudget = budgetText('本月预算', value.budgets?.monthly)
+  if (dailyBudget !== undefined || monthlyBudget !== undefined) {
+    lines.push([dailyBudget, monthlyBudget].filter(Boolean).join('；') + '。')
+  }
+  if (value.coverage?.liveSince !== undefined) {
+    lines.push(`自动审查、标题生成等不入会话日志的调用自 ${beijingDate(value.coverage.liveSince)} 起计入。`)
+  }
+  lines.push('金额按 DeepSeek 官方价格估算，未考虑中国法定节假日对高峰时段的影响。')
+  return lines.join('\n')
+}
+
+/**
+ * Host plugin entry.
+ * @param {object} ctx - Cordis Host context.
+ * @param {object} [config] - patch-provided configuration.
+ */
+export async function apply(ctx, config) {
+  const pricing = resolvePricing(config)
+  const historyDays = Math.min(MAX_HISTORY_DAYS, Math.max(MIN_HISTORY_DAYS,
+    Math.floor(numberConfig(config?.historyDays, DEFAULT_HISTORY_DAYS))))
+  const store = new LedgerStore({
+    ctx,
+    pricing,
+    historyDays,
+    dailyBudgetCNY: budgetConfig(config?.dailyBudgetCNY, DEFAULT_DAILY_BUDGET_CNY),
+    monthlyBudgetCNY: budgetConfig(config?.monthlyBudgetCNY, DEFAULT_MONTHLY_BUDGET_CNY),
+    filePath: ledgerPath(ctx),
+  })
+
+  await store.load()
+  store.beginScan()
+  ctx.effect(() => ctx.on('session/event', (session, event) => {
+    store.handleSessionEvent(session.id, event)
+  }), 'today-spend: session usage')
+  ctx.effect(() => ctx.on('llm/stream', (options, next) => store.wrapLlmStream(options, next)),
+    'today-spend: live usage')
+  try {
+    await store.scan(ctx.sessionQuery)
+  } catch (error) {
+    ctx.logger?.warn?.('today-spend: initial scan failed', error)
+  } finally {
+    store.endScan()
+  }
+  ctx.effect(() => () => store.dispose(), 'today-spend: ledger flush')
+
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: ROUTE_PATH,
+    methods: ['GET'],
+    requestBody: 'buffered',
+    async fetch() {
+      try {
+        return new Response(JSON.stringify(store.snapshot(Date.now())), {
+          status: 200,
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'cache-control': 'no-store',
+          },
+        })
+      } catch (error) {
+        ctx.logger?.warn?.('today-spend: snapshot failed', error)
+        return new Response(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }), {
+          status: 500,
+          headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+        })
+      }
+    },
+  }), 'today-spend: snapshot route')
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'today_spend',
+    description: '读取今日（北京时间）的估算消耗，包含会话外模型调用、预算和覆盖说明，按 DeepSeek 官方价格计算。',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (_args, value) => [{ type: 'text', text: renderUsage(value) }],
+    },
+    async execute() {
+      return todayValue(store.snapshot(Date.now()))
+    },
+  }), 'today-spend: today tool')
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'spend_report',
+    description: '读取今日、近 7 天或本月的估算消耗、每日趋势、按模型和用途的拆分、预算与覆盖说明。',
+    parameters: {
+      type: 'object',
+      properties: {
+        period: {
+          type: 'string',
+          enum: ['today', 'week', 'month'],
+          description: '统计范围：today=今日，week=近 7 天，month=本月。',
+        },
+      },
+      required: ['period'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (_args, value) => [{ type: 'text', text: renderUsage(value) }],
+    },
+    async execute(args) {
+      const range = args?.period === 'week' || args?.period === 'month' ? args.period : 'today'
+      return reportValue(store.snapshot(Date.now()), range)
+    },
+  }), 'today-spend: report tool')
+}

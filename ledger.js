@@ -1,0 +1,584 @@
+/**
+ * Persistent usage ledger for the today-spend bundle.
+ *
+ * Two sources feed the same day buckets:
+ * - session logs (`assistant/message` and `compaction/summary` events), which
+ *   are durable and are backfilled plus followed through `session/event`;
+ * - live model calls made outside session logs (auto-review, session title,
+ *   timeline reports, ...), captured from the `llm/stream` waterfall.
+ *
+ * The ledger stores tokens split by Beijing day, provider/model, purpose, and
+ * peak/off-peak period, so prices can be re-applied without rescanning logs.
+ */
+
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+import {
+  DAY_MS,
+  beijingDate,
+  isPeak,
+  priceFor,
+  startOfBeijingDay,
+} from './pricing.js'
+
+const LEDGER_VERSION = 2
+export const LOGGED_PURPOSES = new Set(['assistant', 'compaction'])
+const PERSIST_DEBOUNCE_MS = 400
+const SCAN_CONCURRENCY = 4
+
+/**
+ * Run one async mapper over items with bounded concurrency.
+ * @template T, R
+ * @param {readonly T[]} items - input items.
+ * @param {number} limit - maximum concurrent calls.
+ * @param {(item: T) => Promise<R>} mapper - per-item work.
+ * @returns {Promise<R[]>} results in input order.
+ */
+async function mapLimit(items, limit, mapper) {
+  const results = new Array(items.length)
+  let cursor = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const index = cursor
+      cursor += 1
+      if (index >= items.length) return
+      results[index] = await mapper(items[index])
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
+/** @param {unknown} value - candidate count. @returns {number} non-negative finite count. */
+function count(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+}
+
+/** @param {unknown} value - candidate text. @returns {string} non-empty text or `unknown`. */
+function label(value) {
+  return typeof value === 'string' && value.length > 0 ? value : 'unknown'
+}
+
+/** @param {number} value - raw amount. @returns {number} amount rounded to six decimals. */
+function round6(value) {
+  return Math.round(value * 1_000_000) / 1_000_000
+}
+
+/** @param {number} historyDays - configured history length. @param {number} now - current time. */
+function emptyData(historyDays, now) {
+  return {
+    version: LEDGER_VERSION,
+    liveSince: now,
+    historyDays,
+    updatedAt: now,
+    days: {},
+    cursors: {},
+  }
+}
+
+export class LedgerStore {
+  /**
+   * @param {{ ctx: object, pricing: { prices: Record<string, object>, peakMultiplier: number }, historyDays: number, dailyBudgetCNY: number, monthlyBudgetCNY: number, filePath: string }} options - ledger dependencies.
+   */
+  constructor(options) {
+    this.ctx = options.ctx
+    this.pricing = options.pricing
+    this.historyDays = options.historyDays
+    this.dailyBudgetCNY = options.dailyBudgetCNY
+    this.monthlyBudgetCNY = options.monthlyBudgetCNY
+    this.filePath = options.filePath
+    this.logger = options.ctx?.logger
+    this.data = emptyData(this.historyDays, Date.now())
+    this.lastScanFailed = 0
+    this.scanning = false
+    this.scanBuffer = []
+    this.dirty = false
+    this.persistTimer = null
+    this.writeChain = Promise.resolve()
+  }
+
+  /**
+   * Load the ledger, preserving live-only calls. A missing, invalid, or older
+   * ledger starts empty; increasing `historyDays` rebuilds the session-derived
+   * part while keeping live-only calls.
+   * @returns {Promise<void>}
+   */
+  async load() {
+    let parsed
+    try {
+      parsed = JSON.parse(await fs.readFile(this.filePath, 'utf8'))
+    } catch (error) {
+      if (error?.code !== 'ENOENT') this.logger?.warn?.('today-spend: ledger read failed', error)
+    }
+    if (parsed === null || typeof parsed !== 'object'
+      || parsed.version !== LEDGER_VERSION
+      || parsed.days === null || typeof parsed.days !== 'object'
+      || parsed.cursors === null || typeof parsed.cursors !== 'object') {
+      this.data = emptyData(this.historyDays, Date.now())
+      return
+    }
+    this.data = {
+      version: LEDGER_VERSION,
+      liveSince: Number.isFinite(parsed.liveSince) ? parsed.liveSince : Date.now(),
+      historyDays: Number.isFinite(parsed.historyDays) ? parsed.historyDays : this.historyDays,
+      updatedAt: Number.isFinite(parsed.updatedAt) ? parsed.updatedAt : Date.now(),
+      days: parsed.days,
+      cursors: parsed.cursors,
+    }
+    if (this.historyDays > this.data.historyDays) this.clearLogged()
+    this.data.historyDays = this.historyDays
+    if (this.trim(Date.now())) this.markDirty()
+  }
+
+  /** Remove the session-derived buckets and cursors without touching live-only calls. */
+  clearLogged() {
+    for (const [day, entry] of Object.entries(this.data.days)) {
+      if (entry === null || typeof entry !== 'object' || entry.buckets === null || typeof entry.buckets !== 'object') {
+        delete this.data.days[day]
+        continue
+      }
+      for (const [key, bucket] of Object.entries(entry.buckets)) {
+        if (bucket !== null && typeof bucket === 'object' && LOGGED_PURPOSES.has(bucket.purpose)) {
+          delete entry.buckets[key]
+        }
+      }
+      if (Object.keys(entry.buckets).length === 0) delete this.data.days[day]
+    }
+    this.data.cursors = {}
+  }
+
+  /** @param {number} now - current time. @returns {boolean} whether any day was dropped. */
+  trim(now) {
+    const cutoff = beijingDate(startOfBeijingDay(now) - (this.historyDays - 1) * DAY_MS)
+    let changed = false
+    for (const day of Object.keys(this.data.days)) {
+      if (day < cutoff) {
+        delete this.data.days[day]
+        changed = true
+      }
+    }
+    return changed
+  }
+
+  /** Include usage from one model call in the ledger. */
+  addUsage(input) {
+    const usage = input?.usage
+    if (usage === null || typeof usage !== 'object') return false
+    const inputTokens = count(usage.inputTokens)
+    const cacheHitTokens = count(usage.cacheReadTokens)
+    const cacheWriteTokens = count(usage.cacheWriteTokens)
+    const outputTokens = count(usage.outputTokens)
+    if (inputTokens + cacheHitTokens + cacheWriteTokens + outputTokens <= 0) return false
+    const time = typeof input.time === 'number' && Number.isFinite(input.time) ? input.time : Date.now()
+    const now = Date.now()
+    const cutoff = beijingDate(startOfBeijingDay(now) - (this.historyDays - 1) * DAY_MS)
+    const day = beijingDate(time)
+    if (day < cutoff) return false
+    const provider = label(input.provider)
+    const model = label(input.model)
+    const purpose = label(input.purpose)
+    const peak = isPeak(time)
+    let entry = this.data.days[day]
+    if (entry === undefined) {
+      entry = { buckets: {} }
+      this.data.days[day] = entry
+    }
+    if (entry.buckets === undefined) entry.buckets = {}
+    const key = JSON.stringify([provider, model, purpose, peak])
+    let bucket = entry.buckets[key]
+    if (bucket === undefined) {
+      bucket = {
+        provider,
+        model,
+        purpose,
+        peak,
+        calls: 0,
+        inputTokens: 0,
+        cacheHitTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 0,
+        sessions: {},
+      }
+      entry.buckets[key] = bucket
+    }
+    bucket.calls += 1
+    bucket.inputTokens += inputTokens
+    bucket.cacheHitTokens += cacheHitTokens
+    bucket.cacheWriteTokens += cacheWriteTokens
+    bucket.outputTokens += outputTokens
+    if (typeof input.sessionId === 'string' && input.sessionId.length > 0) {
+      if (bucket.sessions === undefined) bucket.sessions = {}
+      bucket.sessions[input.sessionId] = true
+    }
+    if (this.trim(now)) this.markDirty()
+    this.markDirty()
+    return true
+  }
+
+  /**
+   * Fold one committed session event into the ledger.
+   * @param {string} sessionId - owning session.
+   * @param {object} event - committed session event.
+   * @param {number} inheritedEventCount - events inherited from a fork.
+   * @returns {boolean} whether usage was recorded.
+   */
+  foldEvent(sessionId, event, inheritedEventCount = 0) {
+    if (event === null || typeof event !== 'object') return false
+    if (typeof event.seq === 'number' && event.seq < inheritedEventCount) return false
+    if (event.type === 'assistant/message') {
+      const source = event.data?.message?.source
+      return this.addUsage({
+        time: event.time,
+        sessionId,
+        provider: source?.provider,
+        model: source?.model,
+        purpose: 'assistant',
+        usage: event.data?.usage,
+      })
+    }
+    if (event.type === 'compaction/summary') {
+      return this.addUsage({
+        time: event.time,
+        sessionId,
+        provider: event.data?.provider,
+        model: event.data?.model,
+        purpose: 'compaction',
+        usage: event.data?.usage,
+      })
+    }
+    return false
+  }
+
+  /** Buffer live session events while a scan is walking the logs. */
+  beginScan() {
+    this.scanning = true
+    this.scanBuffer = []
+  }
+
+  /**
+   * Apply one committed session event from the live feed.
+   * @param {string} sessionId - owning session.
+   * @param {object} event - committed session event.
+   */
+  handleSessionEvent(sessionId, event) {
+    if (this.scanning) {
+      this.scanBuffer.push([sessionId, event])
+      return
+    }
+    this.applySessionEvent(sessionId, event)
+  }
+
+  /** @param {string} sessionId - owning session. @param {object} event - committed event. */
+  applySessionEvent(sessionId, event) {
+    if (event === null || typeof event !== 'object') return
+    const seq = typeof event.seq === 'number' ? event.seq : undefined
+    const cursor = typeof this.data.cursors[sessionId] === 'number' ? this.data.cursors[sessionId] : -1
+    if (seq !== undefined && seq <= cursor) return
+    this.foldEvent(sessionId, event, 0)
+    if (seq !== undefined) {
+      this.data.cursors[sessionId] = seq
+      this.markDirty()
+    }
+  }
+
+  /** Stop buffering and apply buffered live events in order. */
+  endScan() {
+    this.scanning = false
+    const buffered = this.scanBuffer
+    this.scanBuffer = []
+    for (const [sessionId, event] of buffered) this.applySessionEvent(sessionId, event)
+  }
+
+  /**
+   * Fold new events from every session log after each session's cursor.
+   * @param {object} sessionQuery - Host session-query service.
+   * @returns {Promise<void>}
+   */
+  async scan(sessionQuery) {
+    const now = Date.now()
+    const cutoff = startOfBeijingDay(now) - (this.historyDays - 1) * DAY_MS
+    let records
+    try {
+      records = await sessionQuery.listSessions()
+    } catch (error) {
+      this.logger?.warn?.('today-spend: session list failed', error)
+      return
+    }
+    let failed = 0
+    await mapLimit(records, SCAN_CONCURRENCY, async record => {
+      const sessionId = record.header.id
+      try {
+        const snapshot = await sessionQuery.readSession(sessionId)
+        const inherited = typeof snapshot.inheritedEventCount === 'number' ? snapshot.inheritedEventCount : 0
+        const cursor = typeof this.data.cursors[sessionId] === 'number' ? this.data.cursors[sessionId] : -1
+        let maxSeq = cursor
+        for (const event of snapshot.events) {
+          const seq = typeof event.seq === 'number' ? event.seq : undefined
+          if (seq !== undefined && seq > maxSeq) maxSeq = seq
+          if (seq !== undefined && seq <= cursor) continue
+          if (seq !== undefined && seq < inherited) continue
+          if (typeof event.time === 'number' && event.time < cutoff) continue
+          this.foldEvent(sessionId, event, inherited)
+        }
+        if (maxSeq !== cursor) {
+          this.data.cursors[sessionId] = maxSeq
+          this.markDirty()
+        }
+      } catch (error) {
+        failed += 1
+        this.logger?.warn?.('today-spend: session scan failed', error)
+      }
+    })
+    this.lastScanFailed = failed
+    if (this.trim(now)) this.markDirty()
+    this.markDirty()
+  }
+
+  /**
+   * Wrap one `llm/stream` call and record its final usage when the purpose is
+   * not already represented by a session log event.
+   * @param {object} options - GenerateOptions.
+   * @param {() => AsyncIterable<object>} next - downstream stream.
+   * @returns {AsyncIterable<object>} the original stream.
+   */
+  wrapLlmStream(options, next) {
+    const purpose = typeof options?.purpose === 'string' ? options.purpose : undefined
+    if (purpose === undefined || LOGGED_PURPOSES.has(purpose)) return next()
+    const self = this
+    const startedAt = Date.now()
+    const provider = options?.provider
+    const model = options?.model
+    const sessionId = typeof options?.sessionId === 'string' ? options.sessionId : undefined
+    return (async function* observe() {
+      let lastUsage
+      try {
+        for await (const chunk of next()) {
+          if (chunk?.type === 'usage' && chunk.usage !== undefined) lastUsage = chunk.usage
+          yield chunk
+        }
+      } finally {
+        if (lastUsage !== undefined) {
+          try {
+            self.addUsage({ time: startedAt, sessionId, provider, model, purpose, usage: lastUsage })
+          } catch (error) {
+            self.logger?.warn?.('today-spend: live usage fold failed', error)
+          }
+        }
+      }
+    })()
+  }
+
+  /** @returns {boolean} whether another persist is needed. */
+  markDirty() {
+    this.dirty = true
+    if (this.persistTimer !== null) return false
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null
+      void this.persist()
+    }, PERSIST_DEBOUNCE_MS)
+    this.persistTimer.unref?.()
+    return true
+  }
+
+  /** Write the current ledger atomically, serializing concurrent writes. */
+  async persist() {
+    if (!this.dirty) return
+    this.dirty = false
+    this.data.updatedAt = Date.now()
+    const text = JSON.stringify(this.data)
+    this.writeChain = this.writeChain.then(async () => {
+      await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 })
+      const temporary = `${this.filePath}.${process.pid}.tmp`
+      await fs.writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 })
+      await fs.rename(temporary, this.filePath)
+    }).catch(error => {
+      this.dirty = true
+      this.logger?.warn?.('today-spend: ledger write failed', error)
+    })
+    await this.writeChain
+  }
+
+  /** Flush any pending debounced write. */
+  async flush() {
+    if (this.persistTimer !== null) {
+      clearTimeout(this.persistTimer)
+      this.persistTimer = null
+    }
+    await this.persist()
+  }
+
+  /** Release timers and flush before unload. */
+  async dispose() {
+    await this.flush()
+  }
+
+  /**
+   * Build the Client/tool snapshot for the configured history window.
+   * @param {number} now - current time.
+   * @returns {object} the snapshot.
+   */
+  snapshot(now = Date.now()) {
+    const today = beijingDate(now)
+    const dayStart = startOfBeijingDay(now)
+    const dayStrings = []
+    for (let i = this.historyDays - 1; i >= 0; i -= 1) {
+      dayStrings.push(beijingDate(dayStart - i * DAY_MS))
+    }
+    const records = []
+    const daily = []
+    for (const day of dayStrings) {
+      const entry = this.data.days[day]
+      let totalCNY = 0
+      let tokens = 0
+      let calls = 0
+      if (entry !== null && typeof entry === 'object' && entry.buckets !== null && typeof entry.buckets === 'object') {
+        for (const bucket of Object.values(entry.buckets)) {
+          if (bucket === null || typeof bucket !== 'object') continue
+          const inputTokens = count(bucket.inputTokens)
+          const cacheHitTokens = count(bucket.cacheHitTokens)
+          const cacheWriteTokens = count(bucket.cacheWriteTokens)
+          const outputTokens = count(bucket.outputTokens)
+          const totalTokens = inputTokens + cacheHitTokens + cacheWriteTokens + outputTokens
+          const price = priceFor(this.pricing.prices, bucket.provider, bucket.model)
+          let cost = 0
+          if (price !== undefined) {
+            cost = (inputTokens * price.cacheMiss
+              + cacheHitTokens * price.cacheHit
+              + cacheWriteTokens * price.cacheWrite
+              + outputTokens * price.output) / 1_000_000
+            if (bucket.peak === true) cost *= this.pricing.peakMultiplier
+          }
+          records.push({
+            day,
+            provider: bucket.provider,
+            model: bucket.model,
+            purpose: bucket.purpose,
+            tokens: totalTokens,
+            inputTokens,
+            cacheHitTokens,
+            cacheWriteTokens,
+            outputTokens,
+            calls: count(bucket.calls),
+            cost,
+            priced: price !== undefined,
+            sessions: bucket.sessions !== null && typeof bucket.sessions === 'object' ? Object.keys(bucket.sessions) : [],
+          })
+          totalCNY += cost
+          tokens += totalTokens
+          calls += count(bucket.calls)
+        }
+      }
+      daily.push({ day, totalCNY: round6(totalCNY), tokens, calls })
+    }
+
+    const summarize = days => {
+      let totalCNY = 0
+      let totalTokens = 0
+      let inputTokens = 0
+      let cacheHitTokens = 0
+      let cacheWriteTokens = 0
+      let outputTokens = 0
+      let calls = 0
+      let unpricedTokens = 0
+      const models = new Map()
+      const purposes = new Map()
+      const sessions = new Set()
+      for (const record of records) {
+        if (!days.has(record.day)) continue
+        totalCNY += record.cost
+        totalTokens += record.tokens
+        inputTokens += record.inputTokens
+        cacheHitTokens += record.cacheHitTokens
+        cacheWriteTokens += record.cacheWriteTokens
+        outputTokens += record.outputTokens
+        calls += record.calls
+        if (!record.priced) unpricedTokens += record.tokens
+        const modelKey = `${record.provider}\u0000${record.model}`
+        let model = models.get(modelKey)
+        if (model === undefined) {
+          model = {
+            provider: record.provider,
+            model: record.model,
+            priced: false,
+            calls: 0,
+            tokens: 0,
+            inputTokens: 0,
+            cacheHitTokens: 0,
+            cacheWriteTokens: 0,
+            outputTokens: 0,
+            costCNY: 0,
+          }
+          models.set(modelKey, model)
+        }
+        model.calls += record.calls
+        model.tokens += record.tokens
+        model.inputTokens += record.inputTokens
+        model.cacheHitTokens += record.cacheHitTokens
+        model.cacheWriteTokens += record.cacheWriteTokens
+        model.outputTokens += record.outputTokens
+        model.costCNY += record.cost
+        if (record.priced) model.priced = true
+        const purposeKey = record.purpose
+        let purpose = purposes.get(purposeKey)
+        if (purpose === undefined) {
+          purpose = { purpose: purposeKey, calls: 0, tokens: 0, costCNY: 0 }
+          purposes.set(purposeKey, purpose)
+        }
+        purpose.calls += record.calls
+        purpose.tokens += record.tokens
+        purpose.costCNY += record.cost
+        for (const sessionId of record.sessions) sessions.add(sessionId)
+      }
+      return {
+        totalCNY: round6(totalCNY),
+        totalTokens,
+        inputTokens,
+        cacheHitTokens,
+        cacheWriteTokens,
+        outputTokens,
+        calls,
+        sessions: sessions.size,
+        unpricedTokens,
+        models: [...models.values()]
+          .map(model => ({ ...model, costCNY: round6(model.costCNY) }))
+          .sort((a, b) => b.costCNY - a.costCNY || b.tokens - a.tokens),
+        purposes: [...purposes.values()]
+          .map(purpose => ({ ...purpose, costCNY: round6(purpose.costCNY) }))
+          .sort((a, b) => b.costCNY - a.costCNY || b.tokens - a.tokens),
+      }
+    }
+
+    const weekDays = dayStrings.slice(-7)
+    const monthStart = `${today.slice(0, 8)}01`
+    const monthDays = dayStrings.filter(day => day >= monthStart && day <= today)
+    const ranges = {
+      today: { from: today, to: today, ...summarize(new Set([today])) },
+      week: { from: weekDays[0], to: today, ...summarize(new Set(weekDays)) },
+      month: { from: monthStart, to: today, ...summarize(new Set(monthDays)) },
+    }
+
+    const budget = (limit, spent) => limit > 0
+      ? { limitCNY: round6(limit), spentCNY: round6(spent), ratio: spent / limit }
+      : { limitCNY: 0, spentCNY: round6(spent), ratio: 0 }
+    const budgets = {
+      daily: budget(this.dailyBudgetCNY, ranges.today.totalCNY),
+      monthly: budget(this.monthlyBudgetCNY, ranges.month.totalCNY),
+    }
+
+    return {
+      currency: 'CNY',
+      day: today,
+      generatedAt: now,
+      period: isPeak(now) ? 'peak' : 'offpeak',
+      peakMultiplier: this.pricing.peakMultiplier,
+      historyDays: this.historyDays,
+      failedSessions: this.lastScanFailed,
+      coverage: { liveSince: this.data.liveSince },
+      ranges,
+      daily,
+      budgets,
+      // v1-compatible top-level view of today's summary.
+      ...ranges.today,
+    }
+  }
+}

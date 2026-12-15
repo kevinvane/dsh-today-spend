@@ -1,0 +1,118 @@
+/**
+ * Price table and Beijing-day helpers shared by the Host ledger and handlers.
+ *
+ * Prices are CNY per million tokens, off-peak, matching the official DeepSeek
+ * list price at https://api-docs.deepseek.com/zh-cn/quick_start/pricing/.
+ */
+
+/** Beijing has no daylight saving time, so a fixed offset is exact. */
+export const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
+export const DAY_MS = 24 * 60 * 60 * 1000
+
+/** Official off-peak list price (CNY per million tokens); peak is the configured multiplier. */
+export const DEFAULT_PRICES = {
+  'deepseek-flash': { cacheHit: 0.02, cacheMiss: 1, output: 4 },
+  'deepseek-v4-pro': { cacheHit: 0.15, cacheMiss: 4.5, output: 13.5 },
+}
+
+/** Retired or alternate model ids that bill as one of the current models. */
+export const MODEL_ALIASES = {
+  'deepseek-chat': 'deepseek-flash',
+  'deepseek-v4-flash': 'deepseek-flash',
+  'deepseek-v4-flash-vision-exp': 'deepseek-flash',
+  'deepseek-v4.1-flash': 'deepseek-flash',
+  'deepseek-v4.1-flash-1017': 'deepseek-flash',
+  'deepseek-v4-pro-0813': 'deepseek-v4-pro',
+}
+
+const PEAK_MINUTES = [[9 * 60, 12 * 60], [14 * 60, 18 * 60]]
+
+/**
+ * Beijing wall-clock midnight for one instant.
+ * @param {number} time - epoch milliseconds.
+ * @returns {number} epoch milliseconds of the containing Beijing day start.
+ */
+export function startOfBeijingDay(time) {
+  return Math.floor((time + BEIJING_OFFSET_MS) / DAY_MS) * DAY_MS - BEIJING_OFFSET_MS
+}
+
+/**
+ * Beijing calendar date (`YYYY-MM-DD`) of one instant.
+ * @param {number} time - epoch milliseconds.
+ * @returns {string} the Beijing date.
+ */
+export function beijingDate(time) {
+  return new Date(time + BEIJING_OFFSET_MS).toISOString().slice(0, 10)
+}
+
+/**
+ * Whether one instant falls in a DeepSeek peak window: Beijing weekdays
+ * 09:00–12:00 and 14:00–18:00. Chinese public holidays are not excluded.
+ * @param {number} time - epoch milliseconds.
+ * @returns {boolean} true during a peak window.
+ */
+export function isPeak(time) {
+  const local = new Date(time + BEIJING_OFFSET_MS)
+  const weekday = local.getUTCDay()
+  if (weekday === 0 || weekday === 6) return false
+  const minutes = local.getUTCHours() * 60 + local.getUTCMinutes()
+  return PEAK_MINUTES.some(([from, to]) => minutes >= from && minutes < to)
+}
+
+/**
+ * Resolve the configured price table over the official defaults. A config key
+ * may be a bare model id or `provider/model`; missing fields fall back to the
+ * bare model (or its alias) and then to zero.
+ * @param {Record<string, unknown> | undefined} config - raw plugin config.
+ * @returns {{ prices: Record<string, { cacheHit: number, cacheMiss: number, cacheWrite: number, output: number }>, peakMultiplier: number }}
+ */
+export function resolvePricing(config) {
+  const prices = {}
+  for (const [model, price] of Object.entries(DEFAULT_PRICES)) {
+    prices[model] = { ...price, cacheWrite: price.cacheMiss }
+  }
+  const overrides = config?.prices
+  if (overrides !== null && typeof overrides === 'object' && !Array.isArray(overrides)) {
+    for (const [key, price] of Object.entries(overrides)) {
+      if (price === null || typeof price !== 'object' || Array.isArray(price)) continue
+      const slash = key.indexOf('/')
+      const modelPart = slash >= 0 ? key.slice(slash + 1) : key
+      const base = prices[key] ?? prices[modelPart] ?? prices[MODEL_ALIASES[modelPart] ?? ''] ?? {}
+      const read = value => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined)
+      prices[key] = {
+        cacheHit: read(price.cacheHit) ?? read(base.cacheHit) ?? 0,
+        cacheMiss: read(price.cacheMiss) ?? read(base.cacheMiss) ?? 0,
+        cacheWrite: read(price.cacheWrite) ?? read(base.cacheWrite) ?? read(price.cacheMiss) ?? read(base.cacheMiss) ?? 0,
+        output: read(price.output) ?? read(base.output) ?? 0,
+      }
+    }
+  }
+  const multiplier = config?.peakMultiplier
+  return {
+    prices,
+    peakMultiplier: typeof multiplier === 'number' && Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 2,
+  }
+}
+
+/**
+ * Resolve one model route's price. `provider/model` wins over a bare model id;
+ * a bare model id wins over an alias.
+ * @param {Record<string, object>} prices - resolved price table.
+ * @param {string} provider - provider id.
+ * @param {string} model - provider model id.
+ * @returns {object | undefined} the price, or undefined when unpriced.
+ */
+export function priceFor(prices, provider, model) {
+  if (typeof provider === 'string' && provider.length > 0) {
+    const qualified = prices[`${provider}/${model}`]
+    if (qualified !== undefined) return qualified
+  }
+  if (prices[model] !== undefined) return prices[model]
+  const alias = MODEL_ALIASES[model]
+  if (alias === undefined) return undefined
+  if (typeof provider === 'string' && provider.length > 0) {
+    const qualifiedAlias = prices[`${provider}/${alias}`]
+    if (qualifiedAlias !== undefined) return qualifiedAlias
+  }
+  return prices[alias]
+}

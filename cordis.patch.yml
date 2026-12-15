@@ -1,0 +1,3 @@
+- insert:
+    - id: today-spend
+      name: '@local/today-spend'
