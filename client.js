@@ -53,6 +53,20 @@ window.__ModuleLoader__.load({
         'input': 'Input',
         'cacheHit': 'Cache hit',
         'output': 'Output',
+        'cache.rate': 'Cache {rate}',
+        'stats.cache': 'Cache {rate} · saved {amount}',
+        'stats.peak': 'Peak {peak} · off-peak {offpeak}',
+        'peak.hint': 'Peak now — off-peak is half price',
+        'peak.until': 'until {time}',
+        'forecast.day': 'Projected today {amount}',
+        'forecast.month': 'Projected month {amount}',
+        'forecast.over': 'over budget',
+        'lastCall': 'Last call {amount}',
+        'lastCall.model': 'Last call {model} {amount}',
+        'justNow': 'just now',
+        'minutesAgo': '{count} min ago',
+        'hoursAgo': '{count} h ago',
+        'daysAgo': '{count} d ago',
         'updated': 'Updated {time}',
         'note': 'Estimated from DeepSeek list prices. Public holidays are not applied.',
         'noUsage': 'No model usage yet in this range.',
@@ -99,6 +113,20 @@ window.__ModuleLoader__.load({
         'input': '输入',
         'cacheHit': '缓存命中',
         'output': '输出',
+        'cache.rate': '缓存 {rate}',
+        'stats.cache': '缓存命中 {rate} · 省 {amount}',
+        'stats.peak': '高峰 {peak} · 空闲 {offpeak}',
+        'peak.hint': '当前高峰，空闲时段单价减半',
+        'peak.until': '{time} 后恢复',
+        'forecast.day': '今日预计 {amount}',
+        'forecast.month': '本月预计 {amount}',
+        'forecast.over': '超预算',
+        'lastCall': '最近一次 {amount}',
+        'lastCall.model': '最近一次 {model} {amount}',
+        'justNow': '刚刚',
+        'minutesAgo': '{count} 分钟前',
+        'hoursAgo': '{count} 小时前',
+        'daysAgo': '{count} 天前',
         'updated': '更新于 {time}',
         'note': '按 DeepSeek 官方价格估算，未调整中国法定节假日。',
         'noUsage': '这个范围内还没有模型用量。',
@@ -235,6 +263,16 @@ window.__ModuleLoader__.load({
         fontVariantNumeric: 'tabular-nums',
       },
       muted: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '12px' },
+      stats: {
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: '2px 10px',
+        marginTop: '4px',
+        color: 'var(--dsw-alias-label-tertiary)',
+        fontSize: '11px',
+        lineHeight: '16px',
+        fontVariantNumeric: 'tabular-nums',
+      },
       divider: {
         height: 0,
         margin: '10px 0',
@@ -380,6 +418,38 @@ window.__ModuleLoader__.load({
       if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(2)}M`
       if (count >= 1_000) return `${(count / 1_000).toFixed(1)}K`
       return String(count)
+    }
+
+    /**
+     * Format a ratio as a one-decimal percentage.
+     * @param {number} value - ratio in 0–1.
+     * @returns {string} display text.
+     */
+    function percent(value) {
+      return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : '—'
+    }
+
+    /**
+     * Format a wall-clock time for the peak countdown.
+     * @param {number} time - epoch milliseconds.
+     * @returns {string} HH:MM.
+     */
+    function clock(time) {
+      return new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    }
+
+    /**
+     * Compact relative age for the last-call line.
+     * @param {number} time - epoch milliseconds.
+     * @param {Function} t - translator.
+     * @returns {string} display text.
+     */
+    function relativeTime(time, t) {
+      const delta = Math.max(0, Date.now() - time)
+      if (delta < 60_000) return t('justNow')
+      if (delta < 3_600_000) return t('minutesAgo', { count: String(Math.floor(delta / 60_000)) })
+      if (delta < 86_400_000) return t('hoursAgo', { count: String(Math.floor(delta / 3_600_000)) })
+      return t('daysAgo', { count: String(Math.floor(delta / 86_400_000)) })
     }
 
     /**
@@ -632,6 +702,12 @@ window.__ModuleLoader__.load({
       const daily = Array.isArray(value?.daily) ? value.daily : []
       const dailyBudget = value?.budgets?.daily
       const monthlyBudget = value?.budgets?.monthly
+      const forecast = value?.forecast
+      const nextPeriod = value?.nextPeriod
+      const lastCall = value?.lastCall ?? null
+      const showCache = selected !== undefined && selected.cacheHitRate > 0
+      const showPeak = selected !== undefined
+        && ((selected.peak?.calls ?? 0) > 0 || (selected.offpeak?.calls ?? 0) > 0)
       const dailyOver = dailyBudget !== undefined && dailyBudget.limitCNY > 0 && dailyBudget.ratio >= 1
       const dailyWarn = dailyBudget !== undefined && dailyBudget.limitCNY > 0 && dailyBudget.ratio >= 0.8 && !dailyOver
       const amountColor = dailyOver
@@ -738,6 +814,29 @@ window.__ModuleLoader__.load({
               + ` · ${t('sessions', { count: String(selected.sessions) })}`
               + ` · ${t('calls', { count: String(selected.calls) })}`)
             : null,
+          selected !== undefined && (showCache || showPeak)
+            ? h('div', { style: style.stats },
+              showCache
+                ? h('span', null, t('stats.cache', {
+                  rate: percent(selected.cacheHitRate),
+                  amount: money(selected.cacheSavedCNY),
+                }))
+                : null,
+              showPeak
+                ? h('span', null, t('stats.peak', {
+                  peak: money(selected.peak.costCNY),
+                  offpeak: money(selected.offpeak.costCNY),
+                }))
+                : null,
+            )
+            : null,
+          value?.period === 'peak'
+            ? h('div', { style: { ...style.muted, ...style.warn, marginTop: '2px' } },
+              t('peak.hint')
+              + (nextPeriod?.period === 'offpeak'
+                ? ` · ${t('peak.until', { time: clock(nextPeriod.at) })}`
+                : ''))
+            : null,
           failed
             ? h('div', { style: { ...style.muted, ...style.error, marginTop: '6px' } },
               `${stale ? t('stale') : t('readError')}${result.error !== undefined ? ` (${result.error})` : ''}`)
@@ -747,6 +846,14 @@ window.__ModuleLoader__.load({
               h('div', { style: style.sectionTitle }, t('section.budgets')),
               hasDailyBudget ? h(BudgetBar, { label: t('budget.daily'), budget: dailyBudget, t }) : null,
               hasMonthlyBudget ? h(BudgetBar, { label: t('budget.monthly'), budget: monthlyBudget, t }) : null,
+            )
+            : null,
+          forecast !== undefined && selected !== undefined
+            ? h('div', { style: { ...style.stats, marginTop: '6px' } },
+              h('span', null, t('forecast.day', { amount: money(forecast.day.projectedCNY) })
+                + (forecast.day.overBudget ? ` · ${t('forecast.over')}` : '')),
+              h('span', null, t('forecast.month', { amount: money(forecast.month.projectedCNY) })
+                + (forecast.month.overBudget ? ` · ${t('forecast.over')}` : '')),
             )
             : null,
           selected !== undefined && period !== 'today'
@@ -772,7 +879,9 @@ window.__ModuleLoader__.load({
                     h('span', { style: style.rowValue }, model.priced ? money(model.costCNY) : '—'),
                   ),
                   h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
-                    `${t('input')} ${tokens(model.inputTokens)} · ${t('cacheHit')} ${tokens(model.cacheHitTokens)} · ${t('output')} ${tokens(model.outputTokens)}`),
+                    `${t('input')} ${tokens(model.inputTokens)} · ${t('cacheHit')} ${tokens(model.cacheHitTokens)}`
+                    + ` · ${t('output')} ${tokens(model.outputTokens)}`
+                    + (model.cacheHitRate > 0 ? ` · ${t('cache.rate', { rate: percent(model.cacheHitRate) })}` : '')),
                 )),
             )
             : null,
@@ -786,6 +895,13 @@ window.__ModuleLoader__.load({
             : null,
           value !== undefined
             ? h('div', { style: style.divider })
+            : null,
+          lastCall !== null
+            ? h('div', { style: { ...style.muted, lineHeight: '16px' } },
+              t(lastCall.model !== undefined ? 'lastCall.model' : 'lastCall', {
+                model: lastCall.model !== undefined ? modelLabel(lastCall.model) : '',
+                amount: lastCall.priced ? money(lastCall.costCNY) : '—',
+              }) + ` · ${relativeTime(lastCall.time, t)}`)
             : null,
           value?.coverage?.liveSince !== undefined
             ? h('div', { style: { ...style.muted, lineHeight: '16px' } },

@@ -17,6 +17,7 @@ import {
   DAY_MS,
   beijingDate,
   isPeak,
+  nextPeriodChange,
   priceFor,
   startOfBeijingDay,
 } from './pricing.js'
@@ -89,6 +90,7 @@ export class LedgerStore {
     this.filePath = options.filePath
     this.logger = options.ctx?.logger
     this.data = emptyData(this.historyDays, Date.now())
+    this.lastCall = null
     this.lastScanFailed = 0
     this.scanning = false
     this.scanBuffer = []
@@ -209,6 +211,21 @@ export class LedgerStore {
     if (typeof input.sessionId === 'string' && input.sessionId.length > 0) {
       if (bucket.sessions === undefined) bucket.sessions = {}
       bucket.sessions[input.sessionId] = true
+    }
+    this.lastCall = {
+      time,
+      provider,
+      model,
+      purpose,
+      peak,
+      tokens: inputTokens + cacheHitTokens + cacheWriteTokens + outputTokens,
+      inputTokens,
+      cacheHitTokens,
+      cacheWriteTokens,
+      outputTokens,
+    }
+    if (typeof input.sessionId === 'string' && input.sessionId.length > 0) {
+      this.lastCall.sessionId = input.sessionId
     }
     if (this.trim(now)) this.markDirty()
     this.markDirty()
@@ -440,19 +457,24 @@ export class LedgerStore {
           const outputTokens = count(bucket.outputTokens)
           const totalTokens = inputTokens + cacheHitTokens + cacheWriteTokens + outputTokens
           const price = priceFor(this.pricing.prices, bucket.provider, bucket.model)
+          const peak = bucket.peak === true
+          const multiplier = peak ? this.pricing.peakMultiplier : 1
           let cost = 0
+          let cacheSavedCNY = 0
           if (price !== undefined) {
             cost = (inputTokens * price.cacheMiss
               + cacheHitTokens * price.cacheHit
               + cacheWriteTokens * price.cacheWrite
               + outputTokens * price.output) / 1_000_000
-            if (bucket.peak === true) cost *= this.pricing.peakMultiplier
+            cost *= multiplier
+            cacheSavedCNY = (cacheHitTokens * Math.max(0, price.cacheMiss - price.cacheHit)) / 1_000_000 * multiplier
           }
           records.push({
             day,
             provider: bucket.provider,
             model: bucket.model,
             purpose: bucket.purpose,
+            peak,
             tokens: totalTokens,
             inputTokens,
             cacheHitTokens,
@@ -460,6 +482,7 @@ export class LedgerStore {
             outputTokens,
             calls: count(bucket.calls),
             cost,
+            cacheSavedCNY,
             priced: price !== undefined,
             sessions: bucket.sessions !== null && typeof bucket.sessions === 'object' ? Object.keys(bucket.sessions) : [],
           })
@@ -480,6 +503,9 @@ export class LedgerStore {
       let outputTokens = 0
       let calls = 0
       let unpricedTokens = 0
+      let cacheSavedCNY = 0
+      const peak = { costCNY: 0, tokens: 0, calls: 0 }
+      const offpeak = { costCNY: 0, tokens: 0, calls: 0 }
       const models = new Map()
       const purposes = new Map()
       const sessions = new Set()
@@ -492,7 +518,12 @@ export class LedgerStore {
         cacheWriteTokens += record.cacheWriteTokens
         outputTokens += record.outputTokens
         calls += record.calls
+        cacheSavedCNY += record.cacheSavedCNY
         if (!record.priced) unpricedTokens += record.tokens
+        const period = record.peak ? peak : offpeak
+        period.costCNY += record.cost
+        period.tokens += record.tokens
+        period.calls += record.calls
         const modelKey = `${record.provider}\u0000${record.model}`
         let model = models.get(modelKey)
         if (model === undefined) {
@@ -507,6 +538,7 @@ export class LedgerStore {
             cacheWriteTokens: 0,
             outputTokens: 0,
             costCNY: 0,
+            cacheSavedCNY: 0,
           }
           models.set(modelKey, model)
         }
@@ -517,6 +549,7 @@ export class LedgerStore {
         model.cacheWriteTokens += record.cacheWriteTokens
         model.outputTokens += record.outputTokens
         model.costCNY += record.cost
+        model.cacheSavedCNY += record.cacheSavedCNY
         if (record.priced) model.priced = true
         const purposeKey = record.purpose
         let purpose = purposes.get(purposeKey)
@@ -529,6 +562,12 @@ export class LedgerStore {
         purpose.costCNY += record.cost
         for (const sessionId of record.sessions) sessions.add(sessionId)
       }
+      const cacheReadTokens = inputTokens + cacheHitTokens
+      const roundedPeriod = period => ({
+        costCNY: round6(period.costCNY),
+        tokens: period.tokens,
+        calls: period.calls,
+      })
       return {
         totalCNY: round6(totalCNY),
         totalTokens,
@@ -539,8 +578,19 @@ export class LedgerStore {
         calls,
         sessions: sessions.size,
         unpricedTokens,
+        cacheHitRate: cacheReadTokens > 0 ? cacheHitTokens / cacheReadTokens : 0,
+        cacheSavedCNY: round6(cacheSavedCNY),
+        peak: roundedPeriod(peak),
+        offpeak: roundedPeriod(offpeak),
         models: [...models.values()]
-          .map(model => ({ ...model, costCNY: round6(model.costCNY) }))
+          .map(model => ({
+            ...model,
+            costCNY: round6(model.costCNY),
+            cacheSavedCNY: round6(model.cacheSavedCNY),
+            cacheHitRate: model.inputTokens + model.cacheHitTokens > 0
+              ? model.cacheHitTokens / (model.inputTokens + model.cacheHitTokens)
+              : 0,
+          }))
           .sort((a, b) => b.costCNY - a.costCNY || b.tokens - a.tokens),
         purposes: [...purposes.values()]
           .map(purpose => ({ ...purpose, costCNY: round6(purpose.costCNY) }))
@@ -565,11 +615,53 @@ export class LedgerStore {
       monthly: budget(this.monthlyBudgetCNY, ranges.month.totalCNY),
     }
 
+    const dayElapsed = Math.max(0, Math.min(1, (now - dayStart) / DAY_MS))
+    const monthStartMs = Date.parse(`${monthStart}T00:00:00+08:00`)
+    const [year, month] = today.split('-').map(Number)
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+    const monthElapsedDays = Math.min(daysInMonth, Math.max(1, (now - monthStartMs) / DAY_MS))
+    const projectedDay = ranges.today.totalCNY / Math.max(dayElapsed, 0.05)
+    const projectedMonth = ranges.month.totalCNY / monthElapsedDays * daysInMonth
+    const forecast = {
+      day: {
+        spentCNY: ranges.today.totalCNY,
+        projectedCNY: round6(projectedDay),
+        limitCNY: round6(this.dailyBudgetCNY),
+        overBudget: this.dailyBudgetCNY > 0 && projectedDay > this.dailyBudgetCNY,
+      },
+      month: {
+        spentCNY: ranges.month.totalCNY,
+        projectedCNY: round6(projectedMonth),
+        limitCNY: round6(this.monthlyBudgetCNY),
+        overBudget: this.monthlyBudgetCNY > 0 && projectedMonth > this.monthlyBudgetCNY,
+      },
+      dailyAverage7dCNY: round6(ranges.week.totalCNY / 7),
+    }
+
+    let lastCall = null
+    if (this.lastCall !== null) {
+      const price = priceFor(this.pricing.prices, this.lastCall.provider, this.lastCall.model)
+      let costCNY = 0
+      if (price !== undefined) {
+        costCNY = (this.lastCall.inputTokens * price.cacheMiss
+          + this.lastCall.cacheHitTokens * price.cacheHit
+          + this.lastCall.cacheWriteTokens * price.cacheWrite
+          + this.lastCall.outputTokens * price.output) / 1_000_000
+        if (this.lastCall.peak) costCNY *= this.pricing.peakMultiplier
+      }
+      lastCall = {
+        ...this.lastCall,
+        costCNY: round6(costCNY),
+        priced: price !== undefined,
+      }
+    }
+
     return {
       currency: 'CNY',
       day: today,
       generatedAt: now,
       period: isPeak(now) ? 'peak' : 'offpeak',
+      nextPeriod: nextPeriodChange(now),
       peakMultiplier: this.pricing.peakMultiplier,
       historyDays: this.historyDays,
       failedSessions: this.lastScanFailed,
@@ -577,6 +669,8 @@ export class LedgerStore {
       ranges,
       daily,
       budgets,
+      forecast,
+      lastCall,
       // v1-compatible top-level view of today's summary.
       ...ranges.today,
     }

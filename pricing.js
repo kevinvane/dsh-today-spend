@@ -60,6 +60,30 @@ export function isPeak(time) {
 }
 
 /**
+ * The next instant at which the peak/off-peak period changes.
+ *
+ * Used by the panel to say "peak ends in 40 minutes" instead of only showing
+ * the current period. Weekends have no peak windows, so the next change may be
+ * several days away.
+ * @param {number} time - epoch milliseconds.
+ * @returns {{ at: number, period: 'peak' | 'offpeak' }} boundary and the period that starts there.
+ */
+export function nextPeriodChange(time) {
+  for (let offset = 0; offset < 8; offset += 1) {
+    const dayStart = startOfBeijingDay(time) + offset * DAY_MS
+    const weekday = new Date(dayStart + BEIJING_OFFSET_MS).getUTCDay()
+    if (weekday === 0 || weekday === 6) continue
+    for (const [from, to] of PEAK_MINUTES) {
+      const start = dayStart + from * 60_000
+      const end = dayStart + to * 60_000
+      if (time >= start && time < end) return { at: end, period: 'offpeak' }
+      if (start > time) return { at: start, period: 'peak' }
+    }
+  }
+  return { at: time + DAY_MS, period: 'offpeak' }
+}
+
+/**
  * Resolve the configured price table over the official defaults. A config key
  * may be a bare model id or `provider/model`; missing fields fall back to the
  * bare model (or its alias) and then to zero.

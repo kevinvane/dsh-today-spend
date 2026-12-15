@@ -171,6 +171,25 @@ function renderUsage(value) {
   if (models.length > 0) {
     lines.push(`模型：${models.map(model => `${model.model} ${money(model.costCNY)}`).join('、')}。`)
   }
+  if (value.cacheHitRate > 0) {
+    lines.push(`缓存命中率 ${(value.cacheHitRate * 100).toFixed(1)}%，按未命中价折算约省 ${money(value.cacheSavedCNY ?? 0)}。`)
+  }
+  const peak = value.peak ?? { calls: 0, costCNY: 0, tokens: 0 }
+  const offpeak = value.offpeak ?? { calls: 0, costCNY: 0, tokens: 0 }
+  if (peak.calls > 0 || offpeak.calls > 0) {
+    lines.push(`峰谷：高峰 ${money(peak.costCNY)}（${tokens(peak.tokens)} tokens）、`
+      + `空闲 ${money(offpeak.costCNY)}（${tokens(offpeak.tokens)} tokens）。`)
+  }
+  if (value.forecast !== undefined && value.forecast !== null) {
+    const over = part => (part?.overBudget ? '（超预算）' : '')
+    lines.push(`按当前速度预测：今日 ≈${money(value.forecast.day.projectedCNY)}${over(value.forecast.day)}，`
+      + `本月 ≈${money(value.forecast.month.projectedCNY)}${over(value.forecast.month)}；`
+      + `近 7 天日均 ${money(value.forecast.dailyAverage7dCNY)}。`)
+  }
+  if (value.lastCall !== null && value.lastCall !== undefined && value.lastCall.priced) {
+    lines.push(`最近一次调用：${value.lastCall.model}（${purposeLabel(value.lastCall.purpose)}）`
+      + `≈${money(value.lastCall.costCNY)}。`)
+  }
   const daily = Array.isArray(value.daily) ? value.daily.filter(day => day.totalCNY > 0 || day.calls > 0) : []
   if (range !== 'today' && daily.length > 0) {
     lines.push(`每日：${daily.map(day => `${day.day.slice(5)} ${money(day.totalCNY)}`).join('、')}。`)
