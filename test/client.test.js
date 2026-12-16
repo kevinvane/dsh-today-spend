@@ -67,7 +67,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, pruneNotified, readNotified, writeNotified }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, dictionaries }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -210,31 +210,87 @@ test('notification thresholds only fire at 80% and 100%', () => {
   assert.equal(notificationFor({ limitCNY: 5, ratio: 1 }), 'over')
 })
 
-test('notification markers older than seven days are pruned once per day', () => {
+test('notification markers use separate day and month retention windows', () => {
   const storage = fakeStorage({
-    'today-spend:notified:2026-12-01': '{"warn":true}',
-    'today-spend:notified:2026-12-10': '{"warn":true}',
-    'today-spend:notified:2026-12-15': '{"over":true}',
+    'today-spend:notified:2026-12-01': '{"daily:warn":true}',
+    'today-spend:notified:2026-12-10': '{"daily:warn":true}',
+    'today-spend:notified:2026-12-15': '{"daily:over":true}',
+    'today-spend:notified-month:2025-11': '{"monthly:warn":true}',
+    'today-spend:notified-month:2025-12': '{"monthly:warn":true}',
+    'today-spend:notified-month:2026-12': '{"monthly:over":true}',
     'unrelated': 'keep',
   })
-  const { pruneNotified } = helperClient({ storage })
+  const { pruneNotified, monthCutoff } = helperClient({ storage })
   const now = Date.parse('2026-12-15T12:00:00+08:00')
-  assert.equal(pruneNotified(now), 1)
+  assert.equal(monthCutoff(now), '2025-12')
+  assert.equal(pruneNotified(now), 2)
   assert.equal(storage.getItem('today-spend:notified:2026-12-01'), null)
-  assert.equal(storage.getItem('today-spend:notified:2026-12-10'), '{"warn":true}')
-  assert.equal(storage.getItem('today-spend:notified:2026-12-15'), '{"over":true}')
+  assert.equal(storage.getItem('today-spend:notified-month:2025-11'), null)
+  assert.equal(storage.getItem('today-spend:notified:2026-12-10'), '{"daily:warn":true}')
+  assert.equal(storage.getItem('today-spend:notified:2026-12-15'), '{"daily:over":true}')
+  assert.equal(storage.getItem('today-spend:notified-month:2025-12'), '{"monthly:warn":true}')
+  assert.equal(storage.getItem('today-spend:notified-month:2026-12'), '{"monthly:over":true}')
   assert.equal(storage.getItem('unrelated'), 'keep')
   assert.equal(pruneNotified(now), 0)
 })
 
 test('notification flags round-trip through localStorage', () => {
   const storage = fakeStorage()
-  const { readNotified, writeNotified } = helperClient({ storage })
+  const { readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified } = helperClient({ storage })
   assert.deepEqual({ ...readNotified('2026-12-15') }, {})
-  writeNotified('2026-12-15', { warn: true })
-  assert.deepEqual({ ...readNotified('2026-12-15') }, { warn: true })
+  writeNotified('2026-12-15', { 'daily:warn': true })
+  assert.deepEqual({ ...readNotified('2026-12-15') }, { 'daily:warn': true })
   storage.setItem('today-spend:notified:2026-12-16', 'not json')
   assert.deepEqual({ ...readNotified('2026-12-16') }, {})
+
+  assert.deepEqual({ ...readMonthlyNotified('2026-12') }, {})
+  writeMonthlyNotified('2026-12', { 'monthly:over': true })
+  assert.deepEqual({ ...readMonthlyNotified('2026-12') }, { 'monthly:over': true })
+  storage.setItem('today-spend:notified-month:2027-01', '[]')
+  assert.deepEqual({ ...readMonthlyNotified('2027-01') }, {})
+})
+
+test('daily and monthly budgets produce independent notifications', () => {
+  const { notificationsFor } = helperClient()
+  assert.equal(notificationsFor(undefined).length, 0)
+  assert.equal(notificationsFor({ day: '2026-12-15', budgets: {} }).length, 0)
+
+  const quiet = notificationsFor({
+    day: '2026-12-15',
+    budgets: {
+      daily: { limitCNY: 5, spentCNY: 3.9, ratio: 0.78 },
+      monthly: { limitCNY: 100, spentCNY: 50, ratio: 0.5 },
+    },
+  })
+  assert.equal(quiet.length, 0)
+
+  const both = notificationsFor({
+    day: '2026-12-15',
+    budgets: {
+      daily: { limitCNY: 5, spentCNY: 4.1, ratio: 0.82 },
+      monthly: { limitCNY: 100, spentCNY: 120, ratio: 1.2 },
+    },
+  })
+  assert.deepEqual([...both.map(item => item.key)], ['daily:warn', 'monthly:over'])
+  assert.deepEqual([...both.map(item => item.scope)], ['daily', 'monthly'])
+  assert.equal(both[0].tag, 'today-spend-daily-warn-2026-12-15')
+  assert.equal(both[1].tag, 'today-spend-monthly-over-2026-12')
+  assert.equal(both[0].spentCNY, 4.1)
+  assert.equal(both[1].ratio, 1.2)
+
+  const monthlyOnly = notificationsFor({
+    day: '2026-12-15',
+    budgets: {
+      daily: { limitCNY: 5, spentCNY: 1, ratio: 0.2 },
+      monthly: { limitCNY: 100, spentCNY: 80, ratio: 0.8 },
+    },
+  })
+  assert.deepEqual([...monthlyOnly.map(item => item.key)], ['monthly:warn'])
+})
+
+test('Chinese and English dictionaries expose the same keys', () => {
+  const { dictionaries } = helperClient()
+  assert.deepEqual(Object.keys(dictionaries.en).sort(), Object.keys(dictionaries.zh).sort())
 })
 
 test('legacy callback permission API updates the panel state', () => {

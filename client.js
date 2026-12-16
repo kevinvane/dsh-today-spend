@@ -14,7 +14,9 @@ window.__ModuleLoader__.load({
     const ROUTE = 'api/today-spend'
     const REFRESH_MS = 30_000
     const NOTIFY_KEY = 'today-spend:notified'
+    const NOTIFY_MONTH_KEY = 'today-spend:notified-month'
     const NOTIFY_RETENTION_DAYS = 7
+    const NOTIFY_MONTH_RETENTION_MONTHS = 13
     const EXPORT_REVOKE_MS = 30_000
     const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/
 
@@ -92,6 +94,10 @@ window.__ModuleLoader__.load({
         'notify.warnBody': '{spent} of {limit} used today ({percent}).',
         'notify.overTitle': 'Today\'s budget exceeded',
         'notify.overBody': '{spent} of {limit} used today ({percent}).',
+        'notify.monthly.warnTitle': 'Spend reached 80% of this month\'s budget',
+        'notify.monthly.warnBody': '{spent} of {limit} used this month ({percent}).',
+        'notify.monthly.overTitle': 'This month\'s budget exceeded',
+        'notify.monthly.overBody': '{spent} of {limit} used this month ({percent}).',
         'updated': 'Updated {time}',
         'note': 'Estimated from DeepSeek list prices. Holidays can be configured.',
         'noUsage': 'No model usage yet in this range.',
@@ -173,6 +179,10 @@ window.__ModuleLoader__.load({
         'notify.warnBody': '今日已用 {spent} / {limit}（{percent}）。',
         'notify.overTitle': '今日预算已用完',
         'notify.overBody': '今日已用 {spent} / {limit}（{percent}）。',
+        'notify.monthly.warnTitle': '本月消耗已达预算的 80%',
+        'notify.monthly.warnBody': '本月已用 {spent} / {limit}（{percent}）。',
+        'notify.monthly.overTitle': '本月预算已用完',
+        'notify.monthly.overBody': '本月已用 {spent} / {limit}（{percent}）。',
         'updated': '更新于 {time}',
         'note': '按 DeepSeek 官方价格估算，可在配置里补充法定节假日。',
         'noUsage': '这个范围内还没有模型用量。',
@@ -533,8 +543,50 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Read the once-per-month notification flags for one Beijing month.
+     * @param {string} month - YYYY-MM.
+     * @returns {Record<string, boolean>} threshold flags already sent.
+     */
+    function readMonthlyNotified(month) {
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem(`${NOTIFY_MONTH_KEY}:${month}`) ?? '{}')
+        return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+      } catch {
+        return {}
+      }
+    }
+
+    /**
+     * Remember which thresholds have already produced a notification this month.
+     * @param {string} month - YYYY-MM.
+     * @param {Record<string, boolean>} flags - threshold flags.
+     */
+    function writeMonthlyNotified(month, flags) {
+      try {
+        window.localStorage.setItem(`${NOTIFY_MONTH_KEY}:${month}`, JSON.stringify(flags))
+      } catch {
+        // A blocked localStorage only costs a repeated notification.
+      }
+    }
+
+    /**
+     * First month still inside the retention window.
+     * @param {number} now - epoch milliseconds.
+     * @returns {string} YYYY-MM cutoff, inclusive.
+     */
+    function monthCutoff(now) {
+      const day = beijingDate(now)
+      const total = Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1
+        - (NOTIFY_MONTH_RETENTION_MONTHS - 1)
+      const year = Math.floor(total / 12)
+      const month = total % 12 + 1
+      return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`
+    }
+
+    /**
      * Drop notification flags older than the retention window. Runs at most
      * once per Beijing day so the panel does not walk storage on every refresh.
+     * Daily flags live for 7 days and monthly flags for 13 months.
      * @param {number} [now] - epoch milliseconds.
      * @returns {number} number of removed keys.
      */
@@ -545,13 +597,19 @@ window.__ModuleLoader__.load({
       prunedDay = day
       try {
         const storage = window.localStorage
-        const prefix = `${NOTIFY_KEY}:`
-        const cutoff = beijingDate(now - NOTIFY_RETENTION_DAYS * 86_400_000)
+        const dayPrefix = `${NOTIFY_KEY}:`
+        const monthPrefix = `${NOTIFY_MONTH_KEY}:`
+        const dayCutoff = beijingDate(now - NOTIFY_RETENTION_DAYS * 86_400_000)
+        const monthFloor = monthCutoff(now)
         const stale = []
         for (let index = 0; index < storage.length; index += 1) {
           const key = storage.key(index)
-          if (typeof key !== 'string' || !key.startsWith(prefix)) continue
-          if (key.slice(prefix.length) < cutoff) stale.push(key)
+          if (typeof key !== 'string') continue
+          if (key.startsWith(monthPrefix)) {
+            if (key.slice(monthPrefix.length) < monthFloor) stale.push(key)
+          } else if (key.startsWith(dayPrefix)) {
+            if (key.slice(dayPrefix.length) < dayCutoff) stale.push(key)
+          }
         }
         for (const key of stale) storage.removeItem(key)
         return stale.length
@@ -561,8 +619,8 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Pick the notification threshold reached by today's spend.
-     * @param {{ limitCNY?: number, ratio?: number } | undefined} budget - daily budget.
+     * Pick the notification threshold reached by a budget.
+     * @param {{ limitCNY?: number, ratio?: number } | undefined} budget - daily or monthly budget.
      * @returns {'warn' | 'over' | null} threshold, if any.
      */
     function notificationFor(budget) {
@@ -570,6 +628,35 @@ window.__ModuleLoader__.load({
       if (budget.ratio >= 1) return 'over'
       if (budget.ratio >= 0.8) return 'warn'
       return null
+    }
+
+    /**
+     * Threshold notifications owed by one snapshot. Daily and monthly budgets
+     * are evaluated independently, so both can fire in the same refresh.
+     * @param {object} value - normalized snapshot.
+     * @returns {Array<{ scope: 'daily'|'monthly', key: string, tag: string, threshold: 'warn'|'over', spentCNY: number, limitCNY: number, ratio: number }>} pending thresholds.
+     */
+    function notificationsFor(value) {
+      if (value === null || typeof value !== 'object') return []
+      const now = Date.now()
+      const day = typeof value.day === 'string' ? value.day : beijingDate(now)
+      const month = typeof day === 'string' && day.length >= 7 ? day.slice(0, 7) : beijingDate(now).slice(0, 7)
+      const items = []
+      for (const scope of ['daily', 'monthly']) {
+        const budget = value.budgets?.[scope]
+        const threshold = notificationFor(budget)
+        if (threshold === null) continue
+        items.push({
+          scope,
+          threshold,
+          key: `${scope}:${threshold}`,
+          tag: `today-spend-${scope}-${threshold}-${scope === 'daily' ? day : month}`,
+          spentCNY: budget.spentCNY,
+          limitCNY: budget.limitCNY,
+          ratio: budget.ratio,
+        })
+      }
+      return items
     }
 
     /** @param {unknown} value - CSV cell. @returns {string} escaped cell text. */
@@ -1072,31 +1159,38 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (value === undefined || typeof Notification === 'undefined') return
         if (Notification.permission !== 'granted') return
-        const budget = value.budgets?.daily
-        if (budget === undefined || !(budget.limitCNY > 0)) return
-        const key = notificationFor(budget)
-        if (key === null) return
+        const items = notificationsFor(value)
+        if (items.length === 0) return
         pruneNotified()
-        const flags = readNotified(value.day)
-        if (flags[key] === true) return
-        const body = t(key === 'over' ? 'notify.overBody' : 'notify.warnBody', {
-          spent: money(budget.spentCNY),
-          limit: money(budget.limitCNY),
-          percent: percent(budget.ratio),
-        })
-        try {
-          const notification = new Notification(
-            t(key === 'over' ? 'notify.overTitle' : 'notify.warnTitle'),
-            { body, tag: `today-spend-${key}-${value.day}` },
-          )
-          notification.onclick = () => {
-            window.focus()
-            notification.close()
+        const day = typeof value.day === 'string' ? value.day : beijingDate(Date.now())
+        const month = day.slice(0, 7)
+        const dailyFlags = readNotified(day)
+        const monthlyFlags = readMonthlyNotified(month)
+        const prefixFor = item => (item.scope === 'monthly' ? 'notify.monthly' : 'notify')
+        for (const item of items) {
+          const flags = item.scope === 'monthly' ? monthlyFlags : dailyFlags
+          if (flags[item.key] === true) continue
+          const prefix = prefixFor(item)
+          const body = t(`${prefix}.${item.threshold}Body`, {
+            spent: money(item.spentCNY),
+            limit: money(item.limitCNY),
+            percent: percent(item.ratio),
+          })
+          try {
+            const notification = new Notification(
+              t(`${prefix}.${item.threshold}Title`),
+              { body, tag: item.tag },
+            )
+            notification.onclick = () => {
+              window.focus()
+              notification.close()
+            }
+            flags[item.key] = true
+            if (item.scope === 'monthly') writeMonthlyNotified(month, flags)
+            else writeNotified(day, flags)
+          } catch {
+            // Some webviews expose Notification but refuse to display it.
           }
-          flags[key] = true
-          writeNotified(value.day, flags)
-        } catch {
-          // Some webviews expose Notification but refuse to display it.
         }
       }, [value, t, notifyPermission])
 
