@@ -68,6 +68,25 @@ function ledgerPath(ctx) {
   return path.join(home, 'storages', 'today-spend', `ledger-${profile}.json`)
 }
 
+/**
+ * Read the optional snapshot query parameters. Unknown or malformed values are
+ * ignored so a stale client cannot break the route.
+ * @param {URL} url - request URL.
+ * @returns {{ sessionId?: string, allSessions?: boolean }} snapshot options.
+ */
+function snapshotOptions(url) {
+  const options = {}
+  const sessionId = url.searchParams.get('sessionId')
+  if (typeof sessionId === 'string') {
+    const trimmed = sessionId.trim()
+    if (trimmed.length > 0 && trimmed.length <= 128 && !/[\u0000-\u001f\u007f]/.test(trimmed)) {
+      options.sessionId = trimmed
+    }
+  }
+  if (url.searchParams.get('sessions') === 'all') options.allSessions = true
+  return options
+}
+
 /** @param {number} amount - CNY amount. @returns {string} compact display text. */
 function money(amount) {
   if (!Number.isFinite(amount)) return '—'
@@ -256,9 +275,10 @@ export async function apply(ctx, config) {
     path: ROUTE_PATH,
     methods: ['GET'],
     requestBody: 'buffered',
-    async fetch() {
+    async fetch(request) {
       try {
-        return new Response(JSON.stringify(store.snapshot(Date.now())), {
+        const options = request === undefined ? {} : snapshotOptions(new URL(request.url))
+        return new Response(JSON.stringify(store.snapshot(Date.now(), options)), {
           status: 200,
           headers: {
             'content-type': 'application/json; charset=utf-8',

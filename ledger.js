@@ -710,7 +710,11 @@ export class LedgerStore {
    * @param {number} now - current time.
    * @returns {object} the snapshot.
    */
-  snapshot(now = Date.now()) {
+  snapshot(now = Date.now(), options = {}) {
+    const sessionId = typeof options.sessionId === 'string' && options.sessionId.length > 0
+      ? options.sessionId
+      : undefined
+    const allSessions = options.allSessions === true
     const today = beijingDate(now)
     const dayStart = startOfBeijingDay(now)
     const dayStrings = []
@@ -755,17 +759,24 @@ export class LedgerStore {
               const sessionOutput = count(usage.outputTokens)
               const sessionTokens = count(usage.tokens)
               let sessionCost = 0
+              let sessionCacheSavedCNY = 0
               if (price !== undefined) {
                 sessionCost = (sessionInput * price.cacheMiss
                   + sessionCacheHit * price.cacheHit
                   + sessionCacheWrite * price.cacheWrite
                   + sessionOutput * price.output) / 1_000_000 * multiplier
+                sessionCacheSavedCNY = (sessionCacheHit * Math.max(0, price.cacheMiss - price.cacheHit)) / 1_000_000 * multiplier
               }
               sessionRecords.push({
                 sessionId,
                 tokens: sessionTokens,
+                inputTokens: sessionInput,
+                cacheHitTokens: sessionCacheHit,
+                cacheWriteTokens: sessionCacheWrite,
+                outputTokens: sessionOutput,
                 calls: count(usage.calls),
                 cost: sessionCost,
+                cacheSavedCNY: sessionCacheSavedCNY,
                 lastTime: count(usage.lastTime),
               })
             }
@@ -796,7 +807,7 @@ export class LedgerStore {
       daily.push({ day, totalCNY: round6(totalCNY), tokens, calls })
     }
 
-    const summarize = days => {
+    const summarize = (days, includeAll = false) => {
       let totalCNY = 0
       let totalTokens = 0
       let inputTokens = 0
@@ -892,6 +903,15 @@ export class LedgerStore {
         tokens: period.tokens,
         calls: period.calls,
       })
+      const sessionList = [...topSessions.values()]
+        .map(session => ({
+          ...session,
+          costCNY: round6(session.costCNY),
+          share: totalCNY > 0 ? session.costCNY / totalCNY : 0,
+          models: [...session.models],
+          purposes: [...session.purposes],
+        }))
+        .sort((a, b) => b.costCNY - a.costCNY || b.tokens - a.tokens)
       return {
         totalCNY: round6(totalCNY),
         totalTokens,
@@ -906,15 +926,8 @@ export class LedgerStore {
         cacheSavedCNY: round6(cacheSavedCNY),
         peak: roundedPeriod(peak),
         offpeak: roundedPeriod(offpeak),
-        topSessions: [...topSessions.values()]
-          .map(session => ({
-            ...session,
-            costCNY: round6(session.costCNY),
-            models: [...session.models],
-            purposes: [...session.purposes],
-          }))
-          .sort((a, b) => b.costCNY - a.costCNY || b.tokens - a.tokens)
-          .slice(0, TOP_SESSIONS),
+        topSessions: sessionList.slice(0, TOP_SESSIONS),
+        ...(includeAll ? { allSessions: sessionList } : {}),
         models: [...models.values()]
           .map(model => ({
             ...model,
@@ -931,13 +944,156 @@ export class LedgerStore {
       }
     }
 
+    const summarizeSession = (sessionId, days = null) => {
+      let totalCNY = 0
+      let totalTokens = 0
+      let inputTokens = 0
+      let cacheHitTokens = 0
+      let cacheWriteTokens = 0
+      let outputTokens = 0
+      let calls = 0
+      let unpricedTokens = 0
+      let cacheSavedCNY = 0
+      const peak = { costCNY: 0, tokens: 0, calls: 0 }
+      const offpeak = { costCNY: 0, tokens: 0, calls: 0 }
+      const models = new Map()
+      const purposes = new Map()
+      const daily = new Map()
+      let firstDay = null
+      let lastDay = null
+      for (const record of records) {
+        if (days !== null && !days.has(record.day)) continue
+        for (const usage of Array.isArray(record.sessionUsage) ? record.sessionUsage : []) {
+          if (usage.sessionId !== sessionId) continue
+          const sessionInput = count(usage.inputTokens)
+          const sessionCacheHit = count(usage.cacheHitTokens)
+          const sessionCacheWrite = count(usage.cacheWriteTokens)
+          const sessionOutput = count(usage.outputTokens)
+          const sessionTokens = count(usage.tokens)
+            || sessionInput + sessionCacheHit + sessionCacheWrite + sessionOutput
+          const sessionCalls = count(usage.calls)
+          const sessionCost = count(usage.cost)
+          totalCNY += sessionCost
+          totalTokens += sessionTokens
+          inputTokens += sessionInput
+          cacheHitTokens += sessionCacheHit
+          cacheWriteTokens += sessionCacheWrite
+          outputTokens += sessionOutput
+          calls += sessionCalls
+          cacheSavedCNY += count(usage.cacheSavedCNY)
+          if (!record.priced) unpricedTokens += sessionTokens
+          const period = record.peak ? peak : offpeak
+          period.costCNY += sessionCost
+          period.tokens += sessionTokens
+          period.calls += sessionCalls
+          const modelKey = `${record.provider}\u0000${record.model}`
+          let model = models.get(modelKey)
+          if (model === undefined) {
+            model = {
+              provider: record.provider,
+              model: record.model,
+              priced: false,
+              calls: 0,
+              tokens: 0,
+              inputTokens: 0,
+              cacheHitTokens: 0,
+              cacheWriteTokens: 0,
+              outputTokens: 0,
+              costCNY: 0,
+              cacheSavedCNY: 0,
+            }
+            models.set(modelKey, model)
+          }
+          model.calls += sessionCalls
+          model.tokens += sessionTokens
+          model.inputTokens += sessionInput
+          model.cacheHitTokens += sessionCacheHit
+          model.cacheWriteTokens += sessionCacheWrite
+          model.outputTokens += sessionOutput
+          model.costCNY += sessionCost
+          model.cacheSavedCNY += count(usage.cacheSavedCNY)
+          if (record.priced) model.priced = true
+          const purposeKey = record.purpose
+          let purpose = purposes.get(purposeKey)
+          if (purpose === undefined) {
+            purpose = { purpose: purposeKey, calls: 0, tokens: 0, costCNY: 0 }
+            purposes.set(purposeKey, purpose)
+          }
+          purpose.calls += sessionCalls
+          purpose.tokens += sessionTokens
+          purpose.costCNY += sessionCost
+          let day = daily.get(record.day)
+          if (day === undefined) {
+            day = { day: record.day, totalCNY: 0, tokens: 0, calls: 0 }
+            daily.set(record.day, day)
+          }
+          day.totalCNY += sessionCost
+          day.tokens += sessionTokens
+          day.calls += sessionCalls
+          if (firstDay === null || record.day < firstDay) firstDay = record.day
+          if (lastDay === null || record.day > lastDay) lastDay = record.day
+        }
+      }
+      const cacheReadTokens = inputTokens + cacheHitTokens
+      const roundedPeriod = period => ({
+        costCNY: round6(period.costCNY),
+        tokens: period.tokens,
+        calls: period.calls,
+      })
+      return {
+        id: sessionId,
+        from: firstDay ?? today,
+        to: lastDay ?? today,
+        totalCNY: round6(totalCNY),
+        totalTokens,
+        inputTokens,
+        cacheHitTokens,
+        cacheWriteTokens,
+        outputTokens,
+        calls,
+        sessions: calls > 0 ? 1 : 0,
+        unpricedTokens,
+        cacheHitRate: cacheReadTokens > 0 ? cacheHitTokens / cacheReadTokens : 0,
+        cacheSavedCNY: round6(cacheSavedCNY),
+        peak: roundedPeriod(peak),
+        offpeak: roundedPeriod(offpeak),
+        topSessions: [],
+        models: [...models.values()]
+          .map(model => ({
+            ...model,
+            costCNY: round6(model.costCNY),
+            cacheSavedCNY: round6(model.cacheSavedCNY),
+            cacheHitRate: model.inputTokens + model.cacheHitTokens > 0
+              ? model.cacheHitTokens / (model.inputTokens + model.cacheHitTokens)
+              : 0,
+          }))
+          .sort((a, b) => b.costCNY - a.costCNY || b.tokens - a.tokens),
+        purposes: [...purposes.values()]
+          .map(purpose => ({ ...purpose, costCNY: round6(purpose.costCNY) }))
+          .sort((a, b) => b.costCNY - a.costCNY || b.tokens - a.tokens),
+        daily: [...daily.values()]
+          .map(day => ({ ...day, totalCNY: round6(day.totalCNY) }))
+          .sort((a, b) => a.day.localeCompare(b.day)),
+      }
+    }
+
     const weekDays = dayStrings.slice(-7)
     const monthStart = `${today.slice(0, 8)}01`
     const monthDays = dayStrings.filter(day => day >= monthStart && day <= today)
     const ranges = {
-      today: { from: today, to: today, ...summarize(new Set([today])) },
-      week: { from: weekDays[0], to: today, ...summarize(new Set(weekDays)) },
-      month: { from: monthStart, to: today, ...summarize(new Set(monthDays)) },
+      today: { from: today, to: today, ...summarize(new Set([today]), allSessions) },
+      week: { from: weekDays[0], to: today, ...summarize(new Set(weekDays), allSessions) },
+      month: { from: monthStart, to: today, ...summarize(new Set(monthDays), allSessions) },
+    }
+    let currentSession
+    if (sessionId !== undefined) {
+      ranges.session = summarizeSession(sessionId)
+      currentSession = {
+        id: sessionId,
+        today: summarizeSession(sessionId, new Set([today])),
+        week: summarizeSession(sessionId, new Set(weekDays)),
+        month: summarizeSession(sessionId, new Set(monthDays)),
+      }
     }
 
     const budget = (limit, spent) => limit > 0
@@ -1004,6 +1160,7 @@ export class LedgerStore {
       budgets,
       forecast,
       lastCall,
+      ...(currentSession === undefined ? {} : { currentSession }),
       // v1-compatible top-level view of today's summary.
       ...ranges.today,
     }

@@ -35,9 +35,17 @@ window.__ModuleLoader__.load({
         'heading.today': 'Today',
         'heading.week': 'Last 7 days',
         'heading.month': 'This month',
+        'heading.session': 'Current session',
         'tab.today': 'Today',
         'tab.week': '7 days',
         'tab.month': 'Month',
+        'tab.session': 'Session',
+        'session.current': 'Current session',
+        'session.share': '{percent} of total',
+        'session.copy': 'Copy session ID',
+        'session.copied': 'Session ID copied',
+        'session.empty': 'No usage in this session yet.',
+        'export.partial': 'Export used the compact view; some sessions may be missing.',
         'budget.daily': 'Today\'s budget',
         'budget.monthly': 'This month\'s budget',
         'budget.over': 'Over by {amount}',
@@ -108,9 +116,17 @@ window.__ModuleLoader__.load({
         'heading.today': '今日消耗',
         'heading.week': '近 7 天消耗',
         'heading.month': '本月消耗',
+        'heading.session': '本会话消耗',
         'tab.today': '今日',
         'tab.week': '7 天',
         'tab.month': '本月',
+        'tab.session': '本会话',
+        'session.current': '本会话',
+        'session.share': '占总消耗 {percent}',
+        'session.copy': '复制会话 ID',
+        'session.copied': '已复制会话 ID',
+        'session.empty': '本会话还没有用量。',
+        'export.partial': '导出使用了精简数据，可能缺少部分会话。',
         'budget.daily': '今日预算',
         'budget.monthly': '本月预算',
         'budget.over': '超出 {amount}',
@@ -619,18 +635,31 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * CSV export for the selected view: summary, daily rows, models, purposes,
-     * and top sessions.
+     * Daily rows for one selection. Session views carry their own daily series.
      * @param {object} value - normalized snapshot.
-     * @param {string} period - today / week / month.
+     * @param {object} selected - selected range.
+     * @returns {object[]} daily rows.
+     */
+    function dailyFor(value, selected) {
+      if (Array.isArray(selected?.daily)) return selected.daily
+      return (value.daily ?? []).filter(day => day.day >= selected.from && day.day <= selected.to)
+    }
+
+    /**
+     * CSV export for the selected view: summary, daily rows, models, purposes,
+     * and sessions. A session parameter overrides the ranking so exports can
+     * carry every session instead of only the top five.
+     * @param {object} value - normalized snapshot.
+     * @param {string} period - today / week / month / session.
+     * @param {object[]} [sessions] - optional full session list.
      * @returns {string} CSV text with a BOM for spreadsheet apps.
      */
-    function buildCsv(value, period) {
+    function buildCsv(value, period, sessions) {
       const selected = value?.ranges?.[period]
       if (selected === undefined) return ''
       const rows = [['section', 'date', 'provider', 'model', 'purpose', 'session', 'calls', 'tokens', 'costCNY']]
       rows.push(['summary', `${selected.from}..${selected.to}`, '', '', '', '', selected.calls, selected.totalTokens, selected.totalCNY])
-      for (const day of (value.daily ?? []).filter(day => day.day >= selected.from && day.day <= selected.to)) {
+      for (const day of dailyFor(value, selected)) {
         rows.push(['daily', day.day, '', '', '', '', day.calls, day.tokens, day.totalCNY])
       }
       for (const model of selected.models ?? []) {
@@ -639,7 +668,8 @@ window.__ModuleLoader__.load({
       for (const purpose of selected.purposes ?? []) {
         rows.push(['purpose', '', '', '', purpose.purpose, '', purpose.calls, purpose.tokens, purpose.costCNY])
       }
-      for (const session of selected.topSessions ?? []) {
+      const sessionRows = sessions ?? selected.allSessions ?? selected.topSessions ?? []
+      for (const session of sessionRows) {
         rows.push(['session', '', '', '', '', session.id, session.calls, session.tokens, session.costCNY])
       }
       return '\uFEFF' + rows.map(row => row.map(csvField).join(',')).join('\n')
@@ -648,18 +678,21 @@ window.__ModuleLoader__.load({
     /**
      * JSON export for the selected view.
      * @param {object} value - normalized snapshot.
-     * @param {string} period - today / week / month.
+     * @param {string} period - today / week / month / session.
+     * @param {object[]} [sessions] - optional full session list.
      * @returns {string} pretty-printed JSON.
      */
-    function buildJson(value, period) {
+    function buildJson(value, period, sessions) {
       const selected = value?.ranges?.[period]
       if (selected === undefined) return ''
+      const sessionRows = sessions ?? selected.allSessions
       return JSON.stringify({
         exportedAt: new Date().toISOString(),
         view: period,
         currency: value.currency,
         ...selected,
-        daily: (value.daily ?? []).filter(day => day.day >= selected.from && day.day <= selected.to),
+        daily: dailyFor(value, selected),
+        ...(sessionRows === undefined ? {} : { sessions: sessionRows }),
         budgets: value.budgets,
         forecast: value.forecast,
         lastCall: value.lastCall,
@@ -680,7 +713,11 @@ window.__ModuleLoader__.load({
       const from = selected?.from ?? value?.day ?? 'unknown'
       const to = selected?.to ?? from
       const span = period === 'today' || from === to ? from : `${from}_${to}`
-      return `today-spend-${span}-${period}.${extension}`
+      const sessionKey = period === 'session' && selected?.id !== undefined
+        ? String(selected.id).slice(0, 8).replace(/-+$/, '')
+        : ''
+      const session = sessionKey === '' ? '' : `${sessionKey}-`
+      return `today-spend-${session}${span}-${period}.${extension}`
     }
 
     /**
@@ -803,10 +840,17 @@ window.__ModuleLoader__.load({
     /**
      * Read the Host snapshot once.
      * @param {AbortSignal} signal - cancellation for this request.
+     * @param {{ sessionId?: string, allSessions?: boolean }} [options] - snapshot scope.
      * @returns {Promise<object>} the snapshot.
      */
-    async function readSnapshot(signal) {
-      const response = await fetch(ROUTE, { signal, headers: { accept: 'application/json' } })
+    async function readSnapshot(signal, options = {}) {
+      const query = []
+      if (typeof options.sessionId === 'string' && options.sessionId.length > 0) {
+        query.push(`sessionId=${encodeURIComponent(options.sessionId)}`)
+      }
+      if (options.allSessions === true) query.push('sessions=all')
+      const url = query.length > 0 ? `${ROUTE}?${query.join('&')}` : ROUTE
+      const response = await fetch(url, { signal, headers: { accept: 'application/json' } })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       return normalizeSnapshot(await response.json())
     }
@@ -900,7 +944,7 @@ window.__ModuleLoader__.load({
      * One ambient composer-dock strip plus its expandable breakdown card.
      * @param {{ t: (key: string, params?: Record<string, string>) => string }} props - locale seat.
      */
-    function TodaySpend({ t }) {
+    function TodaySpend({ t, sessionId }) {
       const [result, setResult] = React.useState({ status: 'loading' })
       const [open, setOpen] = React.useState(false)
       const [hovered, setHovered] = React.useState(false)
@@ -911,6 +955,8 @@ window.__ModuleLoader__.load({
       const [notifyPermission, setNotifyPermission] = React.useState(() => (
         typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
       ))
+      const [copiedSession, setCopiedSession] = React.useState(null)
+      const [exportPartial, setExportPartial] = React.useState(false)
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
       const cardRef = React.useRef(null)
@@ -920,7 +966,7 @@ window.__ModuleLoader__.load({
         let alive = true
         const load = async () => {
           try {
-            const value = await readSnapshot(controller.signal)
+            const value = await readSnapshot(controller.signal, { sessionId })
             if (alive) setResult({ status: 'ready', value })
           } catch (error) {
             if (!alive || error?.name === 'AbortError') return
@@ -941,7 +987,7 @@ window.__ModuleLoader__.load({
           clearInterval(timer)
           window.removeEventListener('focus', onFocus)
         }
-      }, [attempt])
+      }, [attempt, sessionId])
 
       React.useEffect(() => {
         if (!open || cardRef.current === null) return undefined
@@ -970,11 +1016,20 @@ window.__ModuleLoader__.load({
       const value = result.status === 'ready' ? result.value : undefined
       const failed = result.status === 'error' || (result.status === 'ready' && result.error !== undefined)
       const today = value?.ranges?.today
+      const tabs = value?.ranges?.session !== undefined
+        ? ['today', 'week', 'month', 'session']
+        : ['today', 'week', 'month']
       const selected = value?.ranges?.[period] ?? today
       const models = Array.isArray(selected?.models) ? selected.models : []
       const purposes = Array.isArray(selected?.purposes) ? selected.purposes : []
       const topSessions = Array.isArray(selected?.topSessions) ? selected.topSessions : []
       const daily = Array.isArray(value?.daily) ? value.daily : []
+      const currentSession = value?.currentSession
+      const sessionForPeriod = period === 'session' ? undefined : currentSession?.[period]
+      const sessionShare = sessionForPeriod !== undefined && (selected?.totalCNY ?? 0) > 0
+        ? sessionForPeriod.totalCNY / selected.totalCNY
+        : 0
+      const chartDaily = period === 'session' && Array.isArray(selected?.daily) ? selected.daily : daily
       const dailyBudget = value?.budgets?.daily
       const monthlyBudget = value?.budgets?.monthly
       const forecast = value?.forecast
@@ -1008,6 +1063,11 @@ window.__ModuleLoader__.load({
         : dailyWarn
           ? 'var(--dsw-alias-state-warn-primary)'
           : null
+
+      React.useEffect(() => {
+        if (period !== 'session') return
+        if (value !== undefined && value.ranges?.session === undefined) setPeriod('today')
+      }, [value, period])
 
       React.useEffect(() => {
         if (value === undefined || typeof Notification === 'undefined') return
@@ -1060,14 +1120,46 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const exportCsv = () => {
-        if (value === undefined) return
-        downloadText(exportFileName(value, period, 'csv'), buildCsv(value, period), 'text/csv;charset=utf-8')
+      const exportValue = async () => {
+        if (value === undefined) return undefined
+        if (period === 'session') return value
+        if (value.ranges?.[period]?.allSessions !== undefined) return value
+        try {
+          const full = await readSnapshot(undefined, { sessionId, allSessions: true })
+          setExportPartial(false)
+          return full
+        } catch {
+          setExportPartial(true)
+          return value
+        }
       }
 
-      const exportJson = () => {
-        if (value === undefined) return
-        downloadText(exportFileName(value, period, 'json'), buildJson(value, period), 'application/json;charset=utf-8')
+      const exportCsv = async () => {
+        const exported = await exportValue()
+        if (exported === undefined) return
+        const selectedExport = exported.ranges?.[period]
+        const sessions = period === 'session'
+          ? (selectedExport === undefined ? undefined : [selectedExport])
+          : selectedExport?.allSessions
+        downloadText(
+          exportFileName(exported, period, 'csv'),
+          buildCsv(exported, period, sessions),
+          'text/csv;charset=utf-8',
+        )
+      }
+
+      const exportJson = async () => {
+        const exported = await exportValue()
+        if (exported === undefined) return
+        const selectedExport = exported.ranges?.[period]
+        const sessions = period === 'session'
+          ? (selectedExport === undefined ? undefined : [selectedExport])
+          : selectedExport?.allSessions
+        downloadText(
+          exportFileName(exported, period, 'json'),
+          buildJson(exported, period, sessions),
+          'application/json;charset=utf-8',
+        )
       }
 
       const copyReport = async () => {
@@ -1081,12 +1173,27 @@ window.__ModuleLoader__.load({
         window.setTimeout(() => setCopyState('idle'), 2000)
       }
 
+      const copySession = async id => {
+        try {
+          await copyText(id)
+          setCopiedSession(id)
+          window.setTimeout(() => {
+            setCopiedSession(current => (current === id ? null : current))
+          }, 2000)
+        } catch {
+          // Clipboard denial leaves the row unchanged.
+        }
+      }
+
       const requestRefresh = () => {
         if (refreshing) return
         setRefreshing(true)
         setAttempt(current => current + 1)
       }
 
+      const sessionHint = currentSession?.today !== undefined && currentSession.today.calls > 0
+        ? `${t('session.current')} ≈${money(currentSession.today.totalCNY)}`
+        : ''
       const trigger = h('button', {
         ref: triggerRef,
         type: 'button',
@@ -1097,7 +1204,7 @@ window.__ModuleLoader__.load({
         },
         'aria-expanded': open,
         'aria-haspopup': 'dialog',
-        title: t('hint'),
+        title: sessionHint === '' ? t('hint') : `${t('hint')} · ${sessionHint}`,
         onMouseEnter: () => { setHovered(true) },
         onMouseLeave: () => { setHovered(false) },
         onClick: () => { setOpen(current => !current) },
@@ -1146,7 +1253,7 @@ window.__ModuleLoader__.load({
               : null,
           ),
           h('div', { style: style.tabs, role: 'group', 'aria-label': heading },
-            ['today', 'week', 'month'].map(id => h('button', {
+            tabs.map(id => h('button', {
               key: id,
               type: 'button',
               'aria-pressed': period === id,
@@ -1157,9 +1264,16 @@ window.__ModuleLoader__.load({
           h('div', { style: style.amountBig }, selected === undefined ? summary : `≈${money(selected.totalCNY)}`),
           selected !== undefined
             ? h('div', { style: style.muted },
-              `${period === 'today' ? selected.to : `${selected.from} – ${selected.to}`}`
+              `${selected.from === selected.to ? selected.from : `${selected.from} – ${selected.to}`}`
               + ` · ${t('sessions', { count: String(selected.sessions) })}`
               + ` · ${t('calls', { count: String(selected.calls) })}`)
+            : null,
+          selected !== undefined && period === 'session'
+            ? h('button', {
+              type: 'button',
+              style: style.linkButton,
+              onClick: () => { void copySession(selected.id) },
+            }, copiedSession === selected.id ? t('session.copied') : t('session.copy'))
             : null,
           selected !== undefined && (showCache || showPeak)
             ? h('div', { style: style.stats },
@@ -1176,6 +1290,15 @@ window.__ModuleLoader__.load({
                 }))
                 : null,
             )
+            : null,
+          selected !== undefined && period !== 'session' && sessionForPeriod?.calls > 0
+            ? h('div', { style: { ...style.muted, marginTop: '2px' } },
+              `${t('session.current')} ${money(sessionForPeriod.totalCNY)}`
+              + ` · ${t('session.meta', {
+                calls: String(sessionForPeriod.calls),
+                tokens: tokens(sessionForPeriod.totalTokens),
+              })}`
+              + (sessionShare > 0 ? ` · ${t('session.share', { percent: percent(sessionShare) })}` : ''))
             : null,
           value?.period === 'peak'
             ? h('div', { style: { ...style.muted, ...style.warn, marginTop: '2px' } },
@@ -1204,7 +1327,7 @@ window.__ModuleLoader__.load({
             )
             : null,
           selected !== undefined && period !== 'today'
-            ? h(DailyChart, { daily, from: selected.from, to: selected.to, t })
+            ? h(DailyChart, { daily: chartDaily, from: selected.from, to: selected.to, t })
             : null,
           selected !== undefined && purposes.length > 0
             ? h('div', null,
@@ -1219,7 +1342,7 @@ window.__ModuleLoader__.load({
             ? h('div', null,
               h('div', { style: style.sectionTitle }, t('section.models')),
               models.length === 0
-                ? h('div', { style: style.muted }, t('noUsage'))
+                ? h('div', { style: style.muted }, t(period === 'session' ? 'session.empty' : 'noUsage'))
                 : models.map(model => h('div', { key: `${model.provider}/${model.model}` },
                   h('div', { style: style.row },
                     h('span', { style: style.modelName }, modelLabel(model.model)),
@@ -1238,13 +1361,29 @@ window.__ModuleLoader__.load({
               topSessions.map(session => {
                 const id = typeof session.id === 'string' ? session.id : String(session.id)
                 const sessionModels = Array.isArray(session.models) ? session.models : []
-                return h('div', { key: id, title: id },
+                const current = currentSession?.id === id
+                return h('div', {
+                  key: id,
+                  title: `${id} · ${t('session.copy')}`,
+                  role: 'button',
+                  tabIndex: 0,
+                  style: { cursor: 'pointer' },
+                  onClick: () => { void copySession(id) },
+                  onKeyDown: event => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return
+                    event.preventDefault()
+                    void copySession(id)
+                  },
+                },
                   h('div', { style: style.row },
-                    h('span', { style: style.modelName }, id.slice(0, 10)),
+                    h('span', { style: current ? { ...style.modelName, color: 'var(--dsw-alias-brand-primary)' } : style.modelName },
+                      id.slice(0, 10) + (current ? ` · ${t('session.current')}` : '')),
                     h('span', { style: style.rowValue }, session.costCNY > 0 ? money(session.costCNY) : '—')),
                   h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
                     t('session.meta', { calls: String(session.calls), tokens: tokens(session.tokens) })
                     + (sessionModels.length > 0 ? ` · ${sessionModels.map(modelLabel).join(' / ')}` : '')
+                    + (session.share > 0 ? ` · ${t('session.share', { percent: percent(session.share) })}` : '')
+                    + (copiedSession === id ? ` · ${t('session.copied')}` : '')
                     + ` · ${relativeTime(session.lastTime, t)}`),
                 )
               }),
@@ -1285,6 +1424,9 @@ window.__ModuleLoader__.load({
                   ? h('button', { type: 'button', style: style.linkButton, onClick: requestNotifications }, t('notify.enable'))
                   : null,
             )
+            : null,
+          exportPartial
+            ? h('div', { style: { ...style.muted, marginTop: '2px' } }, t('export.partial'))
             : null,
           h('div', { style: style.footerRow },
             h('span', { style: style.muted }, value !== undefined

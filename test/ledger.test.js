@@ -334,6 +334,55 @@ test('keeps only the five most expensive sessions in the ranking', async () => {
   })
 })
 
+test('builds current-session summaries and an opt-in full session list', async () => {
+  await withTempDir(async dir => {
+    const store = new LedgerStore(storeOptions(path.join(dir, 'ledger.json')))
+    const dayStart = startOfBeijingDay(Date.now())
+
+    store.addUsage(usage(dayStart + 10 * HOUR_MS, 'session-a', {
+      usage: { inputTokens: 1_000_000, cacheReadTokens: 500_000, outputTokens: 100_000 },
+    }))
+    store.addUsage(usage(dayStart + 11 * HOUR_MS, 'session-b', {
+      model: 'deepseek-v4-pro',
+      purpose: 'auto-review',
+      usage: { inputTokens: 200_000, outputTokens: 10_000 },
+    }))
+
+    const snapshot = store.snapshot(dayStart + 12 * HOUR_MS, { sessionId: 'session-a' })
+    assert.equal(snapshot.currentSession.id, 'session-a')
+    assert.equal(snapshot.currentSession.today.calls, 1)
+    assert.equal(snapshot.currentSession.week.calls, 1)
+    assert.equal(snapshot.currentSession.month.calls, 1)
+    assert.equal(snapshot.ranges.session.id, 'session-a')
+    assert.equal(snapshot.ranges.session.calls, 1)
+    assert.equal(snapshot.ranges.session.sessions, 1)
+    assert.equal(snapshot.ranges.session.models[0].model, 'deepseek-flash')
+    assert.equal(snapshot.ranges.session.purposes[0].purpose, 'assistant')
+    assert.ok(snapshot.ranges.session.daily.length > 0)
+
+    const ranked = snapshot.ranges.today.topSessions.find(session => session.id === 'session-a')
+    assert.ok(Math.abs(snapshot.ranges.session.totalCNY - ranked.costCNY) < 1e-9)
+    assert.equal(snapshot.ranges.today.allSessions, undefined)
+
+    const plain = store.snapshot(dayStart + 12 * HOUR_MS)
+    assert.equal(plain.ranges.session, undefined)
+    assert.equal(plain.currentSession, undefined)
+    assert.equal(plain.ranges.today.calls, 2)
+
+    const full = store.snapshot(dayStart + 12 * HOUR_MS, { allSessions: true })
+    assert.equal(full.ranges.today.allSessions.length, 2)
+    assert.ok(full.ranges.today.topSessions[0].share > 0)
+    assert.ok(Math.abs(
+      full.ranges.today.allSessions.reduce((sum, session) => sum + session.share, 0) - 1,
+    ) < 1e-9)
+
+    const empty = store.snapshot(dayStart + 12 * HOUR_MS, { sessionId: 'missing' })
+    assert.equal(empty.ranges.session.calls, 0)
+    assert.equal(empty.ranges.session.sessions, 0)
+    assert.equal(empty.currentSession.today.totalCNY, 0)
+  })
+})
+
 test('increasing historyDays rebuilds logged buckets and keeps live-only calls', async () => {
   await withTempDir(async dir => {
     const filePath = path.join(dir, 'ledger.json')

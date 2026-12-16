@@ -162,6 +162,44 @@ test('JSON and report exports carry the expected fields', () => {
   assert.ok(report.includes('DeepSeek Flash'))
 })
 
+test('session exports use the session id and the full session list', () => {
+  const { exportFileName, buildCsv, buildJson } = helperClient()
+  const value = {
+    ...snapshot,
+    ranges: {
+      ...snapshot.ranges,
+      session: {
+        id: 'session-1234567890',
+        from: '2026-12-01',
+        to: '2026-12-15',
+        totalCNY: 4,
+        totalTokens: 200,
+        calls: 2,
+        sessions: 1,
+        cacheHitRate: 0,
+        cacheSavedCNY: 0,
+        peak: { calls: 2, costCNY: 4, tokens: 200 },
+        offpeak: { calls: 0, costCNY: 0, tokens: 0 },
+        models: [],
+        purposes: [],
+        topSessions: [],
+        daily: [{ day: '2026-12-15', totalCNY: 4, tokens: 200, calls: 2 }],
+      },
+    },
+  }
+
+  assert.equal(
+    exportFileName(value, 'session', 'csv'),
+    'today-spend-session-2026-12-01_2026-12-15-session.csv',
+  )
+  const csv = buildCsv(value, 'session', [value.ranges.session])
+  assert.ok(csv.includes('daily,2026-12-15'), 'session daily row')
+  assert.ok(csv.includes('session-1234567890'), 'session row')
+
+  const json = JSON.parse(buildJson(value, 'week', [{ id: 'all-session', calls: 2, tokens: 20, costCNY: 2 }]))
+  assert.equal(json.sessions[0].id, 'all-session')
+})
+
 test('notification thresholds only fire at 80% and 100%', () => {
   const { notificationFor } = helperClient()
   assert.equal(notificationFor(undefined), null)
