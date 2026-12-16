@@ -117,6 +117,8 @@ function todayValue(snapshot) {
     peakMultiplier: snapshot.peakMultiplier,
     ...snapshot.ranges.today,
     budgets: snapshot.budgets,
+    forecast: snapshot.forecast,
+    lastCall: snapshot.lastCall,
     coverage: snapshot.coverage,
     failedSessions: snapshot.failedSessions,
   }
@@ -141,6 +143,8 @@ function reportValue(snapshot, range) {
     ...selected,
     daily: snapshot.daily.filter(day => day.day >= selected.from && day.day <= selected.to),
     budgets: snapshot.budgets,
+    forecast: snapshot.forecast,
+    lastCall: snapshot.lastCall,
     coverage: snapshot.coverage,
     failedSessions: snapshot.failedSessions,
   }
@@ -184,7 +188,7 @@ function renderUsage(value) {
     lines.push(`峰谷：高峰 ${money(peak.costCNY)}（${tokens(peak.tokens)} tokens）、`
       + `空闲 ${money(offpeak.costCNY)}（${tokens(offpeak.tokens)} tokens）。`)
   }
-  if (value.forecast !== undefined && value.forecast !== null) {
+  if (value.forecast?.day !== undefined && value.forecast?.month !== undefined) {
     const over = part => (part?.overBudget ? '（超预算）' : '')
     lines.push(`按当前速度预测：今日 ≈${money(value.forecast.day.projectedCNY)}${over(value.forecast.day)}，`
       + `本月 ≈${money(value.forecast.month.projectedCNY)}${over(value.forecast.month)}；`
@@ -275,7 +279,7 @@ export async function apply(ctx, config) {
 
   ctx.effect(() => ctx.tools.register({
     name: 'today_spend',
-    description: '读取今日（北京时间）的估算消耗，包含会话外模型调用、预算和覆盖说明，按 DeepSeek 官方价格计算。',
+    description: '读取今日（北京时间）的估算消耗，包含缓存与峰谷拆分、花费预测、最近一次调用、会话排行、预算和覆盖说明，按 DeepSeek 官方价格计算。',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: {
       schema: { type: 'object', additionalProperties: true },
@@ -288,7 +292,7 @@ export async function apply(ctx, config) {
 
   ctx.effect(() => ctx.tools.register({
     name: 'spend_report',
-    description: '读取今日、近 7 天或本月的估算消耗、每日趋势、按模型和用途的拆分、预算与覆盖说明。',
+    description: '读取今日、近 7 天或本月的估算消耗、每日趋势、按模型/用途/会话的拆分、缓存与峰谷拆分、花费预测、预算与覆盖说明。',
     parameters: {
       type: 'object',
       properties: {

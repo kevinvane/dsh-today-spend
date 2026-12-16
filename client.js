@@ -564,7 +564,11 @@ window.__ModuleLoader__.load({
           + ` · ${t('forecast.month', { amount: money(value.forecast.month.projectedCNY) })}`)
       }
       if (value.lastCall !== null && value.lastCall !== undefined) {
-        lines.push(t('lastCall', { amount: value.lastCall.priced ? money(value.lastCall.costCNY) : '—' }))
+        const lastCall = value.lastCall
+        lines.push(t(lastCall.model !== undefined ? 'lastCall.model' : 'lastCall', {
+          model: lastCall.model !== undefined ? modelLabel(lastCall.model) : '',
+          amount: lastCall.priced ? money(lastCall.costCNY) : '—',
+        }))
       }
       lines.push(t('note'))
       return lines.join('\n')
@@ -954,8 +958,6 @@ window.__ModuleLoader__.load({
         if (key === null) return
         const flags = readNotified(value.day)
         if (flags[key] === true) return
-        flags[key] = true
-        writeNotified(value.day, flags)
         const body = t(key === 'over' ? 'notify.overBody' : 'notify.warnBody', {
           spent: money(budget.spentCNY),
           limit: money(budget.limitCNY),
@@ -970,6 +972,8 @@ window.__ModuleLoader__.load({
             window.focus()
             notification.close()
           }
+          flags[key] = true
+          writeNotified(value.day, flags)
         } catch {
           // Some webviews expose Notification but refuse to display it.
         }
@@ -1165,15 +1169,19 @@ window.__ModuleLoader__.load({
           selected !== undefined && topSessions.length > 0
             ? h('div', null,
               h('div', { style: style.sectionTitle }, t('section.sessions')),
-              topSessions.map(session => h('div', { key: session.id, title: session.id },
-                h('div', { style: style.row },
-                  h('span', { style: style.modelName }, session.id.slice(0, 10)),
-                  h('span', { style: style.rowValue }, session.costCNY > 0 ? money(session.costCNY) : '—')),
-                h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
-                  t('session.meta', { calls: String(session.calls), tokens: tokens(session.tokens) })
-                  + (session.models.length > 0 ? ` · ${session.models.map(modelLabel).join(' / ')}` : '')
-                  + ` · ${relativeTime(session.lastTime, t)}`),
-              )),
+              topSessions.map(session => {
+                const id = typeof session.id === 'string' ? session.id : String(session.id)
+                const sessionModels = Array.isArray(session.models) ? session.models : []
+                return h('div', { key: id, title: id },
+                  h('div', { style: style.row },
+                    h('span', { style: style.modelName }, id.slice(0, 10)),
+                    h('span', { style: style.rowValue }, session.costCNY > 0 ? money(session.costCNY) : '—')),
+                  h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
+                    t('session.meta', { calls: String(session.calls), tokens: tokens(session.tokens) })
+                    + (sessionModels.length > 0 ? ` · ${sessionModels.map(modelLabel).join(' / ')}` : '')
+                    + ` · ${relativeTime(session.lastTime, t)}`),
+                )
+              }),
             )
             : null,
           selected !== undefined && selected.unpricedTokens > 0

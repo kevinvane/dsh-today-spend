@@ -304,20 +304,22 @@ export class LedgerStore {
       sessionUsage.outputTokens += outputTokens
       sessionUsage.lastTime = Math.max(sessionUsage.lastTime, time)
     }
-    this.lastCall = {
-      time,
-      provider,
-      model,
-      purpose,
-      peak,
-      tokens: totalTokens,
-      inputTokens,
-      cacheHitTokens,
-      cacheWriteTokens,
-      outputTokens,
-    }
-    if (typeof input.sessionId === 'string' && input.sessionId.length > 0) {
-      this.lastCall.sessionId = input.sessionId
+    if (this.lastCall === null || time >= this.lastCall.time) {
+      this.lastCall = {
+        time,
+        provider,
+        model,
+        purpose,
+        peak,
+        tokens: totalTokens,
+        inputTokens,
+        cacheHitTokens,
+        cacheWriteTokens,
+        outputTokens,
+      }
+      if (typeof input.sessionId === 'string' && input.sessionId.length > 0) {
+        this.lastCall.sessionId = input.sessionId
+      }
     }
     if (this.trim(now)) this.markDirty()
     this.markDirty()
