@@ -107,19 +107,38 @@ export class LedgerStore {
    * @returns {Promise<void>}
    */
   async load() {
-    let parsed
+    let text
     try {
-      parsed = JSON.parse(await fs.readFile(this.filePath, 'utf8'))
+      text = await fs.readFile(this.filePath, 'utf8')
     } catch (error) {
       if (error?.code !== 'ENOENT') this.logger?.warn?.('today-spend: ledger read failed', error)
-    }
-    if (parsed === null || typeof parsed !== 'object'
-      || parsed.version !== LEDGER_VERSION
-      || parsed.days === null || typeof parsed.days !== 'object'
-      || parsed.cursors === null || typeof parsed.cursors !== 'object') {
       this.data = emptyData(this.historyDays, Date.now())
       return
     }
+    let parsed
+    try {
+      parsed = JSON.parse(text)
+    } catch (error) {
+      await this.preserve(text, 'invalid-json')
+      this.logger?.warn?.('today-spend: ledger is not valid JSON; starting empty', error)
+      this.data = emptyData(this.historyDays, Date.now())
+      return
+    }
+    const migrated = this.migrate(parsed)
+    if (migrated === null
+      || migrated.days === null || typeof migrated.days !== 'object'
+      || migrated.cursors === null || typeof migrated.cursors !== 'object') {
+      await this.preserve(text, `unsupported-${parsed?.version ?? 'unknown'}`)
+      this.logger?.warn?.('today-spend: ledger version is not supported; starting empty')
+      this.data = emptyData(this.historyDays, Date.now())
+      return
+    }
+    parsed = migrated
+    // Keep the last readable ledger next to the live one. A later corrupt write
+    // then has something to fall back to without rescanning every session.
+    await fs.copyFile(this.filePath, `${this.filePath}.bak`).catch(error => {
+      this.logger?.warn?.('today-spend: ledger backup failed', error)
+    })
     this.data = {
       version: LEDGER_VERSION,
       liveSince: Number.isFinite(parsed.liveSince) ? parsed.liveSince : Date.now(),
@@ -131,6 +150,56 @@ export class LedgerStore {
     if (this.historyDays > this.data.historyDays) this.clearLogged()
     this.data.historyDays = this.historyDays
     if (this.trim(Date.now())) this.markDirty()
+  }
+
+  /**
+   * Accept the current ledger and the previous version-1 shape. Anything else
+   * is left for `preserve()` so no user data is silently discarded.
+   * @param {unknown} parsed - decoded ledger.
+   * @returns {object | null} a version-2 ledger, or null when unsupported.
+   */
+  migrate(parsed) {
+    if (parsed === null || typeof parsed !== 'object') return null
+    if (parsed.version === LEDGER_VERSION) return parsed
+    if (parsed.version === 1
+      && parsed.days !== null && typeof parsed.days === 'object'
+      && parsed.cursors !== null && typeof parsed.cursors === 'object') {
+      return {
+        ...parsed,
+        version: LEDGER_VERSION,
+        liveSince: Number.isFinite(parsed.liveSince) ? parsed.liveSince : Date.now(),
+        historyDays: Number.isFinite(parsed.historyDays) ? parsed.historyDays : this.historyDays,
+        updatedAt: Number.isFinite(parsed.updatedAt) ? parsed.updatedAt : Date.now(),
+      }
+    }
+    return null
+  }
+
+  /**
+   * Move an unreadable ledger beside the live one instead of overwriting it.
+   * Falls back to writing a copy when the move is not possible.
+   * @param {string} text - original file contents.
+   * @param {string} reason - short label for the file name.
+   * @returns {Promise<void>}
+   */
+  async preserve(text, reason) {
+    const label = String(reason).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 40)
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const target = `${this.filePath}.${label}.${stamp}.bak`
+    try {
+      await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 })
+      await fs.rename(this.filePath, target)
+      this.logger?.warn?.(`today-spend: preserved unreadable ledger as ${target}`)
+      return
+    } catch (error) {
+      this.logger?.warn?.('today-spend: could not move unreadable ledger', error)
+    }
+    try {
+      await fs.writeFile(target, text, { encoding: 'utf8', mode: 0o600 })
+      this.logger?.warn?.(`today-spend: preserved unreadable ledger as ${target}`)
+    } catch (error) {
+      this.logger?.warn?.('today-spend: could not preserve ledger', error)
+    }
   }
 
   /** Remove the session-derived buckets and cursors without touching live-only calls. */
@@ -181,7 +250,7 @@ export class LedgerStore {
     const provider = label(input.provider)
     const model = label(input.model)
     const purpose = label(input.purpose)
-    const peak = isPeak(time)
+    const peak = isPeak(time, this.pricing)
     let entry = this.data.days[day]
     if (entry === undefined) {
       entry = { buckets: {} }
@@ -740,8 +809,8 @@ export class LedgerStore {
       currency: 'CNY',
       day: today,
       generatedAt: now,
-      period: isPeak(now) ? 'peak' : 'offpeak',
-      nextPeriod: nextPeriodChange(now),
+      period: isPeak(now, this.pricing) ? 'peak' : 'offpeak',
+      nextPeriod: nextPeriodChange(now, this.pricing),
       peakMultiplier: this.pricing.peakMultiplier,
       historyDays: this.historyDays,
       failedSessions: this.lastScanFailed,

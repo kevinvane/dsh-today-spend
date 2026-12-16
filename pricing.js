@@ -47,14 +47,19 @@ export function beijingDate(time) {
 
 /**
  * Whether one instant falls in a DeepSeek peak window: Beijing weekdays
- * 09:00–12:00 and 14:00–18:00. Chinese public holidays are not excluded.
+ * 09:00–12:00 and 14:00–18:00. Configured holidays are off-peak; configured
+ * make-up workdays count as weekdays even on a weekend.
  * @param {number} time - epoch milliseconds.
+ * @param {{ holidays?: Set<string>, makeupWorkdays?: Set<string> }} [calendar] - optional day overrides.
  * @returns {boolean} true during a peak window.
  */
-export function isPeak(time) {
+export function isPeak(time, calendar = {}) {
+  const day = beijingDate(time)
+  if (calendar?.holidays?.has?.(day) === true) return false
   const local = new Date(time + BEIJING_OFFSET_MS)
   const weekday = local.getUTCDay()
-  if (weekday === 0 || weekday === 6) return false
+  const makeup = calendar?.makeupWorkdays?.has?.(day) === true
+  if (!makeup && (weekday === 0 || weekday === 6)) return false
   const minutes = local.getUTCHours() * 60 + local.getUTCMinutes()
   return PEAK_MINUTES.some(([from, to]) => minutes >= from && minutes < to)
 }
@@ -66,13 +71,17 @@ export function isPeak(time) {
  * the current period. Weekends have no peak windows, so the next change may be
  * several days away.
  * @param {number} time - epoch milliseconds.
+ * @param {{ holidays?: Set<string>, makeupWorkdays?: Set<string> }} [calendar] - optional day overrides.
  * @returns {{ at: number, period: 'peak' | 'offpeak' }} boundary and the period that starts there.
  */
-export function nextPeriodChange(time) {
-  for (let offset = 0; offset < 8; offset += 1) {
+export function nextPeriodChange(time, calendar = {}) {
+  for (let offset = 0; offset < 15; offset += 1) {
     const dayStart = startOfBeijingDay(time) + offset * DAY_MS
+    const day = beijingDate(dayStart)
     const weekday = new Date(dayStart + BEIJING_OFFSET_MS).getUTCDay()
-    if (weekday === 0 || weekday === 6) continue
+    const holiday = calendar?.holidays?.has?.(day) === true
+    const makeup = calendar?.makeupWorkdays?.has?.(day) === true
+    if (holiday || (!makeup && (weekday === 0 || weekday === 6))) continue
     for (const [from, to] of PEAK_MINUTES) {
       const start = dayStart + from * 60_000
       const end = dayStart + to * 60_000
@@ -84,11 +93,27 @@ export function nextPeriodChange(time) {
 }
 
 /**
+ * Turn a configured list of `YYYY-MM-DD` days into a Set, ignoring malformed
+ * entries so a typo cannot make the whole calendar wrong.
+ * @param {unknown} value - configured day list.
+ * @returns {Set<string>} valid days.
+ */
+function daySet(value) {
+  if (!Array.isArray(value)) return new Set()
+  return new Set(value.filter(day => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)))
+}
+
+/**
  * Resolve the configured price table over the official defaults. A config key
  * may be a bare model id or `provider/model`; missing fields fall back to the
  * bare model (or its alias) and then to zero.
  * @param {Record<string, unknown> | undefined} config - raw plugin config.
- * @returns {{ prices: Record<string, { cacheHit: number, cacheMiss: number, cacheWrite: number, output: number }>, peakMultiplier: number }}
+ * @returns {{
+ *   prices: Record<string, { cacheHit: number, cacheMiss: number, cacheWrite: number, output: number }>,
+ *   peakMultiplier: number,
+ *   holidays: Set<string>,
+ *   makeupWorkdays: Set<string>,
+ * }}
  */
 export function resolvePricing(config) {
   const prices = {}
@@ -115,6 +140,8 @@ export function resolvePricing(config) {
   return {
     prices,
     peakMultiplier: typeof multiplier === 'number' && Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 2,
+    holidays: daySet(config?.holidays),
+    makeupWorkdays: daySet(config?.makeupWorkdays),
   }
 }
 

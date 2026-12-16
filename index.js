@@ -212,7 +212,7 @@ function renderUsage(value) {
   if (value.coverage?.liveSince !== undefined) {
     lines.push(`自动审查、标题生成等不入会话日志的调用自 ${beijingDate(value.coverage.liveSince)} 起计入。`)
   }
-  lines.push('金额按 DeepSeek 官方价格估算，未考虑中国法定节假日对高峰时段的影响。')
+  lines.push('金额按 DeepSeek 官方价格估算；法定节假日和调休可在插件配置的 holidays / makeupWorkdays 中列出。')
   return lines.join('\n')
 }
 

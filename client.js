@@ -13,6 +13,7 @@ window.__ModuleLoader__.load({
     const NS = 'today-spend'
     const ROUTE = 'api/today-spend'
     const REFRESH_MS = 30_000
+    const NOTIFY_KEY = 'today-spend:notified'
 
     const dictionaries = {
       en: {
@@ -69,8 +70,19 @@ window.__ModuleLoader__.load({
         'minutesAgo': '{count} min ago',
         'hoursAgo': '{count} h ago',
         'daysAgo': '{count} d ago',
+        'export.csv': 'CSV',
+        'export.json': 'JSON',
+        'export.copy': 'Copy report',
+        'export.copied': 'Copied',
+        'export.failed': 'Copy failed',
+        'notify.enable': 'Enable budget alerts',
+        'notify.enabled': 'Budget alerts on',
+        'notify.warnTitle': 'Spend reached 80% of today\'s budget',
+        'notify.warnBody': '{spent} of {limit} used today ({percent}).',
+        'notify.overTitle': 'Today\'s budget exceeded',
+        'notify.overBody': '{spent} of {limit} used today ({percent}).',
         'updated': 'Updated {time}',
-        'note': 'Estimated from DeepSeek list prices. Public holidays are not applied.',
+        'note': 'Estimated from DeepSeek list prices. Holidays can be configured.',
         'noUsage': 'No model usage yet in this range.',
         'unpriced': '{tokens} tokens used an unpriced model and are excluded from the amount.',
         'failedLogs': '{count} session logs could not be read; the amount may be low.',
@@ -131,8 +143,19 @@ window.__ModuleLoader__.load({
         'minutesAgo': '{count} 分钟前',
         'hoursAgo': '{count} 小时前',
         'daysAgo': '{count} 天前',
+        'export.csv': '导出 CSV',
+        'export.json': '导出 JSON',
+        'export.copy': '复制报告',
+        'export.copied': '已复制',
+        'export.failed': '复制失败',
+        'notify.enable': '开启预算提醒',
+        'notify.enabled': '预算提醒已开启',
+        'notify.warnTitle': '今日消耗已达预算的 80%',
+        'notify.warnBody': '今日已用 {spent} / {limit}（{percent}）。',
+        'notify.overTitle': '今日预算已用完',
+        'notify.overBody': '今日已用 {spent} / {limit}（{percent}）。',
         'updated': '更新于 {time}',
-        'note': '按 DeepSeek 官方价格估算，未调整中国法定节假日。',
+        'note': '按 DeepSeek 官方价格估算，可在配置里补充法定节假日。',
         'noUsage': '这个范围内还没有模型用量。',
         'unpriced': '另有 {tokens} tokens 属于未定价模型，未计入金额。',
         'failedLogs': '{count} 个会话日志读取失败，金额可能偏低。',
@@ -383,6 +406,13 @@ window.__ModuleLoader__.load({
         textOverflow: 'ellipsis',
         whiteSpace: 'nowrap',
       },
+      actions: {
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: '2px 12px',
+        marginTop: '8px',
+      },
       footerRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '6px' },
       linkButton: {
         padding: '4px 6px',
@@ -454,6 +484,178 @@ window.__ModuleLoader__.load({
       if (delta < 3_600_000) return t('minutesAgo', { count: String(Math.floor(delta / 60_000)) })
       if (delta < 86_400_000) return t('hoursAgo', { count: String(Math.floor(delta / 3_600_000)) })
       return t('daysAgo', { count: String(Math.floor(delta / 86_400_000)) })
+    }
+
+    /**
+     * Read the once-per-day notification flags for one Beijing day.
+     * @param {string} day - YYYY-MM-DD.
+     * @returns {Record<string, boolean>} threshold flags already sent.
+     */
+    function readNotified(day) {
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem(`${NOTIFY_KEY}:${day}`) ?? '{}')
+        return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+      } catch {
+        return {}
+      }
+    }
+
+    /**
+     * Remember which thresholds have already produced a notification today.
+     * @param {string} day - YYYY-MM-DD.
+     * @param {Record<string, boolean>} flags - threshold flags.
+     */
+    function writeNotified(day, flags) {
+      try {
+        window.localStorage.setItem(`${NOTIFY_KEY}:${day}`, JSON.stringify(flags))
+      } catch {
+        // A blocked localStorage only costs a repeated notification.
+      }
+    }
+
+    /** @param {unknown} value - CSV cell. @returns {string} escaped cell text. */
+    function csvField(value) {
+      const text = value === undefined || value === null ? '' : String(value)
+      return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+    }
+
+    /**
+     * Plain-text report for the clipboard, mirroring the panel's selected view.
+     * @param {object} value - normalized snapshot.
+     * @param {string} period - today / week / month.
+     * @param {Function} t - translator.
+     * @returns {string} report text.
+     */
+    function buildReport(value, period, t) {
+      const selected = value?.ranges?.[period]
+      if (selected === undefined) return ''
+      const purposes = selected.purposes ?? []
+      const models = selected.models ?? []
+      const topSessions = selected.topSessions ?? []
+      const lines = [
+        `${t(`heading.${period}`)} ${money(selected.totalCNY)} (${selected.from} – ${selected.to})`,
+        `${t('tokens', { tokens: tokens(selected.totalTokens) })}`
+        + ` · ${t('sessions', { count: String(selected.sessions) })}`
+        + ` · ${t('calls', { count: String(selected.calls) })}`,
+      ]
+      if (selected.cacheHitRate > 0) {
+        lines.push(t('stats.cache', {
+          rate: percent(selected.cacheHitRate),
+          amount: money(selected.cacheSavedCNY),
+        }))
+      }
+      if ((selected.peak?.calls ?? 0) > 0 || (selected.offpeak?.calls ?? 0) > 0) {
+        lines.push(t('stats.peak', {
+          peak: money(selected.peak?.costCNY ?? 0),
+          offpeak: money(selected.offpeak?.costCNY ?? 0),
+        }))
+      }
+      if (purposes.length > 0) {
+        lines.push(`${t('section.purposes')}: ${purposes.map(purpose => `${purposeLabel(purpose.purpose, t)} ${money(purpose.costCNY)}`).join(' · ')}`)
+      }
+      if (models.length > 0) {
+        lines.push(`${t('section.models')}: ${models.map(model => `${modelLabel(model.model)} ${money(model.costCNY)}`).join(' · ')}`)
+      }
+      if (topSessions.length > 0) {
+        lines.push(`${t('section.sessions')}: ${topSessions.map(session => `${session.id.slice(0, 10)} ${money(session.costCNY)}`).join(' · ')}`)
+      }
+      if (value.forecast?.day !== undefined && value.forecast?.month !== undefined) {
+        lines.push(`${t('forecast.day', { amount: money(value.forecast.day.projectedCNY) })}`
+          + ` · ${t('forecast.month', { amount: money(value.forecast.month.projectedCNY) })}`)
+      }
+      if (value.lastCall !== null && value.lastCall !== undefined) {
+        lines.push(t('lastCall', { amount: value.lastCall.priced ? money(value.lastCall.costCNY) : '—' }))
+      }
+      lines.push(t('note'))
+      return lines.join('\n')
+    }
+
+    /**
+     * CSV export for the selected view: summary, daily rows, models, purposes,
+     * and top sessions.
+     * @param {object} value - normalized snapshot.
+     * @param {string} period - today / week / month.
+     * @returns {string} CSV text with a BOM for spreadsheet apps.
+     */
+    function buildCsv(value, period) {
+      const selected = value?.ranges?.[period]
+      if (selected === undefined) return ''
+      const rows = [['section', 'date', 'provider', 'model', 'purpose', 'session', 'calls', 'tokens', 'costCNY']]
+      rows.push(['summary', `${selected.from}..${selected.to}`, '', '', '', '', selected.calls, selected.totalTokens, selected.totalCNY])
+      for (const day of (value.daily ?? []).filter(day => day.day >= selected.from && day.day <= selected.to)) {
+        rows.push(['daily', day.day, '', '', '', '', day.calls, day.tokens, day.totalCNY])
+      }
+      for (const model of selected.models ?? []) {
+        rows.push(['model', '', model.provider, model.model, '', '', model.calls, model.tokens, model.costCNY])
+      }
+      for (const purpose of selected.purposes ?? []) {
+        rows.push(['purpose', '', '', '', purpose.purpose, '', purpose.calls, purpose.tokens, purpose.costCNY])
+      }
+      for (const session of selected.topSessions ?? []) {
+        rows.push(['session', '', '', '', '', session.id, session.calls, session.tokens, session.costCNY])
+      }
+      return '\uFEFF' + rows.map(row => row.map(csvField).join(',')).join('\n')
+    }
+
+    /**
+     * JSON export for the selected view.
+     * @param {object} value - normalized snapshot.
+     * @param {string} period - today / week / month.
+     * @returns {string} pretty-printed JSON.
+     */
+    function buildJson(value, period) {
+      const selected = value?.ranges?.[period]
+      if (selected === undefined) return ''
+      return JSON.stringify({
+        exportedAt: new Date().toISOString(),
+        view: period,
+        currency: value.currency,
+        ...selected,
+        daily: (value.daily ?? []).filter(day => day.day >= selected.from && day.day <= selected.to),
+        budgets: value.budgets,
+        forecast: value.forecast,
+        lastCall: value.lastCall,
+        coverage: value.coverage,
+      }, null, 2)
+    }
+
+    /**
+     * Trigger a local download without a Host route.
+     * @param {string} filename - suggested file name.
+     * @param {string} text - file body.
+     * @param {string} type - MIME type.
+     */
+    function downloadText(filename, text, type) {
+      const blob = new Blob([text], { type })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = filename
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }
+
+    /**
+     * Copy text with the async clipboard API, falling back to a textarea.
+     * @param {string} text - text to copy.
+     * @returns {Promise<void>}
+     */
+    async function copyText(text) {
+      if (navigator.clipboard?.writeText !== undefined) {
+        await navigator.clipboard.writeText(text)
+        return
+      }
+      const area = document.createElement('textarea')
+      area.value = text
+      area.style.position = 'fixed'
+      area.style.opacity = '0'
+      document.body.appendChild(area)
+      area.select()
+      const copied = document.execCommand('copy')
+      area.remove()
+      if (!copied) throw new Error('copy failed')
     }
 
     /**
@@ -641,6 +843,10 @@ window.__ModuleLoader__.load({
       const [refreshing, setRefreshing] = React.useState(false)
       const [period, setPeriod] = React.useState('today')
       const [attempt, setAttempt] = React.useState(0)
+      const [copyState, setCopyState] = React.useState('idle')
+      const [notifyPermission, setNotifyPermission] = React.useState(() => (
+        typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+      ))
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
       const cardRef = React.useRef(null)
@@ -739,6 +945,72 @@ window.__ModuleLoader__.load({
           ? 'var(--dsw-alias-state-warn-primary)'
           : null
 
+      React.useEffect(() => {
+        if (value === undefined || typeof Notification === 'undefined') return
+        if (Notification.permission !== 'granted') return
+        const budget = value.budgets?.daily
+        if (budget === undefined || !(budget.limitCNY > 0)) return
+        const key = budget.ratio >= 1 ? 'over' : budget.ratio >= 0.8 ? 'warn' : null
+        if (key === null) return
+        const flags = readNotified(value.day)
+        if (flags[key] === true) return
+        flags[key] = true
+        writeNotified(value.day, flags)
+        const body = t(key === 'over' ? 'notify.overBody' : 'notify.warnBody', {
+          spent: money(budget.spentCNY),
+          limit: money(budget.limitCNY),
+          percent: percent(budget.ratio),
+        })
+        try {
+          const notification = new Notification(
+            t(key === 'over' ? 'notify.overTitle' : 'notify.warnTitle'),
+            { body, tag: `today-spend-${key}-${value.day}` },
+          )
+          notification.onclick = () => {
+            window.focus()
+            notification.close()
+          }
+        } catch {
+          // Some webviews expose Notification but refuse to display it.
+        }
+      }, [value, t, notifyPermission])
+
+      const requestNotifications = () => {
+        if (typeof Notification === 'undefined') return
+        try {
+          const request = Notification.requestPermission()
+          if (request?.then !== undefined) {
+            request.then(permission => { setNotifyPermission(permission) })
+              .catch(() => { setNotifyPermission('denied') })
+          } else if (typeof request === 'string') {
+            setNotifyPermission(request)
+          }
+        } catch {
+          setNotifyPermission('denied')
+        }
+      }
+
+      const exportCsv = () => {
+        if (value === undefined) return
+        downloadText(`today-spend-${value.day}-${period}.csv`, buildCsv(value, period), 'text/csv;charset=utf-8')
+      }
+
+      const exportJson = () => {
+        if (value === undefined) return
+        downloadText(`today-spend-${value.day}-${period}.json`, buildJson(value, period), 'application/json;charset=utf-8')
+      }
+
+      const copyReport = async () => {
+        if (value === undefined) return
+        try {
+          await copyText(buildReport(value, period, t))
+          setCopyState('done')
+        } catch {
+          setCopyState('error')
+        }
+        window.setTimeout(() => setCopyState('idle'), 2000)
+      }
+
       const requestRefresh = () => {
         if (refreshing) return
         setRefreshing(true)
@@ -829,8 +1101,8 @@ window.__ModuleLoader__.load({
                 : null,
               showPeak
                 ? h('span', null, t('stats.peak', {
-                  peak: money(selected.peak.costCNY),
-                  offpeak: money(selected.offpeak.costCNY),
+                  peak: money(selected.peak?.costCNY ?? 0),
+                  offpeak: money(selected.offpeak?.costCNY ?? 0),
                 }))
                 : null,
             )
@@ -853,7 +1125,7 @@ window.__ModuleLoader__.load({
               hasMonthlyBudget ? h(BudgetBar, { label: t('budget.monthly'), budget: monthlyBudget, t }) : null,
             )
             : null,
-          forecast !== undefined && selected !== undefined
+          forecast?.day !== undefined && forecast?.month !== undefined && selected !== undefined
             ? h('div', { style: { ...style.stats, marginTop: '6px' } },
               h('span', null, t('forecast.day', { amount: money(forecast.day.projectedCNY) })
                 + (forecast.day.overBudget ? ` · ${t('forecast.over')}` : '')),
@@ -927,6 +1199,19 @@ window.__ModuleLoader__.load({
               t('coverage.liveSince', { date: beijingDate(value.coverage.liveSince) }))
             : null,
           h('div', { style: { ...style.muted, lineHeight: '16px', marginTop: '4px' } }, t('note')),
+          value !== undefined
+            ? h('div', { style: style.actions },
+              h('button', { type: 'button', style: style.linkButton, onClick: exportCsv }, t('export.csv')),
+              h('button', { type: 'button', style: style.linkButton, onClick: exportJson }, t('export.json')),
+              h('button', { type: 'button', style: style.linkButton, onClick: copyReport },
+                copyState === 'done' ? t('export.copied') : copyState === 'error' ? t('export.failed') : t('export.copy')),
+              notifyPermission === 'granted'
+                ? h('span', { style: style.muted }, t('notify.enabled'))
+                : notifyPermission === 'default'
+                  ? h('button', { type: 'button', style: style.linkButton, onClick: requestNotifications }, t('notify.enable'))
+                  : null,
+            )
+            : null,
           h('div', { style: style.footerRow },
             h('span', { style: style.muted }, value !== undefined
               ? t('updated', { time: new Date(value.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })
