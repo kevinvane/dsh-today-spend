@@ -38,10 +38,25 @@ window.__ModuleLoader__.load({
         'heading.week': 'Last 7 days',
         'heading.month': 'This month',
         'heading.session': 'Current session',
+        'heading.custom': 'Custom range',
         'tab.today': 'Today',
         'tab.week': '7 days',
         'tab.month': 'Month',
         'tab.session': 'Session',
+        'tab.custom': 'Range',
+        'range.title': 'Dates',
+        'range.from': 'From',
+        'range.to': 'To',
+        'range.apply': 'Apply',
+        'range.yesterday': 'Yesterday',
+        'range.lastWeek': 'Last week',
+        'range.lastMonth': 'Last month',
+        'range.invalid': 'Pick a valid range ending today or earlier.',
+        'range.clamped': 'Limited to the retention window: {from} – {to}.',
+        'compare.up': 'vs previous: +{amount} (+{percent})',
+        'compare.down': 'vs previous: -{amount} (-{percent})',
+        'compare.same': 'vs previous: unchanged',
+        'compare.unavailable': 'vs previous: —',
         'session.current': 'Current session',
         'session.share': '{percent} of total',
         'session.copy': 'Copy session ID',
@@ -130,10 +145,25 @@ window.__ModuleLoader__.load({
         'heading.week': '近 7 天消耗',
         'heading.month': '本月消耗',
         'heading.session': '本会话消耗',
+        'heading.custom': '自定义范围',
         'tab.today': '今日',
         'tab.week': '7 天',
         'tab.month': '本月',
         'tab.session': '本会话',
+        'tab.custom': '范围',
+        'range.title': '日期',
+        'range.from': '开始',
+        'range.to': '结束',
+        'range.apply': '应用',
+        'range.yesterday': '昨天',
+        'range.lastWeek': '上周',
+        'range.lastMonth': '上月',
+        'range.invalid': '请选择不晚于今天的有效区间。',
+        'range.clamped': '已收缩到保留窗口：{from} – {to}。',
+        'compare.up': '较上期 +{amount}（+{percent}）',
+        'compare.down': '较上期 -{amount}（-{percent}）',
+        'compare.same': '较上期持平',
+        'compare.unavailable': '较上期 —',
         'session.current': '本会话',
         'session.share': '占总消耗 {percent}',
         'session.copy': '复制会话 ID',
@@ -278,6 +308,27 @@ window.__ModuleLoader__.load({
         justifyContent: 'space-between',
         gap: '12px',
       },
+      headActions: { display: 'flex', alignItems: 'center', gap: '4px', flex: 'none' },
+      rangeForm: {
+        marginTop: '8px',
+        padding: '8px',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'var(--dsw-alias-bg-layer-2)',
+      },
+      rangeRow: { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '6px' },
+      rangeField: { display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px' },
+      dateInput: {
+        boxSizing: 'border-box',
+        width: '132px',
+        padding: '2px 4px',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-label-primary)',
+        font: 'inherit',
+        fontSize: '12px',
+      },
+      rangeQuick: { display: 'flex', flexWrap: 'wrap', gap: '2px 10px', marginTop: '4px' },
       title: { color: 'var(--dsw-alias-label-primary)', fontSize: '13px', fontWeight: '600' },
       badge: {
         padding: '0 7px',
@@ -301,6 +352,7 @@ window.__ModuleLoader__.load({
       },
       tabs: {
         display: 'flex',
+        flexWrap: 'wrap',
         gap: '2px',
         marginTop: '10px',
         padding: '2px',
@@ -893,6 +945,73 @@ window.__ModuleLoader__.load({
       return new Date(time + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
     }
 
+    /** @param {number} value - month or day number. @returns {string} two-digit text. */
+    function pad2(value) {
+      return String(value).padStart(2, '0')
+    }
+
+    /**
+     * Shift one Beijing calendar day.
+     * @param {string} day - YYYY-MM-DD.
+     * @param {number} offset - days to add (may be negative).
+     * @returns {string} shifted day.
+     */
+    function shiftDay(day, offset) {
+      return beijingDate(Date.parse(`${day}T00:00:00+08:00`) + offset * 86_400_000)
+    }
+
+    /** @param {string} text - candidate day. @returns {boolean} whether it is a real YYYY-MM-DD day. */
+    function isDay(text) {
+      if (typeof text !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return false
+      const time = Date.parse(`${text}T00:00:00+08:00`)
+      return Number.isFinite(time) && beijingDate(time) === text
+    }
+
+    /**
+     * Quick custom range. "Last week" is Monday–Sunday; "last month" is the
+     * previous calendar month. The caller still applies the range normally.
+     * @param {'yesterday' | 'lastWeek' | 'lastMonth'} kind - quick range.
+     * @param {number} [now] - epoch milliseconds.
+     * @returns {{ from: string, to: string }} Beijing day range.
+     */
+    function quickRange(kind, now = Date.now()) {
+      const today = beijingDate(now)
+      if (kind === 'yesterday') {
+        const day = shiftDay(today, -1)
+        return { from: day, to: day }
+      }
+      if (kind === 'lastWeek') {
+        const weekday = new Date(Date.parse(`${today}T00:00:00+08:00`) + 8 * 60 * 60 * 1000).getUTCDay()
+        const monday = shiftDay(today, -((weekday + 6) % 7))
+        return { from: shiftDay(monday, -7), to: shiftDay(monday, -1) }
+      }
+      const [year, month] = today.split('-').map(Number)
+      const previousYear = month === 1 ? year - 1 : year
+      const previousMonth = month === 1 ? 12 : month - 1
+      const days = new Date(Date.UTC(previousYear, previousMonth, 0)).getUTCDate()
+      return {
+        from: `${previousYear}-${pad2(previousMonth)}-01`,
+        to: `${previousYear}-${pad2(previousMonth)}-${pad2(days)}`,
+      }
+    }
+
+    /**
+     * Compare one custom range with its equal-length preceding range.
+     * @param {{ totalCNY?: number } | undefined} current - selected range.
+     * @param {{ totalCNY?: number } | undefined} previous - preceding range.
+     * @param {boolean} partial - whether the preceding range falls outside retention.
+     * @returns {{ kind: 'up'|'down'|'same'|'unavailable', diff?: number, percent?: number }} comparison.
+     */
+    function compareRanges(current, previous, partial) {
+      if (partial || current === undefined || previous === undefined) return { kind: 'unavailable' }
+      const before = Number(previous.totalCNY) || 0
+      const after = Number(current.totalCNY) || 0
+      if (before === 0) return after === 0 ? { kind: 'same', diff: 0, percent: 0 } : { kind: 'unavailable' }
+      const diff = after - before
+      if (Math.abs(diff) < 1e-9) return { kind: 'same', diff: 0, percent: 0 }
+      return { kind: diff > 0 ? 'up' : 'down', diff, percent: diff / before }
+    }
+
     /**
      * Short model label derived from its id.
      * @param {string} model - provider model id.
@@ -965,7 +1084,7 @@ window.__ModuleLoader__.load({
     /**
      * Read the Host snapshot once.
      * @param {AbortSignal} signal - cancellation for this request.
-     * @param {{ sessionId?: string, detailSession?: string, allSessions?: boolean }} [options] - snapshot scope.
+     * @param {{ sessionId?: string, detailSession?: string, allSessions?: boolean, from?: string, to?: string }} [options] - snapshot scope.
      * @returns {Promise<object>} the snapshot.
      */
     async function readSnapshot(signal, options = {}) {
@@ -975,6 +1094,12 @@ window.__ModuleLoader__.load({
       }
       if (typeof options.detailSession === 'string' && options.detailSession.length > 0) {
         query.push(`detailSession=${encodeURIComponent(options.detailSession)}`)
+      }
+      if (typeof options.from === 'string' && options.from.length > 0) {
+        query.push(`from=${encodeURIComponent(options.from)}`)
+      }
+      if (typeof options.to === 'string' && options.to.length > 0) {
+        query.push(`to=${encodeURIComponent(options.to)}`)
       }
       if (options.allSessions === true) query.push('sessions=all')
       const url = query.length > 0 ? `${ROUTE}?${query.join('&')}` : ROUTE
@@ -1171,6 +1296,11 @@ window.__ModuleLoader__.load({
       ))
       const [copiedSession, setCopiedSession] = React.useState(null)
       const [detailSession, setDetailSession] = React.useState(null)
+      const [customRange, setCustomRange] = React.useState(null)
+      const [rangeOpen, setRangeOpen] = React.useState(false)
+      const [rangeFrom, setRangeFrom] = React.useState('')
+      const [rangeTo, setRangeTo] = React.useState('')
+      const [rangeError, setRangeError] = React.useState(false)
       const [exportPartial, setExportPartial] = React.useState(false)
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
@@ -1181,7 +1311,12 @@ window.__ModuleLoader__.load({
         let alive = true
         const load = async () => {
           try {
-            const value = await readSnapshot(controller.signal, { sessionId, detailSession })
+            const value = await readSnapshot(controller.signal, {
+              sessionId,
+              detailSession,
+              from: customRange?.from,
+              to: customRange?.to,
+            })
             if (alive) setResult({ status: 'ready', value })
           } catch (error) {
             if (!alive || error?.name === 'AbortError') return
@@ -1202,7 +1337,7 @@ window.__ModuleLoader__.load({
           clearInterval(timer)
           window.removeEventListener('focus', onFocus)
         }
-      }, [attempt, sessionId, detailSession])
+      }, [attempt, sessionId, detailSession, customRange])
 
       React.useEffect(() => {
         if (!open || cardRef.current === null) return undefined
@@ -1234,9 +1369,9 @@ window.__ModuleLoader__.load({
         ? value.ranges.detail
         : undefined
       const today = value?.ranges?.today
-      const tabs = value?.ranges?.session !== undefined
-        ? ['today', 'week', 'month', 'session']
-        : ['today', 'week', 'month']
+      const tabs = ['today', 'week', 'month']
+      if (value?.ranges?.session !== undefined) tabs.push('session')
+      if (value?.ranges?.custom !== undefined) tabs.push('custom')
       const selected = value?.ranges?.[period] ?? today
       const models = Array.isArray(selected?.models) ? selected.models : []
       const purposes = Array.isArray(selected?.purposes) ? selected.purposes : []
@@ -1256,6 +1391,11 @@ window.__ModuleLoader__.load({
       const showCache = selected !== undefined && selected.cacheHitRate > 0
       const showPeak = selected !== undefined
         && ((selected.peak?.calls ?? 0) > 0 || (selected.offpeak?.calls ?? 0) > 0)
+      const customComparison = period === 'custom' && selected !== undefined
+        ? compareRanges(selected, selected.previous, selected.previousPartial === true)
+        : null
+      const todayString = value?.day ?? beijingDate(Date.now())
+      const retentionFrom = value?.retention?.from ?? selected?.from ?? todayString
       const dailyOver = dailyBudget !== undefined && dailyBudget.limitCNY > 0 && dailyBudget.ratio >= 1
       const dailyWarn = dailyBudget !== undefined && dailyBudget.limitCNY > 0 && dailyBudget.ratio >= 0.8 && !dailyOver
       const amountColor = dailyOver
@@ -1350,7 +1490,12 @@ window.__ModuleLoader__.load({
         if (period === 'session') return value
         if (value.ranges?.[period]?.allSessions !== undefined) return value
         try {
-          const full = await readSnapshot(undefined, { sessionId, allSessions: true })
+          const full = await readSnapshot(undefined, {
+            sessionId,
+            allSessions: true,
+            from: customRange?.from,
+            to: customRange?.to,
+          })
           setExportPartial(false)
           return full
         } catch {
@@ -1416,9 +1561,50 @@ window.__ModuleLoader__.load({
         setAttempt(current => current + 1)
       }
 
+      const openRange = () => {
+        if (rangeOpen) {
+          setRangeOpen(false)
+          return
+        }
+        const current = value?.ranges?.custom
+        setRangeFrom(current?.from ?? todayString)
+        setRangeTo(current?.to ?? todayString)
+        setRangeError(false)
+        setRangeOpen(true)
+      }
+
+      const selectQuickRange = kind => {
+        const range = quickRange(kind)
+        setRangeFrom(range.from)
+        setRangeTo(range.to)
+        setRangeError(false)
+      }
+
+      const applyRange = () => {
+        if (!isDay(rangeFrom) || !isDay(rangeTo) || rangeFrom > rangeTo || rangeTo > todayString) {
+          setRangeError(true)
+          return
+        }
+        setRangeError(false)
+        setRangeOpen(false)
+        setDetailSession(null)
+        setCustomRange({ from: rangeFrom, to: rangeTo })
+        setPeriod('custom')
+        setAttempt(current => current + 1)
+      }
+
       const sessionHint = currentSession?.today !== undefined && currentSession.today.calls > 0
         ? `${t('session.current')} ≈${money(currentSession.today.totalCNY)}`
         : ''
+      const comparisonText = comparison => {
+        if (comparison === null) return ''
+        if (comparison.kind === 'unavailable') return t('compare.unavailable')
+        if (comparison.kind === 'same') return t('compare.same')
+        return t(`compare.${comparison.kind}`, {
+          amount: money(Math.abs(comparison.diff)),
+          percent: percent(Math.abs(comparison.percent)),
+        })
+      }
       const trigger = h('button', {
         ref: triggerRef,
         type: 'button',
@@ -1474,9 +1660,59 @@ window.__ModuleLoader__.load({
           h('div', { style: style.headRow },
             h('span', { style: style.title }, heading),
             value !== undefined
-              ? h('span', { style: style.badge }, t(value.period === 'peak' ? 'period.peak' : 'period.offpeak'))
+              ? h('div', { style: style.headActions },
+                h('span', { style: style.badge }, t(value.period === 'peak' ? 'period.peak' : 'period.offpeak')),
+                detailSession === null
+                  ? h('button', {
+                    type: 'button',
+                    style: style.linkButton,
+                    'aria-expanded': rangeOpen,
+                    onClick: openRange,
+                  }, t('range.title'))
+                  : null,
+              )
               : null,
           ),
+          detailSession === null && rangeOpen
+            ? h('div', { style: style.rangeForm },
+              h('div', { style: style.rangeRow },
+                h('label', { style: style.rangeField },
+                  h('span', { style: style.muted }, t('range.from')),
+                  h('input', {
+                    type: 'date',
+                    value: rangeFrom,
+                    min: retentionFrom,
+                    max: todayString,
+                    style: style.dateInput,
+                    onChange: event => { setRangeFrom(event.target.value) },
+                  }),
+                ),
+                h('label', { style: style.rangeField },
+                  h('span', { style: style.muted }, t('range.to')),
+                  h('input', {
+                    type: 'date',
+                    value: rangeTo,
+                    min: retentionFrom,
+                    max: todayString,
+                    style: style.dateInput,
+                    onChange: event => { setRangeTo(event.target.value) },
+                  }),
+                ),
+                h('button', { type: 'button', style: style.linkButton, onClick: applyRange }, t('range.apply')),
+              ),
+              h('div', { style: style.rangeQuick },
+                ['yesterday', 'lastWeek', 'lastMonth'].map(kind => h('button', {
+                  key: kind,
+                  type: 'button',
+                  style: style.linkButton,
+                  onClick: () => { selectQuickRange(kind) },
+                }, t(`range.${kind}`))),
+              ),
+              rangeError
+                ? h('div', { style: { ...style.muted, ...style.error, marginTop: '2px' } }, t('range.invalid'))
+                : null,
+            )
+            : null,
           detailSession !== null
             ? h(SessionDetail, {
               detail,
@@ -1503,6 +1739,13 @@ window.__ModuleLoader__.load({
               `${selected.from === selected.to ? selected.from : `${selected.from} – ${selected.to}`}`
               + ` · ${t('sessions', { count: String(selected.sessions) })}`
               + ` · ${t('calls', { count: String(selected.calls) })}`)
+            : null,
+          selected !== undefined && selected.clamped === true
+            ? h('div', { style: { ...style.muted, ...style.warn, marginTop: '2px' } },
+              t('range.clamped', { from: selected.from, to: selected.to }))
+            : null,
+          customComparison !== null
+            ? h('div', { style: { ...style.muted, marginTop: '2px' } }, comparisonText(customComparison))
             : null,
           selected !== undefined && period === 'session'
             ? h('button', {

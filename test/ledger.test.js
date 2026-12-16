@@ -428,6 +428,66 @@ test('builds a session detail range only when requested', async () => {
   })
 })
 
+test('builds custom ranges with an equal-length previous comparison', async () => {
+  await withTempDir(async dir => {
+    const store = new LedgerStore(storeOptions(path.join(dir, 'ledger.json')))
+    const dayStart = startOfBeijingDay(Date.now())
+    const now = dayStart + 12 * HOUR_MS
+    const today = beijingDate(now)
+    const yesterday = beijingDate(dayStart - DAY_MS)
+    const twoDaysAgo = beijingDate(dayStart - 2 * DAY_MS)
+    const threeDaysAgo = beijingDate(dayStart - 3 * DAY_MS)
+
+    store.addUsage(usage(dayStart - 3 * DAY_MS + 10 * HOUR_MS, 'session-prev'))
+    store.addUsage(usage(dayStart - DAY_MS + 10 * HOUR_MS, 'session-yesterday'))
+    store.addUsage(usage(dayStart + 10 * HOUR_MS, 'session-today'))
+
+    const snapshot = store.snapshot(now, { from: yesterday, to: today })
+    const custom = snapshot.ranges.custom
+    assert.equal(custom.from, yesterday)
+    assert.equal(custom.to, today)
+    assert.equal(custom.requestedFrom, yesterday)
+    assert.equal(custom.requestedTo, today)
+    assert.equal(custom.clamped, false)
+    assert.equal(custom.calls, 2)
+    assert.equal(custom.sessions, 2)
+    assert.equal(custom.previousFrom, threeDaysAgo)
+    assert.equal(custom.previousTo, twoDaysAgo)
+    assert.equal(custom.previousPartial, false)
+    assert.equal(custom.previous.calls, 1)
+    assert.equal(snapshot.retention.from, beijingDate(dayStart - 34 * DAY_MS))
+    assert.equal(snapshot.retention.days, 35)
+
+    const sum = snapshot.daily
+      .filter(day => day.day >= custom.from && day.day <= custom.to)
+      .reduce((total, day) => total + day.totalCNY, 0)
+    assert.ok(Math.abs(custom.totalCNY - sum) < 1e-6)
+    const previousSum = snapshot.daily
+      .filter(day => day.day >= custom.previousFrom && day.day <= custom.previousTo)
+      .reduce((total, day) => total + day.totalCNY, 0)
+    assert.ok(Math.abs(custom.previous.totalCNY - previousSum) < 1e-6)
+
+    const all = store.snapshot(now, { from: yesterday, to: today, allSessions: true }).ranges.custom
+    assert.equal(all.allSessions.length, 2)
+
+    const clamped = store.snapshot(now, { from: '2020-01-01', to: today }).ranges.custom
+    assert.equal(clamped.from, snapshot.retention.from)
+    assert.equal(clamped.clamped, true)
+    assert.equal(clamped.previousPartial, true)
+    assert.equal(clamped.previous.calls, 0)
+
+    const reversed = store.snapshot(now, { from: today, to: yesterday }).ranges.custom
+    assert.equal(reversed, undefined)
+    const invalid = store.snapshot(now, { from: '2026-02-30', to: today }).ranges.custom
+    assert.equal(invalid, undefined)
+    const missing = store.snapshot(now, { from: yesterday }).ranges.custom
+    assert.equal(missing, undefined)
+    const futureDay = beijingDate(dayStart + DAY_MS)
+    const future = store.snapshot(now, { from: futureDay, to: futureDay }).ranges.custom
+    assert.equal(future, undefined)
+  })
+})
+
 test('increasing historyDays rebuilds logged buckets and keeps live-only calls', async () => {
   await withTempDir(async dir => {
     const filePath = path.join(dir, 'ledger.json')

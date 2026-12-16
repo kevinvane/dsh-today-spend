@@ -67,7 +67,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, dictionaries }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, isDay, dictionaries }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -198,6 +198,92 @@ test('session exports use the session id and the full session list', () => {
 
   const json = JSON.parse(buildJson(value, 'week', [{ id: 'all-session', calls: 2, tokens: 20, costCNY: 2 }]))
   assert.equal(json.sessions[0].id, 'all-session')
+})
+
+test('quick ranges cover yesterday, last week, and last month across boundaries', () => {
+  const { quickRange } = helperClient()
+  const at = text => Date.parse(`${text}T12:00:00+08:00`)
+
+  assert.deepEqual({ ...quickRange('yesterday', at('2026-12-16')) }, {
+    from: '2026-12-15',
+    to: '2026-12-15',
+  })
+  assert.deepEqual({ ...quickRange('lastWeek', at('2026-12-16')) }, {
+    from: '2026-12-07',
+    to: '2026-12-13',
+  })
+  assert.deepEqual({ ...quickRange('lastMonth', at('2026-12-16')) }, {
+    from: '2026-11-01',
+    to: '2026-11-30',
+  })
+  assert.deepEqual({ ...quickRange('lastWeek', at('2027-01-01')) }, {
+    from: '2026-12-21',
+    to: '2026-12-27',
+  })
+  assert.deepEqual({ ...quickRange('lastMonth', at('2027-01-01')) }, {
+    from: '2026-12-01',
+    to: '2026-12-31',
+  })
+  assert.deepEqual({ ...quickRange('lastMonth', at('2028-03-01')) }, {
+    from: '2028-02-01',
+    to: '2028-02-29',
+  })
+})
+
+test('custom range comparison reports direction and unavailability', () => {
+  const { compareRanges } = helperClient()
+  const up = compareRanges({ totalCNY: 12 }, { totalCNY: 8 }, false)
+  assert.equal(up.kind, 'up')
+  assert.equal(up.diff, 4)
+  assert.equal(up.percent, 0.5)
+
+  const down = compareRanges({ totalCNY: 6 }, { totalCNY: 8 }, false)
+  assert.equal(down.kind, 'down')
+  assert.equal(down.diff, -2)
+
+  assert.equal(compareRanges({ totalCNY: 8 }, { totalCNY: 8 }, false).kind, 'same')
+  assert.equal(compareRanges({ totalCNY: 8 }, { totalCNY: 8 }, true).kind, 'unavailable')
+  assert.equal(compareRanges({ totalCNY: 0 }, { totalCNY: 0 }, false).kind, 'same')
+  assert.equal(compareRanges({ totalCNY: 2 }, { totalCNY: 0 }, false).kind, 'unavailable')
+})
+
+test('custom range exports use the real interval', () => {
+  const { exportFileName, buildCsv, buildJson } = helperClient()
+  const value = {
+    ...snapshot,
+    daily: [
+      { day: '2026-12-04', totalCNY: 2, tokens: 20, calls: 1 },
+      { day: '2026-12-05', totalCNY: 4, tokens: 40, calls: 2 },
+    ],
+    ranges: {
+      ...snapshot.ranges,
+      custom: {
+        from: '2026-12-04', to: '2026-12-05',
+        requestedFrom: '2026-12-04', requestedTo: '2026-12-05', clamped: false,
+        previousFrom: '2026-12-02', previousTo: '2026-12-03', previousPartial: false,
+        previous: { totalCNY: 1 },
+        totalCNY: 6, totalTokens: 60, calls: 3, sessions: 1,
+        cacheHitRate: 0, cacheSavedCNY: 0,
+        peak: { calls: 3, costCNY: 6, tokens: 60 },
+        offpeak: { calls: 0, costCNY: 0, tokens: 0 },
+        models: [], purposes: [], topSessions: [],
+      },
+    },
+  }
+  assert.equal(
+    exportFileName(value, 'custom', 'csv'),
+    'today-spend-2026-12-04_2026-12-05-custom.csv',
+  )
+  const csv = buildCsv(value, 'custom')
+  assert.ok(csv.includes('summary,2026-12-04..2026-12-05'))
+  assert.ok(csv.includes('daily,2026-12-05'))
+
+  const json = JSON.parse(buildJson(value, 'custom'))
+  assert.equal(json.view, 'custom')
+  assert.equal(json.from, '2026-12-04')
+  assert.equal(json.to, '2026-12-05')
+  assert.equal(json.previous.totalCNY, 1)
+  assert.equal(json.daily.length, 2)
 })
 
 test('notification thresholds only fire at 80% and 100%', () => {

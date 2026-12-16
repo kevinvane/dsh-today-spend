@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { apply } from '../index.js'
-import { startOfBeijingDay } from '../pricing.js'
+import { DAY_MS, beijingDate, startOfBeijingDay } from '../pricing.js'
 
 function context(home, routes, tools, disposers) {
   return {
@@ -118,6 +118,57 @@ test('snapshot route accepts a session detail and ignores malformed ids', async 
       `http://localhost/api/today-spend?detailSession=${'a'.repeat(129)}`,
     )).then(response => response.json())
     assert.equal(tooLong.ranges.detail, undefined)
+  })
+})
+
+test('snapshot route builds custom ranges and rejects invalid dates', async () => {
+  await withRoute(async route => {
+    const now = Date.now()
+    const today = beijingDate(now)
+    const yesterday = beijingDate(startOfBeijingDay(now) - DAY_MS)
+    const retention = beijingDate(startOfBeijingDay(now) - 34 * DAY_MS)
+
+    const custom = await route.fetch(new Request(
+      `http://localhost/api/today-spend?from=${yesterday}&to=${today}`,
+    )).then(response => response.json())
+    assert.equal(custom.ranges.custom.from, yesterday)
+    assert.equal(custom.ranges.custom.to, today)
+    assert.equal(custom.ranges.custom.calls, 1)
+    assert.equal(custom.ranges.custom.clamped, false)
+    assert.equal(custom.retention.from, retention)
+
+    const full = await route.fetch(new Request(
+      `http://localhost/api/today-spend?from=${yesterday}&to=${today}&sessions=all`,
+    )).then(response => response.json())
+    assert.equal(full.ranges.custom.allSessions.length, 1)
+
+    const clamped = await route.fetch(new Request(
+      'http://localhost/api/today-spend?from=2020-01-01&to=' + today,
+    )).then(response => response.json())
+    assert.equal(clamped.ranges.custom.from, retention)
+    assert.equal(clamped.ranges.custom.clamped, true)
+    assert.equal(clamped.ranges.custom.previousPartial, true)
+
+    const reversed = await route.fetch(new Request(
+      `http://localhost/api/today-spend?from=${today}&to=${yesterday}`,
+    )).then(response => response.json())
+    assert.equal(reversed.ranges.custom, undefined)
+
+    const missing = await route.fetch(new Request(
+      `http://localhost/api/today-spend?from=${yesterday}`,
+    )).then(response => response.json())
+    assert.equal(missing.ranges.custom, undefined)
+
+    const invalid = await route.fetch(new Request(
+      'http://localhost/api/today-spend?from=2026-02-30&to=' + today,
+    )).then(response => response.json())
+    assert.equal(invalid.ranges.custom, undefined)
+
+    const future = beijingDate(startOfBeijingDay(now) + DAY_MS)
+    const ahead = await route.fetch(new Request(
+      `http://localhost/api/today-spend?from=${future}&to=${future}`,
+    )).then(response => response.json())
+    assert.equal(ahead.ranges.custom, undefined)
   })
 })
 

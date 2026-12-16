@@ -68,6 +68,17 @@ function round6(value) {
   return Math.round(value * 1_000_000) / 1_000_000
 }
 
+/**
+ * Validate one `YYYY-MM-DD` Beijing calendar day.
+ * @param {unknown} value - candidate day.
+ * @returns {string | undefined} the day, or undefined when malformed.
+ */
+function parseDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
+  const time = Date.parse(`${value}T00:00:00+08:00`)
+  return Number.isFinite(time) && beijingDate(time) === value ? value : undefined
+}
+
 /** @param {number} historyDays - configured history length. @param {number} now - current time. */
 function emptyData(historyDays, now) {
   return {
@@ -708,6 +719,7 @@ export class LedgerStore {
   /**
    * Build the Client/tool snapshot for the configured history window.
    * @param {number} now - current time.
+   * @param {{ sessionId?: string, detailSession?: string, allSessions?: boolean, from?: string, to?: string }} [options] - optional ranges.
    * @returns {object} the snapshot.
    */
   snapshot(now = Date.now(), options = {}) {
@@ -724,6 +736,7 @@ export class LedgerStore {
     for (let i = this.historyDays - 1; i >= 0; i -= 1) {
       dayStrings.push(beijingDate(dayStart - i * DAY_MS))
     }
+    const retentionFrom = dayStrings[0]
     const records = []
     const daily = []
     for (const day of dayStrings) {
@@ -1107,6 +1120,43 @@ export class LedgerStore {
       }
     }
 
+    const customFrom = parseDay(options.from)
+    const customTo = parseDay(options.to)
+    if (customFrom !== undefined && customTo !== undefined && customFrom <= customTo) {
+      const start = customFrom > retentionFrom ? customFrom : retentionFrom
+      const end = customTo < today ? customTo : today
+      if (start <= end) {
+        const startMs = Date.parse(`${start}T00:00:00+08:00`)
+        const endMs = Date.parse(`${end}T00:00:00+08:00`)
+        const customDays = []
+        for (let time = startMs; time <= endMs; time += DAY_MS) customDays.push(beijingDate(time))
+        const previousFrom = beijingDate(startMs - customDays.length * DAY_MS)
+        const previousTo = beijingDate(startMs - DAY_MS)
+        const previousPartial = previousFrom < retentionFrom
+        const previousDays = []
+        const previousStart = Math.max(
+          Date.parse(`${previousFrom}T00:00:00+08:00`),
+          Date.parse(`${retentionFrom}T00:00:00+08:00`),
+        )
+        const previousEnd = Date.parse(`${previousTo}T00:00:00+08:00`)
+        for (let time = previousStart; time <= previousEnd; time += DAY_MS) {
+          previousDays.push(beijingDate(time))
+        }
+        ranges.custom = {
+          from: start,
+          to: end,
+          requestedFrom: customFrom,
+          requestedTo: customTo,
+          clamped: start !== customFrom || end !== customTo,
+          previousFrom,
+          previousTo,
+          previousPartial,
+          previous: summarize(new Set(previousDays)),
+          ...summarize(new Set(customDays), allSessions),
+        }
+      }
+    }
+
     const budget = (limit, spent) => limit > 0
       ? { limitCNY: round6(limit), spentCNY: round6(spent), ratio: spent / limit }
       : { limitCNY: 0, spentCNY: round6(spent), ratio: 0 }
@@ -1164,6 +1214,7 @@ export class LedgerStore {
       nextPeriod: nextPeriodChange(now, this.pricing),
       peakMultiplier: this.pricing.peakMultiplier,
       historyDays: this.historyDays,
+      retention: { from: retentionFrom, days: this.historyDays },
       failedSessions: this.lastScanFailed,
       coverage: { liveSince: this.data.liveSince },
       ranges,

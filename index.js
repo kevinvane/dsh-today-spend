@@ -84,10 +84,21 @@ function sessionIdParam(value) {
 }
 
 /**
+ * Accept one real Beijing calendar day from a query string.
+ * @param {unknown} value - raw query value.
+ * @returns {string | undefined} `YYYY-MM-DD`, or undefined when malformed.
+ */
+function dayParam(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
+  const time = Date.parse(`${value}T00:00:00+08:00`)
+  return Number.isFinite(time) && beijingDate(time) === value ? value : undefined
+}
+
+/**
  * Read the optional snapshot query parameters. Unknown or malformed values are
  * ignored so a stale client cannot break the route.
  * @param {URL} url - request URL.
- * @returns {{ sessionId?: string, detailSession?: string, allSessions?: boolean }} snapshot options.
+ * @returns {{ sessionId?: string, detailSession?: string, allSessions?: boolean, from?: string, to?: string }} snapshot options.
  */
 function snapshotOptions(url) {
   const options = {}
@@ -96,6 +107,12 @@ function snapshotOptions(url) {
   const detailSession = sessionIdParam(url.searchParams.get('detailSession'))
   if (detailSession !== undefined) options.detailSession = detailSession
   if (url.searchParams.get('sessions') === 'all') options.allSessions = true
+  const from = dayParam(url.searchParams.get('from'))
+  const to = dayParam(url.searchParams.get('to'))
+  if (from !== undefined && to !== undefined && from <= to && to <= beijingDate(Date.now())) {
+    options.from = from
+    options.to = to
+  }
   return options
 }
 
