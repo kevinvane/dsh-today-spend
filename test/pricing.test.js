@@ -32,8 +32,13 @@ test('invalid calendar dates are ignored', () => {
     holidays: ['2026-12-15', '2026-02-30', '2026-04-31', '2026-13-01', 'not-a-day', 20261215],
     makeupWorkdays: ['2026-12-19', '2026-00-10'],
   })
-  assert.deepEqual([...calendar.holidays], ['2026-12-15'])
-  assert.deepEqual([...calendar.makeupWorkdays], ['2026-12-19'])
+  assert.ok(calendar.holidays.has('2026-12-15'))
+  assert.equal(calendar.holidays.has('2026-02-30'), false)
+  assert.equal(calendar.holidays.has('2026-04-31'), false)
+  assert.equal(calendar.holidays.has('2026-13-01'), false)
+  assert.equal(calendar.holidays.has('not-a-day'), false)
+  assert.ok(calendar.makeupWorkdays.has('2026-12-19'))
+  assert.equal(calendar.makeupWorkdays.has('2026-00-10'), false)
 })
 
 test('nextPeriodChange walks over weekends and holidays', () => {

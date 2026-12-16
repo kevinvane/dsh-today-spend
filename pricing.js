@@ -5,6 +5,8 @@
  * list price at https://api-docs.deepseek.com/zh-cn/quick_start/pricing/.
  */
 
+import { BUILTIN_HOLIDAYS, BUILTIN_MAKEUP_WORKDAYS } from './holidays.js'
+
 /** Beijing has no daylight saving time, so a fixed offset is exact. */
 export const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
 export const DAY_MS = 24 * 60 * 60 * 1000
@@ -112,6 +114,11 @@ function daySet(value) {
  * Resolve the configured price table over the official defaults. A config key
  * may be a bare model id or `provider/model`; missing fields fall back to the
  * bare model (or its alias) and then to zero.
+ *
+ * Holidays merge as "built-in base, configured overlay": configured holidays
+ * become off-peak and remove a built-in make-up workday, configured make-up
+ * workdays become peak and remove a built-in holiday. Set
+ * `holidayCalendar: false` to use only the configured lists.
  * @param {Record<string, unknown> | undefined} config - raw plugin config.
  * @returns {{
  *   prices: Record<string, { cacheHit: number, cacheMiss: number, cacheWrite: number, output: number }>,
@@ -141,12 +148,23 @@ export function resolvePricing(config) {
       }
     }
   }
+  const builtin = config?.holidayCalendar !== false
+  const holidays = daySet(builtin ? BUILTIN_HOLIDAYS : [])
+  const makeupWorkdays = daySet(builtin ? BUILTIN_MAKEUP_WORKDAYS : [])
+  for (const day of daySet(config?.holidays)) {
+    holidays.add(day)
+    makeupWorkdays.delete(day)
+  }
+  for (const day of daySet(config?.makeupWorkdays)) {
+    makeupWorkdays.add(day)
+    holidays.delete(day)
+  }
   const multiplier = config?.peakMultiplier
   return {
     prices,
     peakMultiplier: typeof multiplier === 'number' && Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 2,
-    holidays: daySet(config?.holidays),
-    makeupWorkdays: daySet(config?.makeupWorkdays),
+    holidays,
+    makeupWorkdays,
   }
 }
 
