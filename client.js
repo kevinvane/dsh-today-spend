@@ -39,6 +39,8 @@ window.__ModuleLoader__.load({
         'budget.over': 'Over by {amount}',
         'section.purposes': 'By purpose',
         'section.models': 'By model',
+        'section.sessions': 'Top sessions',
+        'session.meta': '{calls} calls · {tokens} tokens',
         'chart.title': 'Daily spend',
         'chart.peak': 'Peak {amount} · {date}',
         'purpose.assistant': 'Chat',
@@ -99,6 +101,8 @@ window.__ModuleLoader__.load({
         'budget.over': '超出 {amount}',
         'section.purposes': '按用途',
         'section.models': '按模型',
+        'section.sessions': '会话花费',
+        'session.meta': '{calls} 次调用 · {tokens} tokens',
         'chart.title': '每日消耗',
         'chart.peak': '峰值 {amount} · {date}',
         'purpose.assistant': '对话',
@@ -699,6 +703,7 @@ window.__ModuleLoader__.load({
       const selected = value?.ranges?.[period] ?? today
       const models = Array.isArray(selected?.models) ? selected.models : []
       const purposes = Array.isArray(selected?.purposes) ? selected.purposes : []
+      const topSessions = Array.isArray(selected?.topSessions) ? selected.topSessions : []
       const daily = Array.isArray(value?.daily) ? value.daily : []
       const dailyBudget = value?.budgets?.daily
       const monthlyBudget = value?.budgets?.monthly
@@ -883,6 +888,20 @@ window.__ModuleLoader__.load({
                     + ` · ${t('output')} ${tokens(model.outputTokens)}`
                     + (model.cacheHitRate > 0 ? ` · ${t('cache.rate', { rate: percent(model.cacheHitRate) })}` : '')),
                 )),
+            )
+            : null,
+          selected !== undefined && topSessions.length > 0
+            ? h('div', null,
+              h('div', { style: style.sectionTitle }, t('section.sessions')),
+              topSessions.map(session => h('div', { key: session.id, title: session.id },
+                h('div', { style: style.row },
+                  h('span', { style: style.modelName }, session.id.slice(0, 10)),
+                  h('span', { style: style.rowValue }, session.costCNY > 0 ? money(session.costCNY) : '—')),
+                h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
+                  t('session.meta', { calls: String(session.calls), tokens: tokens(session.tokens) })
+                  + (session.models.length > 0 ? ` · ${session.models.map(modelLabel).join(' / ')}` : '')
+                  + ` · ${relativeTime(session.lastTime, t)}`),
+              )),
             )
             : null,
           selected !== undefined && selected.unpricedTokens > 0

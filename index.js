@@ -171,6 +171,10 @@ function renderUsage(value) {
   if (models.length > 0) {
     lines.push(`模型：${models.map(model => `${model.model} ${money(model.costCNY)}`).join('、')}。`)
   }
+  const topSessions = Array.isArray(value.topSessions) ? value.topSessions : []
+  if (topSessions.length > 0) {
+    lines.push(`花费最高的会话：${topSessions.map(session => `${session.id.slice(0, 8)} ${money(session.costCNY)}`).join('、')}。`)
+  }
   if (value.cacheHitRate > 0) {
     lines.push(`缓存命中率 ${(value.cacheHitRate * 100).toFixed(1)}%，按未命中价折算约省 ${money(value.cacheSavedCNY ?? 0)}。`)
   }

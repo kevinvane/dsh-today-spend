@@ -26,6 +26,7 @@ const LEDGER_VERSION = 2
 export const LOGGED_PURPOSES = new Set(['assistant', 'compaction'])
 const PERSIST_DEBOUNCE_MS = 400
 const SCAN_CONCURRENCY = 4
+const TOP_SESSIONS = 5
 
 /**
  * Run one async mapper over items with bounded concurrency.
@@ -170,7 +171,8 @@ export class LedgerStore {
     const cacheHitTokens = count(usage.cacheReadTokens)
     const cacheWriteTokens = count(usage.cacheWriteTokens)
     const outputTokens = count(usage.outputTokens)
-    if (inputTokens + cacheHitTokens + cacheWriteTokens + outputTokens <= 0) return false
+    const totalTokens = inputTokens + cacheHitTokens + cacheWriteTokens + outputTokens
+    if (totalTokens <= 0) return false
     const time = typeof input.time === 'number' && Number.isFinite(input.time) ? input.time : Date.now()
     const now = Date.now()
     const cutoff = beijingDate(startOfBeijingDay(now) - (this.historyDays - 1) * DAY_MS)
@@ -211,6 +213,27 @@ export class LedgerStore {
     if (typeof input.sessionId === 'string' && input.sessionId.length > 0) {
       if (bucket.sessions === undefined) bucket.sessions = {}
       bucket.sessions[input.sessionId] = true
+      if (bucket.sessionUsage === undefined) bucket.sessionUsage = {}
+      let sessionUsage = bucket.sessionUsage[input.sessionId]
+      if (sessionUsage === undefined) {
+        sessionUsage = {
+          calls: 0,
+          tokens: 0,
+          inputTokens: 0,
+          cacheHitTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: 0,
+          lastTime: 0,
+        }
+        bucket.sessionUsage[input.sessionId] = sessionUsage
+      }
+      sessionUsage.calls += 1
+      sessionUsage.tokens += totalTokens
+      sessionUsage.inputTokens += inputTokens
+      sessionUsage.cacheHitTokens += cacheHitTokens
+      sessionUsage.cacheWriteTokens += cacheWriteTokens
+      sessionUsage.outputTokens += outputTokens
+      sessionUsage.lastTime = Math.max(sessionUsage.lastTime, time)
     }
     this.lastCall = {
       time,
@@ -218,7 +241,7 @@ export class LedgerStore {
       model,
       purpose,
       peak,
-      tokens: inputTokens + cacheHitTokens + cacheWriteTokens + outputTokens,
+      tokens: totalTokens,
       inputTokens,
       cacheHitTokens,
       cacheWriteTokens,
@@ -469,6 +492,31 @@ export class LedgerStore {
             cost *= multiplier
             cacheSavedCNY = (cacheHitTokens * Math.max(0, price.cacheMiss - price.cacheHit)) / 1_000_000 * multiplier
           }
+          const sessionRecords = []
+          if (bucket.sessionUsage !== null && typeof bucket.sessionUsage === 'object') {
+            for (const [sessionId, usage] of Object.entries(bucket.sessionUsage)) {
+              if (usage === null || typeof usage !== 'object') continue
+              const sessionInput = count(usage.inputTokens)
+              const sessionCacheHit = count(usage.cacheHitTokens)
+              const sessionCacheWrite = count(usage.cacheWriteTokens)
+              const sessionOutput = count(usage.outputTokens)
+              const sessionTokens = count(usage.tokens)
+              let sessionCost = 0
+              if (price !== undefined) {
+                sessionCost = (sessionInput * price.cacheMiss
+                  + sessionCacheHit * price.cacheHit
+                  + sessionCacheWrite * price.cacheWrite
+                  + sessionOutput * price.output) / 1_000_000 * multiplier
+              }
+              sessionRecords.push({
+                sessionId,
+                tokens: sessionTokens,
+                calls: count(usage.calls),
+                cost: sessionCost,
+                lastTime: count(usage.lastTime),
+              })
+            }
+          }
           records.push({
             day,
             provider: bucket.provider,
@@ -485,6 +533,7 @@ export class LedgerStore {
             cacheSavedCNY,
             priced: price !== undefined,
             sessions: bucket.sessions !== null && typeof bucket.sessions === 'object' ? Object.keys(bucket.sessions) : [],
+            sessionUsage: sessionRecords,
           })
           totalCNY += cost
           tokens += totalTokens
@@ -509,6 +558,7 @@ export class LedgerStore {
       const models = new Map()
       const purposes = new Map()
       const sessions = new Set()
+      const topSessions = new Map()
       for (const record of records) {
         if (!days.has(record.day)) continue
         totalCNY += record.cost
@@ -561,6 +611,27 @@ export class LedgerStore {
         purpose.tokens += record.tokens
         purpose.costCNY += record.cost
         for (const sessionId of record.sessions) sessions.add(sessionId)
+        for (const usage of record.sessionUsage ?? []) {
+          let summary = topSessions.get(usage.sessionId)
+          if (summary === undefined) {
+            summary = {
+              id: usage.sessionId,
+              calls: 0,
+              tokens: 0,
+              costCNY: 0,
+              lastTime: 0,
+              models: new Set(),
+              purposes: new Set(),
+            }
+            topSessions.set(usage.sessionId, summary)
+          }
+          summary.calls += usage.calls
+          summary.tokens += usage.tokens
+          summary.costCNY += usage.cost
+          summary.lastTime = Math.max(summary.lastTime, usage.lastTime)
+          summary.models.add(record.model)
+          summary.purposes.add(record.purpose)
+        }
       }
       const cacheReadTokens = inputTokens + cacheHitTokens
       const roundedPeriod = period => ({
@@ -582,6 +653,15 @@ export class LedgerStore {
         cacheSavedCNY: round6(cacheSavedCNY),
         peak: roundedPeriod(peak),
         offpeak: roundedPeriod(offpeak),
+        topSessions: [...topSessions.values()]
+          .map(session => ({
+            ...session,
+            costCNY: round6(session.costCNY),
+            models: [...session.models],
+            purposes: [...session.purposes],
+          }))
+          .sort((a, b) => b.costCNY - a.costCNY || b.tokens - a.tokens)
+          .slice(0, TOP_SESSIONS),
         models: [...models.values()]
           .map(model => ({
             ...model,
