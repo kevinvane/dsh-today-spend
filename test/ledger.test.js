@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { LedgerStore } from '../ledger.js'
-import { beijingDate, resolvePricing, startOfBeijingDay } from '../pricing.js'
+import { DAY_MS, beijingDate, resolvePricing, startOfBeijingDay } from '../pricing.js'
 
 const HOUR_MS = 60 * 60 * 1000
 
@@ -39,6 +39,35 @@ function usage(time, sessionId, overrides = {}) {
     usage: { inputTokens: 1_000_000, outputTokens: 100_000 },
     ...overrides,
   }
+}
+
+function bucket(overrides = {}) {
+  return {
+    provider: 'deepseek-official',
+    model: 'deepseek-flash',
+    purpose: 'assistant',
+    peak: false,
+    calls: 1,
+    inputTokens: 1_000_000,
+    cacheHitTokens: 0,
+    cacheWriteTokens: 0,
+    outputTokens: 0,
+    sessions: {},
+    sessionUsage: {},
+    ...overrides,
+  }
+}
+
+async function writeLedger(filePath, data) {
+  await fs.writeFile(filePath, JSON.stringify({
+    version: 2,
+    liveSince: Date.now() - 86_400_000,
+    historyDays: 35,
+    updatedAt: Date.now(),
+    days: {},
+    cursors: {},
+    ...data,
+  }), 'utf8')
 }
 
 test('adds usage, prices it, and attributes it to sessions', async () => {
@@ -171,5 +200,134 @@ test('runs read-only when an unreadable ledger cannot be moved aside', async t =
     } finally {
       await fs.chmod(dir, 0o700).catch(() => {})
     }
+  })
+})
+
+test('keeps only the five most expensive sessions in the ranking', async () => {
+  await withTempDir(async dir => {
+    const store = new LedgerStore(storeOptions(path.join(dir, 'ledger.json')))
+    const dayStart = startOfBeijingDay(Date.now())
+    for (let index = 1; index <= 6; index += 1) {
+      store.addUsage(usage(dayStart + index * HOUR_MS, `session-${index}`, {
+        usage: { inputTokens: index * 100_000, outputTokens: 0 },
+      }))
+    }
+
+    const today = store.snapshot(dayStart + 12 * HOUR_MS).ranges.today
+    assert.equal(today.sessions, 6)
+    assert.deepEqual(today.topSessions.map(session => session.id), [
+      'session-6', 'session-5', 'session-4', 'session-3', 'session-2',
+    ])
+    assert.ok(today.topSessions.every(session => session.calls === 1))
+  })
+})
+
+test('increasing historyDays rebuilds logged buckets and keeps live-only calls', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const today = beijingDate(Date.now())
+    await writeLedger(filePath, {
+      days: {
+        [today]: {
+          buckets: {
+            logged: bucket({
+              sessions: { 'session-old': true },
+              sessionUsage: {
+                'session-old': {
+                  calls: 1,
+                  tokens: 1_000_000,
+                  inputTokens: 1_000_000,
+                  cacheHitTokens: 0,
+                  cacheWriteTokens: 0,
+                  outputTokens: 0,
+                  lastTime: Date.now(),
+                },
+              },
+            }),
+            live: bucket({ purpose: 'auto-review', inputTokens: 50_000 }),
+          },
+        },
+      },
+      cursors: { 'session-old': 5 },
+    })
+
+    const store = new LedgerStore(storeOptions(filePath, { historyDays: 60 }))
+    await store.load()
+    assert.equal(store.data.historyDays, 60)
+    assert.deepEqual(store.data.cursors, {})
+    assert.deepEqual(Object.keys(store.data.days[today].buckets), ['live'])
+
+    const todayRange = store.snapshot(Date.now()).ranges.today
+    assert.equal(todayRange.calls, 1)
+    assert.equal(todayRange.sessions, 0)
+    assert.ok(Math.abs(todayRange.totalCNY - 0.05) < 1e-6)
+  })
+})
+
+test('trim drops days outside the history window', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const dayStart = startOfBeijingDay(Date.now())
+    const recent = beijingDate(dayStart - DAY_MS)
+    const old = beijingDate(dayStart - 40 * DAY_MS)
+    await writeLedger(filePath, {
+      days: {
+        [old]: { buckets: { old: bucket() } },
+        [recent]: { buckets: { recent: bucket() } },
+      },
+    })
+
+    const store = new LedgerStore(storeOptions(filePath))
+    await store.load()
+    assert.equal(store.data.days[old], undefined)
+    assert.ok(store.data.days[recent] !== undefined)
+  })
+})
+
+test('old buckets without sessionUsage price totals but skip the ranking', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const today = beijingDate(Date.now())
+    const legacy = bucket({ sessions: { legacy: true } })
+    delete legacy.sessionUsage
+    await writeLedger(filePath, {
+      days: { [today]: { buckets: { legacy } } },
+    })
+
+    const store = new LedgerStore(storeOptions(filePath))
+    await store.load()
+    const todayRange = store.snapshot(startOfBeijingDay(Date.now()) + 12 * HOUR_MS).ranges.today
+    assert.equal(todayRange.sessions, 1)
+    assert.deepEqual(todayRange.topSessions, [])
+    assert.ok(Math.abs(todayRange.totalCNY - 1) < 1e-6)
+  })
+})
+
+test('splits cache hits by period and projects the day spend', async () => {
+  await withTempDir(async dir => {
+    const today = beijingDate(Date.now())
+    const dayStart = startOfBeijingDay(Date.now())
+    const pricing = resolvePricing({ makeupWorkdays: [today] })
+    const store = new LedgerStore(storeOptions(path.join(dir, 'ledger.json'), {
+      pricing,
+      dailyBudgetCNY: 1,
+    }))
+    const cached = { inputTokens: 1_000_000, cacheReadTokens: 1_000_000, outputTokens: 0 }
+
+    store.addUsage(usage(dayStart + 3 * HOUR_MS, 'session-offpeak', { usage: cached }))
+    store.addUsage(usage(dayStart + 10 * HOUR_MS, 'session-peak', { usage: cached }))
+
+    const snapshot = store.snapshot(dayStart + 12 * HOUR_MS)
+    const todayRange = snapshot.ranges.today
+    assert.equal(todayRange.peak.calls, 1)
+    assert.equal(todayRange.offpeak.calls, 1)
+    assert.ok(Math.abs(todayRange.offpeak.costCNY - 1.02) < 1e-6)
+    assert.ok(Math.abs(todayRange.peak.costCNY - 2.04) < 1e-6)
+    assert.equal(todayRange.cacheHitRate, 0.5)
+    assert.ok(Math.abs(todayRange.cacheSavedCNY - 2.94) < 1e-6)
+    assert.equal(snapshot.forecast.day.spentCNY, todayRange.totalCNY)
+    assert.ok(Math.abs(snapshot.forecast.day.projectedCNY - todayRange.totalCNY * 2) < 1e-6)
+    assert.equal(snapshot.forecast.day.limitCNY, 1)
+    assert.equal(snapshot.forecast.day.overBudget, true)
   })
 })
