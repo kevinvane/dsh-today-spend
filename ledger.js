@@ -98,20 +98,32 @@ export class LedgerStore {
     this.dirty = false
     this.persistTimer = null
     this.writeChain = Promise.resolve()
+    this.readOnly = false
   }
 
   /**
    * Load the ledger, preserving live-only calls. A missing, invalid, or older
-   * ledger starts empty; increasing `historyDays` rebuilds the session-derived
-   * part while keeping live-only calls.
+   * ledger starts empty; an unreadable one is moved aside, or runs read-only
+   * when it cannot be moved. Increasing `historyDays` rebuilds the
+   * session-derived part while keeping live-only calls.
    * @returns {Promise<void>}
    */
   async load() {
+    this.readOnly = false
     let text
     try {
       text = await fs.readFile(this.filePath, 'utf8')
     } catch (error) {
-      if (error?.code !== 'ENOENT') this.logger?.warn?.('today-spend: ledger read failed', error)
+      if (error?.code === 'ENOENT') {
+        this.data = emptyData(this.historyDays, Date.now())
+        return
+      }
+      this.logger?.warn?.('today-spend: ledger read failed', error)
+      const preserved = await this.preserveFile('read-failed')
+      if (preserved === null) {
+        this.readOnly = true
+        this.logger?.warn?.('today-spend: ledger is unreadable; running read-only to avoid overwriting it')
+      }
       this.data = emptyData(this.historyDays, Date.now())
       return
     }
@@ -176,6 +188,44 @@ export class LedgerStore {
   }
 
   /**
+   * Build a timestamped backup path beside the live ledger.
+   * @param {string} reason - short label for the file name.
+   * @returns {string} absolute backup path.
+   */
+  backupTarget(reason) {
+    const label = String(reason).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 40)
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    return `${this.filePath}.${label}.${stamp}.bak`
+  }
+
+  /**
+   * Rename the live ledger to a backup path. Used when the file cannot be read
+   * but may still be intact, so it is never overwritten by an empty ledger.
+   * @param {string} target - backup path.
+   * @returns {Promise<string | null>} the backup path, or null when the move failed.
+   */
+  async moveAside(target) {
+    try {
+      await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 })
+      await fs.rename(this.filePath, target)
+      this.logger?.warn?.(`today-spend: preserved ledger as ${target}`)
+      return target
+    } catch (error) {
+      this.logger?.warn?.('today-spend: could not move ledger aside', error)
+      return null
+    }
+  }
+
+  /**
+   * Move the current ledger aside when its contents are unavailable.
+   * @param {string} reason - short label for the backup file name.
+   * @returns {Promise<string | null>} the backup path, or null when the move failed.
+   */
+  async preserveFile(reason) {
+    return this.moveAside(this.backupTarget(reason))
+  }
+
+  /**
    * Move an unreadable ledger beside the live one instead of overwriting it.
    * Falls back to writing a copy when the move is not possible.
    * @param {string} text - original file contents.
@@ -183,20 +233,11 @@ export class LedgerStore {
    * @returns {Promise<void>}
    */
   async preserve(text, reason) {
-    const label = String(reason).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 40)
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-    const target = `${this.filePath}.${label}.${stamp}.bak`
-    try {
-      await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 })
-      await fs.rename(this.filePath, target)
-      this.logger?.warn?.(`today-spend: preserved unreadable ledger as ${target}`)
-      return
-    } catch (error) {
-      this.logger?.warn?.('today-spend: could not move unreadable ledger', error)
-    }
+    const target = this.backupTarget(reason)
+    if (await this.moveAside(target) !== null) return
     try {
       await fs.writeFile(target, text, { encoding: 'utf8', mode: 0o600 })
-      this.logger?.warn?.(`today-spend: preserved unreadable ledger as ${target}`)
+      this.logger?.warn?.(`today-spend: preserved ledger as ${target}`)
     } catch (error) {
       this.logger?.warn?.('today-spend: could not preserve ledger', error)
     }
@@ -481,6 +522,7 @@ export class LedgerStore {
 
   /** @returns {boolean} whether another persist is needed. */
   markDirty() {
+    if (this.readOnly) return false
     this.dirty = true
     if (this.persistTimer !== null) return false
     this.persistTimer = setTimeout(() => {
@@ -493,7 +535,7 @@ export class LedgerStore {
 
   /** Write the current ledger atomically, serializing concurrent writes. */
   async persist() {
-    if (!this.dirty) return
+    if (this.readOnly || !this.dirty) return
     this.dirty = false
     this.data.updatedAt = Date.now()
     const text = JSON.stringify(this.data)

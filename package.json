@@ -3,6 +3,10 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "check": "node --check index.js && node --check ledger.js && node --check pricing.js && node --check client.js",
+    "test": "node --test"
+  },
   "description": "Estimates DeepSeek API spend with a persistent ledger, history views, budgets, and full model-call coverage.",
   "exports": {
     ".": "./index.js",

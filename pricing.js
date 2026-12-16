@@ -26,6 +26,7 @@ export const MODEL_ALIASES = {
 }
 
 const PEAK_MINUTES = [[9 * 60, 12 * 60], [14 * 60, 18 * 60]]
+const CALENDAR_LOOKAHEAD_DAYS = 370
 
 /**
  * Beijing wall-clock midnight for one instant.
@@ -75,7 +76,7 @@ export function isPeak(time, calendar = {}) {
  * @returns {{ at: number, period: 'peak' | 'offpeak' }} boundary and the period that starts there.
  */
 export function nextPeriodChange(time, calendar = {}) {
-  for (let offset = 0; offset < 15; offset += 1) {
+  for (let offset = 0; offset < CALENDAR_LOOKAHEAD_DAYS; offset += 1) {
     const dayStart = startOfBeijingDay(time) + offset * DAY_MS
     const day = beijingDate(dayStart)
     const weekday = new Date(dayStart + BEIJING_OFFSET_MS).getUTCDay()
@@ -100,7 +101,11 @@ export function nextPeriodChange(time, calendar = {}) {
  */
 function daySet(value) {
   if (!Array.isArray(value)) return new Set()
-  return new Set(value.filter(day => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)))
+  return new Set(value.filter(day => {
+    if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false
+    const time = Date.parse(`${day}T00:00:00+08:00`)
+    return Number.isFinite(time) && beijingDate(time) === day
+  }))
 }
 
 /**
