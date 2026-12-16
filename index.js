@@ -239,19 +239,17 @@ export async function apply(ctx, config) {
   })
 
   await store.load()
-  store.beginScan()
   ctx.effect(() => ctx.on('session/event', (session, event) => {
     store.handleSessionEvent(session.id, event)
   }), 'today-spend: session usage')
   ctx.effect(() => ctx.on('llm/stream', (options, next) => store.wrapLlmStream(options, next)),
     'today-spend: live usage')
   try {
-    await store.scan(ctx.sessionQuery)
+    await store.runScan(ctx.sessionQuery)
   } catch (error) {
     ctx.logger?.warn?.('today-spend: initial scan failed', error)
-  } finally {
-    store.endScan()
   }
+  store.startScanLoop(ctx.sessionQuery)
   ctx.effect(() => () => store.dispose(), 'today-spend: ledger flush')
 
   ctx.effect(() => ctx.connection.fetch.register({

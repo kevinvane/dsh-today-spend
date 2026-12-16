@@ -144,6 +144,118 @@ test('migrates a version-1 ledger and keeps a backup', async () => {
   })
 })
 
+test('restores a corrupt live ledger from the newest usable backup', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const today = beijingDate(Date.now())
+    await writeLedger(filePath, {
+      liveSince: 1234,
+      days: {
+        [today]: {
+          buckets: {
+            live: bucket({ purpose: 'auto-review', inputTokens: 50_000 }),
+          },
+        },
+      },
+    })
+
+    const first = new LedgerStore(storeOptions(filePath))
+    await first.load()
+    assert.ok((await fs.readdir(dir)).includes('ledger.json.bak'))
+
+    await fs.writeFile(filePath, '{broken', 'utf8')
+    const restored = new LedgerStore(storeOptions(filePath))
+    await restored.load()
+    assert.equal(restored.restoredFrom, `${filePath}.bak`)
+    assert.equal(restored.data.liveSince, 1234)
+    assert.ok(restored.data.days[today].buckets.live !== undefined)
+
+    const repaired = JSON.parse(await fs.readFile(filePath, 'utf8'))
+    assert.equal(repaired.liveSince, 1234)
+    const entries = await fs.readdir(dir)
+    assert.ok(entries.some(name => name.startsWith('ledger.json.invalid-json.') && name.endsWith('.bak')))
+  })
+})
+
+test('rotates five rolling backups and drops the oldest generation', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    for (let generation = 1; generation <= 6; generation += 1) {
+      await writeLedger(filePath, { liveSince: generation })
+      const store = new LedgerStore(storeOptions(filePath))
+      await store.load()
+      await store.dispose()
+    }
+
+    const entries = await fs.readdir(dir)
+    for (let index = 1; index <= 4; index += 1) {
+      assert.ok(entries.includes(`ledger.json.bak.${index}`), `backup ${index} exists`)
+    }
+    assert.equal(entries.includes('ledger.json.bak.5'), false)
+
+    const newest = JSON.parse(await fs.readFile(`${filePath}.bak`, 'utf8'))
+    const oldest = JSON.parse(await fs.readFile(`${filePath}.bak.4`, 'utf8'))
+    assert.equal(newest.liveSince, 6)
+    assert.equal(oldest.liveSince, 2)
+  })
+})
+
+test('falls back to an empty ledger when every backup is unusable', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    await fs.writeFile(filePath, '{broken', 'utf8')
+    await fs.writeFile(`${filePath}.bak`, '{also broken', 'utf8')
+
+    const store = new LedgerStore(storeOptions(filePath))
+    await store.load()
+    assert.equal(store.restoredFrom, null)
+    assert.deepEqual(store.data.days, {})
+    assert.equal((await fs.stat(`${filePath}.bak`)).isFile(), true)
+  })
+})
+
+test('retries failed sessions on the next scan and folds them once', async () => {
+  await withTempDir(async dir => {
+    const store = new LedgerStore(storeOptions(path.join(dir, 'ledger.json')))
+    let fail = true
+    let reads = 0
+    const event = {
+      seq: 1,
+      time: startOfBeijingDay(Date.now()) + 10 * HOUR_MS,
+      type: 'assistant/message',
+      data: {
+        message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+        usage: { inputTokens: 1_000_000, outputTokens: 0 },
+      },
+    }
+    const sessionQuery = {
+      async listSessions() {
+        return [{ header: { id: 'flaky' } }]
+      },
+      async readSession() {
+        reads += 1
+        if (fail) throw new Error('temporarily unavailable')
+        return { inheritedEventCount: 0, events: [event] }
+      },
+    }
+
+    const first = await store.scan(sessionQuery)
+    assert.equal(first.failed, 1)
+    assert.equal(store.lastScanFailed, 1)
+
+    fail = false
+    const second = await store.scan(sessionQuery)
+    assert.equal(second.failed, 0)
+    assert.equal(store.lastScanFailed, 0)
+    assert.equal(reads, 2)
+    assert.equal(store.snapshot(Date.now()).ranges.today.calls, 1)
+
+    const third = await store.scan(sessionQuery)
+    assert.equal(third.failed, 0)
+    assert.equal(store.snapshot(Date.now()).ranges.today.calls, 1)
+  })
+})
+
 test('preserves invalid JSON instead of overwriting it', async () => {
   await withTempDir(async dir => {
     const filePath = path.join(dir, 'ledger.json')

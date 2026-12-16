@@ -26,6 +26,8 @@ const LEDGER_VERSION = 2
 export const LOGGED_PURPOSES = new Set(['assistant', 'compaction'])
 const PERSIST_DEBOUNCE_MS = 400
 const SCAN_CONCURRENCY = 4
+const SCAN_INTERVAL_MS = 10 * 60 * 1000
+const BACKUP_GENERATIONS = 5
 const TOP_SESSIONS = 5
 
 /**
@@ -93,6 +95,10 @@ export class LedgerStore {
     this.data = emptyData(this.historyDays, Date.now())
     this.lastCall = null
     this.lastScanFailed = 0
+    this.lastScanAt = 0
+    this.scanInFlight = false
+    this.scanTimer = null
+    this.restoredFrom = null
     this.scanning = false
     this.scanBuffer = []
     this.dirty = false
@@ -110,6 +116,7 @@ export class LedgerStore {
    */
   async load() {
     this.readOnly = false
+    this.restoredFrom = null
     let text
     try {
       text = await fs.readFile(this.filePath, 'utf8')
@@ -127,41 +134,121 @@ export class LedgerStore {
       this.data = emptyData(this.historyDays, Date.now())
       return
     }
+
+    const loaded = this.parseLedger(text)
+    if (loaded.data !== undefined) {
+      this.adopt(loaded.data)
+      // Keep the last readable ledger next to the live one. A later corrupt write
+      // then has something to fall back to without rescanning every session.
+      await this.rotateBackup()
+      return
+    }
+
+    await this.preserve(text, loaded.reason)
+    this.logger?.warn?.(`today-spend: ledger is not usable (${loaded.reason}); trying backups`)
+    const restored = await this.restoreFromBackup()
+    if (restored !== null) {
+      this.adopt(restored.data)
+      this.restoredFrom = restored.path
+      this.logger?.warn?.(`today-spend: restored ledger from ${restored.path}`)
+      this.markDirty()
+      await this.persist()
+      return
+    }
+    this.logger?.warn?.('today-spend: no usable ledger backup; starting empty')
+    this.data = emptyData(this.historyDays, Date.now())
+  }
+
+  /**
+   * Decode one ledger file. The caller keeps the original text so an unusable
+   * file can be preserved before any fallback is attempted.
+   * @param {string} text - raw ledger contents.
+   * @returns {{ data: object } | { reason: string }} a usable ledger or a reason.
+   */
+  parseLedger(text) {
     let parsed
     try {
       parsed = JSON.parse(text)
-    } catch (error) {
-      await this.preserve(text, 'invalid-json')
-      this.logger?.warn?.('today-spend: ledger is not valid JSON; starting empty', error)
-      this.data = emptyData(this.historyDays, Date.now())
-      return
+    } catch {
+      return { reason: 'invalid-json' }
     }
     const migrated = this.migrate(parsed)
     if (migrated === null
       || migrated.days === null || typeof migrated.days !== 'object'
       || migrated.cursors === null || typeof migrated.cursors !== 'object') {
-      await this.preserve(text, `unsupported-${parsed?.version ?? 'unknown'}`)
-      this.logger?.warn?.('today-spend: ledger version is not supported; starting empty')
-      this.data = emptyData(this.historyDays, Date.now())
-      return
+      return { reason: `unsupported-${parsed?.version ?? 'unknown'}` }
     }
-    parsed = migrated
-    // Keep the last readable ledger next to the live one. A later corrupt write
-    // then has something to fall back to without rescanning every session.
-    await fs.copyFile(this.filePath, `${this.filePath}.bak`).catch(error => {
-      this.logger?.warn?.('today-spend: ledger backup failed', error)
-    })
-    this.data = {
-      version: LEDGER_VERSION,
-      liveSince: Number.isFinite(parsed.liveSince) ? parsed.liveSince : Date.now(),
-      historyDays: Number.isFinite(parsed.historyDays) ? parsed.historyDays : this.historyDays,
-      updatedAt: Number.isFinite(parsed.updatedAt) ? parsed.updatedAt : Date.now(),
-      days: parsed.days,
-      cursors: parsed.cursors,
+    return {
+      data: {
+        version: LEDGER_VERSION,
+        liveSince: Number.isFinite(migrated.liveSince) ? migrated.liveSince : Date.now(),
+        historyDays: Number.isFinite(migrated.historyDays) ? migrated.historyDays : this.historyDays,
+        updatedAt: Number.isFinite(migrated.updatedAt) ? migrated.updatedAt : Date.now(),
+        days: migrated.days,
+        cursors: migrated.cursors,
+      },
     }
+  }
+
+  /**
+   * Install one decoded ledger and apply the configured history window.
+   * @param {object} data - normalized version-2 ledger.
+   */
+  adopt(data) {
+    this.data = data
     if (this.historyDays > this.data.historyDays) this.clearLogged()
     this.data.historyDays = this.historyDays
     if (this.trim(Date.now())) this.markDirty()
+  }
+
+  /**
+   * Try the rolling backups, newest first, after the live ledger is unusable.
+   * @returns {Promise<{ data: object, path: string } | null>} first usable backup.
+   */
+  async restoreFromBackup() {
+    const candidates = [`${this.filePath}.bak`]
+    for (let index = 1; index < BACKUP_GENERATIONS; index += 1) {
+      candidates.push(`${this.filePath}.bak.${index}`)
+    }
+    for (const candidate of candidates) {
+      let text
+      try {
+        text = await fs.readFile(candidate, 'utf8')
+      } catch {
+        continue
+      }
+      const loaded = this.parseLedger(text)
+      if (loaded.data !== undefined) return { data: loaded.data, path: candidate }
+    }
+    return null
+  }
+
+  /**
+   * Shift `.bak` through `.bak.4` and copy the current ledger into `.bak`.
+   * Failures only warn: a missing backup must not block startup.
+   * @returns {Promise<void>}
+   */
+  async rotateBackup() {
+    const backup = `${this.filePath}.bak`
+    const oldest = `${backup}.${BACKUP_GENERATIONS - 1}`
+    try {
+      await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 })
+      await fs.rm(oldest, { force: true })
+      for (let index = BACKUP_GENERATIONS - 2; index >= 1; index -= 1) {
+        await fs.rename(`${backup}.${index}`, `${backup}.${index + 1}`).catch(error => {
+          if (error?.code !== 'ENOENT') throw error
+        })
+      }
+      await fs.rename(backup, `${backup}.1`).catch(error => {
+        if (error?.code !== 'ENOENT') throw error
+      })
+      const temporary = `${backup}.tmp`
+      await fs.copyFile(this.filePath, temporary)
+      await fs.rename(temporary, backup)
+    } catch (error) {
+      await fs.rm(`${backup}.tmp`, { force: true }).catch(() => {})
+      this.logger?.warn?.('today-spend: ledger backup failed', error)
+    }
   }
 
   /**
@@ -444,46 +531,98 @@ export class LedgerStore {
   /**
    * Fold new events from every session log after each session's cursor.
    * @param {object} sessionQuery - Host session-query service.
-   * @returns {Promise<void>}
+   * @returns {Promise<{ scanned: number, failed: number, skipped?: boolean }>} scan outcome.
    */
   async scan(sessionQuery) {
+    if (this.scanInFlight) {
+      return { scanned: 0, failed: this.lastScanFailed, skipped: true }
+    }
+    this.scanInFlight = true
     const now = Date.now()
+    this.lastScanAt = now
     const cutoff = startOfBeijingDay(now) - (this.historyDays - 1) * DAY_MS
     let records
     try {
       records = await sessionQuery.listSessions()
     } catch (error) {
       this.logger?.warn?.('today-spend: session list failed', error)
-      return
+      this.scanInFlight = false
+      return { scanned: 0, failed: this.lastScanFailed }
     }
     let failed = 0
-    await mapLimit(records, SCAN_CONCURRENCY, async record => {
-      const sessionId = record.header.id
-      try {
-        const snapshot = await sessionQuery.readSession(sessionId)
-        const inherited = typeof snapshot.inheritedEventCount === 'number' ? snapshot.inheritedEventCount : 0
-        const cursor = typeof this.data.cursors[sessionId] === 'number' ? this.data.cursors[sessionId] : -1
-        let maxSeq = cursor
-        for (const event of snapshot.events) {
-          const seq = typeof event.seq === 'number' ? event.seq : undefined
-          if (seq !== undefined && seq > maxSeq) maxSeq = seq
-          if (seq !== undefined && seq <= cursor) continue
-          if (seq !== undefined && seq < inherited) continue
-          if (typeof event.time === 'number' && event.time < cutoff) continue
-          this.foldEvent(sessionId, event, inherited)
+    try {
+      await mapLimit(records, SCAN_CONCURRENCY, async record => {
+        const sessionId = record.header.id
+        try {
+          const snapshot = await sessionQuery.readSession(sessionId)
+          const inherited = typeof snapshot.inheritedEventCount === 'number' ? snapshot.inheritedEventCount : 0
+          const cursor = typeof this.data.cursors[sessionId] === 'number' ? this.data.cursors[sessionId] : -1
+          let maxSeq = cursor
+          for (const event of snapshot.events) {
+            const seq = typeof event.seq === 'number' ? event.seq : undefined
+            if (seq !== undefined && seq > maxSeq) maxSeq = seq
+            if (seq !== undefined && seq <= cursor) continue
+            if (seq !== undefined && seq < inherited) continue
+            if (typeof event.time === 'number' && event.time < cutoff) continue
+            this.foldEvent(sessionId, event, inherited)
+          }
+          if (maxSeq !== cursor) {
+            this.data.cursors[sessionId] = maxSeq
+            this.markDirty()
+          }
+        } catch (error) {
+          failed += 1
+          this.logger?.warn?.('today-spend: session scan failed', error)
         }
-        if (maxSeq !== cursor) {
-          this.data.cursors[sessionId] = maxSeq
-          this.markDirty()
-        }
-      } catch (error) {
-        failed += 1
-        this.logger?.warn?.('today-spend: session scan failed', error)
-      }
-    })
-    this.lastScanFailed = failed
-    if (this.trim(now)) this.markDirty()
-    this.markDirty()
+      })
+      this.lastScanFailed = failed
+      this.lastScanAt = Date.now()
+      if (this.trim(now)) this.markDirty()
+      this.markDirty()
+      return { scanned: records.length, failed }
+    } finally {
+      this.scanInFlight = false
+    }
+  }
+
+  /**
+   * Run one scan while buffering live events, so a periodic scan cannot double
+   * count an event that also arrives through the live feed.
+   * @param {object} sessionQuery - Host session-query service.
+   * @returns {Promise<{ scanned: number, failed: number, skipped?: boolean }>} scan outcome.
+   */
+  async runScan(sessionQuery) {
+    if (this.scanInFlight) {
+      return { scanned: 0, failed: this.lastScanFailed, skipped: true }
+    }
+    this.beginScan()
+    try {
+      return await this.scan(sessionQuery)
+    } finally {
+      this.endScan()
+    }
+  }
+
+  /**
+   * Start the background incremental scan. One timer per store; failures are
+   * retried by the next tick because failed sessions do not advance cursors.
+   * @param {object} sessionQuery - Host session-query service.
+   */
+  startScanLoop(sessionQuery) {
+    if (this.scanTimer !== null || sessionQuery === undefined) return
+    this.scanTimer = setInterval(() => {
+      void this.runScan(sessionQuery).catch(error => {
+        this.logger?.warn?.('today-spend: periodic scan failed', error)
+      })
+    }, SCAN_INTERVAL_MS)
+    this.scanTimer.unref?.()
+  }
+
+  /** Stop the background scan timer. */
+  stopScanLoop() {
+    if (this.scanTimer === null) return
+    clearInterval(this.scanTimer)
+    this.scanTimer = null
   }
 
   /**
@@ -562,6 +701,7 @@ export class LedgerStore {
 
   /** Release timers and flush before unload. */
   async dispose() {
+    this.stopScanLoop()
     await this.flush()
   }
 
