@@ -1,0 +1,269 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import vm from 'node:vm'
+
+const CLIENT_URL = new URL('../client.js', import.meta.url)
+const EXPORT_MARKER = "    return {\n      inject: ['slots', 'locale'],"
+
+const snapshot = {
+  day: '2026-12-15',
+  currency: 'CNY',
+  generatedAt: Date.parse('2026-12-15T21:00:00+08:00'),
+  budgets: {
+    daily: { limitCNY: 5, spentCNY: 3, ratio: 0.6 },
+    monthly: { limitCNY: 100, spentCNY: 3, ratio: 0.03 },
+  },
+  forecast: {
+    day: { projectedCNY: 4, overBudget: false },
+    month: { projectedCNY: 7, overBudget: false },
+  },
+  lastCall: {
+    model: 'deepseek-flash',
+    costCNY: 0.01,
+    priced: true,
+    time: Date.parse('2026-12-15T20:59:00+08:00'),
+  },
+  daily: [{ day: '2026-12-15', totalCNY: 3, tokens: 100, calls: 1 }],
+  coverage: { liveSince: Date.parse('2026-12-01T00:00:00+08:00') },
+  ranges: {
+    today: {
+      from: '2026-12-15', to: '2026-12-15', totalCNY: 3, totalTokens: 100, calls: 1, sessions: 1,
+      cacheHitRate: 0.5, cacheSavedCNY: 0.01,
+      peak: { calls: 1, costCNY: 3, tokens: 100 },
+      offpeak: { calls: 0, costCNY: 0, tokens: 0 },
+      models: [{ provider: 'p', model: 'deepseek-flash', costCNY: 3, calls: 1, tokens: 100, priced: true }],
+      purposes: [{ purpose: 'assistant', costCNY: 3, calls: 1, tokens: 100 }],
+      topSessions: [{ id: 'session-1234567890', costCNY: 3, calls: 1, tokens: 100, lastTime: Date.parse('2026-12-15T20:00:00+08:00') }],
+    },
+    week: {
+      from: '2026-12-09', to: '2026-12-15', totalCNY: 12, totalTokens: 400, calls: 4, sessions: 2,
+      cacheHitRate: 0.4, cacheSavedCNY: 0.04,
+      peak: { calls: 4, costCNY: 12, tokens: 400 },
+      offpeak: { calls: 0, costCNY: 0, tokens: 0 },
+      models: [], purposes: [], topSessions: [],
+    },
+    month: {
+      from: '2026-12-01', to: '2026-12-15', totalCNY: 30, totalTokens: 900, calls: 9, sessions: 3,
+      cacheHitRate: 0.4, cacheSavedCNY: 0.1,
+      peak: { calls: 9, costCNY: 30, tokens: 900 },
+      offpeak: { calls: 0, costCNY: 0, tokens: 0 },
+      models: [], purposes: [], topSessions: [],
+    },
+  },
+}
+
+function fakeStorage(initial = {}) {
+  const items = new Map(Object.entries(initial))
+  return {
+    getItem: key => (items.has(key) ? items.get(key) : null),
+    setItem: (key, value) => { items.set(key, String(value)) },
+    removeItem: key => { items.delete(key) },
+    key: index => [...items.keys()][index] ?? null,
+    get length() { return items.size },
+  }
+}
+
+function loadClient({ notification, storage } = {}) {
+  let source = fs.readFileSync(CLIENT_URL, 'utf8')
+  assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, pruneNotified, readNotified, writeNotified }\n${EXPORT_MARKER}`)
+
+  const sandbox = {
+    console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
+    navigator: {},
+    document: { createElement: () => ({ style: {}, remove() {} }), body: { appendChild() {} } },
+  }
+  if (notification !== undefined) sandbox.Notification = notification
+  if (storage !== undefined) {
+    sandbox.localStorage = storage
+    sandbox.window = {
+      localStorage: storage,
+      setTimeout(fn) { fn() },
+      focus() {},
+      addEventListener() {},
+      removeEventListener() {},
+      __ModuleLoader__: { load(definition) { sandbox.__definition = definition } },
+    }
+  } else {
+    sandbox.window = {
+      localStorage: fakeStorage(),
+      setTimeout(fn) { fn() },
+      focus() {},
+      addEventListener() {},
+      removeEventListener() {},
+      __ModuleLoader__: { load(definition) { sandbox.__definition = definition } },
+    }
+  }
+
+  vm.runInNewContext(source, sandbox)
+  return sandbox
+}
+
+function helperClient(options) {
+  const sandbox = loadClient(options)
+  sandbox.__definition.factory(() => ({ createElement() {}, useState() {}, useEffect() {}, useRef() {} }))
+  return sandbox.__helpers
+}
+
+test('CSV fields neutralise formula prefixes but keep numbers intact', () => {
+  const { csvField } = helperClient()
+  assert.equal(csvField('=1+1'), "'=1+1")
+  assert.equal(csvField('+SUM(A1)'), "'+SUM(A1)")
+  assert.equal(csvField('-2+3'), "'-2+3")
+  assert.equal(csvField('@cmd'), "'@cmd")
+  assert.equal(csvField('\tindent'), "'\tindent")
+  assert.equal(csvField('\rline'), '"\'\rline"')
+  assert.equal(csvField(-5), '-5')
+  assert.equal(csvField('plain'), 'plain')
+  assert.equal(csvField('a,"b"'), '"a,""b"""')
+  assert.equal(csvField(null), '')
+})
+
+test('export file names describe the real range', () => {
+  const { exportFileName } = helperClient()
+  assert.equal(exportFileName(snapshot, 'today', 'csv'), 'today-spend-2026-12-15-today.csv')
+  assert.equal(exportFileName(snapshot, 'week', 'csv'), 'today-spend-2026-12-09_2026-12-15-week.csv')
+  assert.equal(exportFileName(snapshot, 'month', 'json'), 'today-spend-2026-12-01_2026-12-15-month.json')
+})
+
+test('CSV export keeps the BOM, summary and sanitised sessions', () => {
+  const { buildCsv } = helperClient()
+  const value = {
+    ...snapshot,
+    ranges: {
+      ...snapshot.ranges,
+      today: {
+        ...snapshot.ranges.today,
+        topSessions: [{ id: '=SUM(A1)', costCNY: 3, calls: 1, tokens: 100, lastTime: Date.now() }],
+      },
+    },
+  }
+  const csv = buildCsv(value, 'today')
+  assert.ok(csv.startsWith('\uFEFFsection,date'), 'BOM and header')
+  assert.ok(csv.includes('summary,2026-12-15..2026-12-15'), 'summary row')
+  assert.ok(csv.includes("'=SUM(A1)"), 'formula-like session id is prefixed')
+})
+
+test('JSON and report exports carry the expected fields', () => {
+  const { buildJson, buildReport } = helperClient()
+  const json = JSON.parse(buildJson(snapshot, 'week'))
+  assert.equal(json.view, 'week')
+  assert.equal(json.from, '2026-12-09')
+  assert.equal(json.totalCNY, 12)
+  assert.equal(json.daily.length, 1)
+  assert.equal(json.forecast.day.projectedCNY, 4)
+
+  const t = (key, params) => key + (params === undefined ? '' : ` ${JSON.stringify(params)}`)
+  const report = buildReport(snapshot, 'today', t)
+  assert.ok(report.includes('heading.today'))
+  assert.ok(report.includes('session-12'))
+  assert.ok(report.includes('lastCall.model'))
+  assert.ok(report.includes('DeepSeek Flash'))
+})
+
+test('notification thresholds only fire at 80% and 100%', () => {
+  const { notificationFor } = helperClient()
+  assert.equal(notificationFor(undefined), null)
+  assert.equal(notificationFor({ limitCNY: 0, ratio: 2 }), null)
+  assert.equal(notificationFor({ limitCNY: 5, ratio: 0.79 }), null)
+  assert.equal(notificationFor({ limitCNY: 5, ratio: 0.8 }), 'warn')
+  assert.equal(notificationFor({ limitCNY: 5, ratio: 0.99 }), 'warn')
+  assert.equal(notificationFor({ limitCNY: 5, ratio: 1 }), 'over')
+})
+
+test('notification markers older than seven days are pruned once per day', () => {
+  const storage = fakeStorage({
+    'today-spend:notified:2026-12-01': '{"warn":true}',
+    'today-spend:notified:2026-12-10': '{"warn":true}',
+    'today-spend:notified:2026-12-15': '{"over":true}',
+    'unrelated': 'keep',
+  })
+  const { pruneNotified } = helperClient({ storage })
+  const now = Date.parse('2026-12-15T12:00:00+08:00')
+  assert.equal(pruneNotified(now), 1)
+  assert.equal(storage.getItem('today-spend:notified:2026-12-01'), null)
+  assert.equal(storage.getItem('today-spend:notified:2026-12-10'), '{"warn":true}')
+  assert.equal(storage.getItem('today-spend:notified:2026-12-15'), '{"over":true}')
+  assert.equal(storage.getItem('unrelated'), 'keep')
+  assert.equal(pruneNotified(now), 0)
+})
+
+test('notification flags round-trip through localStorage', () => {
+  const storage = fakeStorage()
+  const { readNotified, writeNotified } = helperClient({ storage })
+  assert.deepEqual({ ...readNotified('2026-12-15') }, {})
+  writeNotified('2026-12-15', { warn: true })
+  assert.deepEqual({ ...readNotified('2026-12-15') }, { warn: true })
+  storage.setItem('today-spend:notified:2026-12-16', 'not json')
+  assert.deepEqual({ ...readNotified('2026-12-16') }, {})
+})
+
+test('legacy callback permission API updates the panel state', () => {
+  const notification = {
+    permission: 'default',
+    requestPermission(callback) {
+      if (typeof callback === 'function') callback('granted')
+      return undefined
+    },
+  }
+  const sandbox = loadClient({ notification })
+  const states = []
+  let stateIndex = 0
+  const React = {
+    createElement(type, props, ...children) {
+      return {
+        type,
+        props: props ?? {},
+        children: children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false),
+      }
+    },
+    useState(initial) {
+      const index = stateIndex
+      stateIndex += 1
+      const value = index === 0
+        ? { status: 'ready', value: snapshot }
+        : index === 1
+          ? true
+          : typeof initial === 'function' ? initial() : initial
+      return [value, next => { states.push([index, next]) }]
+    },
+    useEffect() {},
+    useRef() { return { current: null } },
+  }
+  const module = sandbox.__definition.factory(name => {
+    if (name === 'react') return React
+    throw new Error(`unexpected require ${name}`)
+  })
+
+  let component
+  module.apply({
+    effect() {},
+    locale: { register() {} },
+    slots: {
+      inject(_name, callback) { callback() },
+      register(_definition, value) { component = value },
+    },
+  })
+  const t = (key, params) => key + (params === undefined ? '' : ` ${JSON.stringify(params)}`)
+  stateIndex = 0
+  const tree = component({ t })
+
+  const findButton = (node, label) => {
+    if (node === null || typeof node !== 'object') return null
+    if (node.type === 'button') {
+      const text = node.children.map(child => (typeof child === 'string' ? child : '')).join('')
+      if (text.includes(label)) return node
+    }
+    for (const child of node.children ?? []) {
+      const found = findButton(child, label)
+      if (found !== null) return found
+    }
+    return null
+  }
+
+  const button = findButton(tree, 'notify.enable')
+  assert.ok(button !== null, 'enable button rendered')
+  button.props.onClick()
+  assert.deepEqual(states.at(-1), [7, 'granted'])
+})

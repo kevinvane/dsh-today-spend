@@ -14,6 +14,9 @@ window.__ModuleLoader__.load({
     const ROUTE = 'api/today-spend'
     const REFRESH_MS = 30_000
     const NOTIFY_KEY = 'today-spend:notified'
+    const NOTIFY_RETENTION_DAYS = 7
+    const EXPORT_REVOKE_MS = 30_000
+    const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/
 
     const dictionaries = {
       en: {
@@ -513,10 +516,51 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * Drop notification flags older than the retention window. Runs at most
+     * once per Beijing day so the panel does not walk storage on every refresh.
+     * @param {number} [now] - epoch milliseconds.
+     * @returns {number} number of removed keys.
+     */
+    let prunedDay = null
+    function pruneNotified(now = Date.now()) {
+      const day = beijingDate(now)
+      if (prunedDay === day) return 0
+      prunedDay = day
+      try {
+        const storage = window.localStorage
+        const prefix = `${NOTIFY_KEY}:`
+        const cutoff = beijingDate(now - NOTIFY_RETENTION_DAYS * 86_400_000)
+        const stale = []
+        for (let index = 0; index < storage.length; index += 1) {
+          const key = storage.key(index)
+          if (typeof key !== 'string' || !key.startsWith(prefix)) continue
+          if (key.slice(prefix.length) < cutoff) stale.push(key)
+        }
+        for (const key of stale) storage.removeItem(key)
+        return stale.length
+      } catch {
+        return 0
+      }
+    }
+
+    /**
+     * Pick the notification threshold reached by today's spend.
+     * @param {{ limitCNY?: number, ratio?: number } | undefined} budget - daily budget.
+     * @returns {'warn' | 'over' | null} threshold, if any.
+     */
+    function notificationFor(budget) {
+      if (budget === undefined || budget === null || !(budget.limitCNY > 0)) return null
+      if (budget.ratio >= 1) return 'over'
+      if (budget.ratio >= 0.8) return 'warn'
+      return null
+    }
+
     /** @param {unknown} value - CSV cell. @returns {string} escaped cell text. */
     function csvField(value) {
-      const text = value === undefined || value === null ? '' : String(value)
-      return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+      let text = value === undefined || value === null ? '' : String(value)
+      if (typeof value === 'string' && CSV_FORMULA_PREFIX.test(text)) text = `'${text}`
+      return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
     }
 
     /**
@@ -624,6 +668,22 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Suggested file name for one exported view. Today uses a single date;
+     * wider views carry the real start and end dates.
+     * @param {object} value - normalized snapshot.
+     * @param {string} period - today / week / month.
+     * @param {string} extension - file extension without the dot.
+     * @returns {string} download file name.
+     */
+    function exportFileName(value, period, extension) {
+      const selected = value?.ranges?.[period]
+      const from = selected?.from ?? value?.day ?? 'unknown'
+      const to = selected?.to ?? from
+      const span = period === 'today' || from === to ? from : `${from}_${to}`
+      return `today-spend-${span}-${period}.${extension}`
+    }
+
+    /**
      * Trigger a local download without a Host route.
      * @param {string} filename - suggested file name.
      * @param {string} text - file body.
@@ -638,7 +698,7 @@ window.__ModuleLoader__.load({
       document.body.appendChild(anchor)
       anchor.click()
       anchor.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      window.setTimeout(() => URL.revokeObjectURL(url), EXPORT_REVOKE_MS)
     }
 
     /**
@@ -954,8 +1014,9 @@ window.__ModuleLoader__.load({
         if (Notification.permission !== 'granted') return
         const budget = value.budgets?.daily
         if (budget === undefined || !(budget.limitCNY > 0)) return
-        const key = budget.ratio >= 1 ? 'over' : budget.ratio >= 0.8 ? 'warn' : null
+        const key = notificationFor(budget)
         if (key === null) return
+        pruneNotified()
         const flags = readNotified(value.day)
         if (flags[key] === true) return
         const body = t(key === 'over' ? 'notify.overBody' : 'notify.warnBody', {
@@ -981,27 +1042,32 @@ window.__ModuleLoader__.load({
 
       const requestNotifications = () => {
         if (typeof Notification === 'undefined') return
+        let settled = false
+        const settle = permission => {
+          if (settled) return
+          settled = true
+          setNotifyPermission(permission)
+        }
         try {
-          const request = Notification.requestPermission()
+          const request = Notification.requestPermission(settle)
           if (request?.then !== undefined) {
-            request.then(permission => { setNotifyPermission(permission) })
-              .catch(() => { setNotifyPermission('denied') })
+            request.then(settle).catch(() => { settle('denied') })
           } else if (typeof request === 'string') {
-            setNotifyPermission(request)
+            settle(request)
           }
         } catch {
-          setNotifyPermission('denied')
+          settle('denied')
         }
       }
 
       const exportCsv = () => {
         if (value === undefined) return
-        downloadText(`today-spend-${value.day}-${period}.csv`, buildCsv(value, period), 'text/csv;charset=utf-8')
+        downloadText(exportFileName(value, period, 'csv'), buildCsv(value, period), 'text/csv;charset=utf-8')
       }
 
       const exportJson = () => {
         if (value === undefined) return
-        downloadText(`today-spend-${value.day}-${period}.json`, buildJson(value, period), 'application/json;charset=utf-8')
+        downloadText(exportFileName(value, period, 'json'), buildJson(value, period), 'application/json;charset=utf-8')
       }
 
       const copyReport = async () => {
