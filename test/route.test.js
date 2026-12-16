@@ -94,6 +94,33 @@ test('snapshot route accepts a session id and an opt-in full session list', asyn
   })
 })
 
+test('snapshot route accepts a session detail and ignores malformed ids', async () => {
+  await withRoute(async route => {
+    const detail = await route.fetch(new Request(
+      'http://localhost/api/today-spend?detailSession=session-route',
+    )).then(response => response.json())
+    assert.equal(detail.ranges.detail.id, 'session-route')
+    assert.equal(detail.ranges.detail.calls, 1)
+    assert.equal(detail.ranges.session, undefined)
+    assert.equal(detail.currentSession, undefined)
+
+    const trimmed = await route.fetch(new Request(
+      'http://localhost/api/today-spend?detailSession=%20session-route%20',
+    )).then(response => response.json())
+    assert.equal(trimmed.ranges.detail.id, 'session-route')
+
+    const control = await route.fetch(new Request(
+      'http://localhost/api/today-spend?detailSession=bad%0Aid',
+    )).then(response => response.json())
+    assert.equal(control.ranges.detail, undefined)
+
+    const tooLong = await route.fetch(new Request(
+      `http://localhost/api/today-spend?detailSession=${'a'.repeat(129)}`,
+    )).then(response => response.json())
+    assert.equal(tooLong.ranges.detail, undefined)
+  })
+})
+
 test('snapshot route ignores malformed session ids', async () => {
   await withRoute(async route => {
     const control = await route.fetch(new Request(

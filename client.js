@@ -47,6 +47,13 @@ window.__ModuleLoader__.load({
         'session.copy': 'Copy session ID',
         'session.copied': 'Session ID copied',
         'session.empty': 'No usage in this session yet.',
+        'detail.back': 'Back',
+        'detail.title': 'Session details',
+        'detail.open': 'Open session details',
+        'detail.copy': 'Copy',
+        'detail.empty': 'No usage for this session in the current history window.',
+        'detail.legacy': 'A ledger from before v2.1.0 may not contain per-session tokens.',
+        'detail.share': '{percent} of all history',
         'export.partial': 'Export used the compact view; some sessions may be missing.',
         'budget.daily': 'Today\'s budget',
         'budget.monthly': 'This month\'s budget',
@@ -132,6 +139,13 @@ window.__ModuleLoader__.load({
         'session.copy': '复制会话 ID',
         'session.copied': '已复制会话 ID',
         'session.empty': '本会话还没有用量。',
+        'detail.back': '返回',
+        'detail.title': '会话明细',
+        'detail.open': '打开会话明细',
+        'detail.copy': '复制',
+        'detail.empty': '当前历史窗口内没有该会话的用量。',
+        'detail.legacy': 'v2.1.0 之前的账本可能没有会话级 tokens。',
+        'detail.share': '占历史总消耗 {percent}',
         'export.partial': '导出使用了精简数据，可能缺少部分会话。',
         'budget.daily': '今日预算',
         'budget.monthly': '本月预算',
@@ -377,6 +391,30 @@ window.__ModuleLoader__.load({
         color: 'var(--dsw-alias-label-primary)',
         fontVariantNumeric: 'tabular-nums',
         whiteSpace: 'nowrap',
+      },
+      sessionRow: { display: 'flex', alignItems: 'center', gap: '6px' },
+      sessionMain: { flex: '1 1 auto', minWidth: 0, cursor: 'pointer' },
+      copyButton: {
+        flex: 'none',
+        padding: '0 4px',
+        border: 'none',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-tertiary)',
+        font: 'inherit',
+        fontSize: '11px',
+        lineHeight: '18px',
+        cursor: 'pointer',
+      },
+      detailId: {
+        display: 'flex',
+        alignItems: 'baseline',
+        gap: '8px',
+        marginTop: '2px',
+        color: 'var(--dsw-alias-label-tertiary)',
+        fontSize: '11px',
+        lineHeight: '16px',
+        wordBreak: 'break-all',
       },
       chartLabels: {
         display: 'flex',
@@ -927,13 +965,16 @@ window.__ModuleLoader__.load({
     /**
      * Read the Host snapshot once.
      * @param {AbortSignal} signal - cancellation for this request.
-     * @param {{ sessionId?: string, allSessions?: boolean }} [options] - snapshot scope.
+     * @param {{ sessionId?: string, detailSession?: string, allSessions?: boolean }} [options] - snapshot scope.
      * @returns {Promise<object>} the snapshot.
      */
     async function readSnapshot(signal, options = {}) {
       const query = []
       if (typeof options.sessionId === 'string' && options.sessionId.length > 0) {
         query.push(`sessionId=${encodeURIComponent(options.sessionId)}`)
+      }
+      if (typeof options.detailSession === 'string' && options.detailSession.length > 0) {
+        query.push(`detailSession=${encodeURIComponent(options.detailSession)}`)
       }
       if (options.allSessions === true) query.push('sessions=all')
       const url = query.length > 0 ? `${ROUTE}?${query.join('&')}` : ROUTE
@@ -1028,6 +1069,92 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Read-only detail for one session inside the current history window.
+     * @param {{ detail: object | undefined, loading: boolean, t: Function, copied: boolean, onBack: Function, onCopy: Function }} props - detail props.
+     */
+    function SessionDetail({ detail, loading, failed, t, copied, onBack, onCopy }) {
+      const back = h('div', { style: style.actions },
+        h('button', { type: 'button', style: style.linkButton, onClick: onBack }, `← ${t('detail.back')}`),
+      )
+      if (loading || detail === undefined) {
+        return h('div', null, back, h('div', { style: { ...style.muted, marginTop: '8px' } },
+          failed ? t('readError') : t('loading')))
+      }
+      const models = Array.isArray(detail.models) ? detail.models : []
+      const purposes = Array.isArray(detail.purposes) ? detail.purposes : []
+      const showCache = detail.cacheHitRate > 0
+      const showPeak = (detail.peak?.calls ?? 0) > 0 || (detail.offpeak?.calls ?? 0) > 0
+      const empty = !(detail.calls > 0)
+      return h('div', null,
+        back,
+        h('div', { style: style.detailId },
+          h('span', null, detail.id),
+          h('button', {
+            type: 'button',
+            style: style.linkButton,
+            onClick: () => onCopy(detail.id),
+          }, copied ? t('session.copied') : t('detail.copy')),
+        ),
+        h('div', { style: style.amountBig }, `≈${money(detail.totalCNY)}`),
+        h('div', { style: style.muted },
+          `${detail.from === detail.to ? detail.from : `${detail.from} – ${detail.to}`}`
+          + ` · ${t('tokens', { tokens: tokens(detail.totalTokens) })}`
+          + ` · ${t('calls', { count: String(detail.calls) })}`
+          + (detail.share > 0 ? ` · ${t('detail.share', { percent: percent(detail.share) })}` : '')),
+        showCache || showPeak
+          ? h('div', { style: style.stats },
+            showCache
+              ? h('span', null, t('stats.cache', {
+                rate: percent(detail.cacheHitRate),
+                amount: money(detail.cacheSavedCNY),
+              }))
+              : null,
+            showPeak
+              ? h('span', null, t('stats.peak', {
+                peak: money(detail.peak?.costCNY ?? 0),
+                offpeak: money(detail.offpeak?.costCNY ?? 0),
+              }))
+              : null,
+          )
+          : null,
+        empty
+          ? h('div', { style: { ...style.muted, marginTop: '8px' } },
+            `${t('detail.empty')} ${t('detail.legacy')}`)
+          : h(React.Fragment, null,
+            h(DailyChart, { daily: Array.isArray(detail.daily) ? detail.daily : [], from: detail.from, to: detail.to, t }),
+            purposes.length > 0
+              ? h('div', null,
+                h('div', { style: style.sectionTitle }, t('section.purposes')),
+                purposes.map(purpose => h('div', { key: purpose.purpose, style: style.row },
+                  h('span', { style: style.rowLabel }, purposeLabel(purpose.purpose, t)),
+                  h('span', { style: style.rowValue }, purpose.costCNY > 0 ? money(purpose.costCNY) : '—'),
+                )),
+              )
+              : null,
+            h('div', null,
+              h('div', { style: style.sectionTitle }, t('section.models')),
+              models.length === 0
+                ? h('div', { style: style.muted }, t('noUsage'))
+                : models.map(model => h('div', { key: `${model.provider}/${model.model}` },
+                  h('div', { style: style.row },
+                    h('span', { style: style.modelName }, modelLabel(model.model)),
+                    h('span', { style: style.rowValue }, model.priced ? money(model.costCNY) : '—'),
+                  ),
+                  h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
+                    `${t('input')} ${tokens(model.inputTokens)} · ${t('cacheHit')} ${tokens(model.cacheHitTokens)}`
+                    + ` · ${t('output')} ${tokens(model.outputTokens)}`
+                    + (model.cacheHitRate > 0 ? ` · ${t('cache.rate', { rate: percent(model.cacheHitRate) })}` : '')),
+                )),
+            ),
+          ),
+        detail.unpricedTokens > 0
+          ? h('div', { style: { ...style.muted, marginTop: '4px' } },
+            t('unpriced', { tokens: tokens(detail.unpricedTokens) }))
+          : null,
+      )
+    }
+
+    /**
      * One ambient composer-dock strip plus its expandable breakdown card.
      * @param {{ t: (key: string, params?: Record<string, string>) => string }} props - locale seat.
      */
@@ -1043,6 +1170,7 @@ window.__ModuleLoader__.load({
         typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
       ))
       const [copiedSession, setCopiedSession] = React.useState(null)
+      const [detailSession, setDetailSession] = React.useState(null)
       const [exportPartial, setExportPartial] = React.useState(false)
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
@@ -1053,7 +1181,7 @@ window.__ModuleLoader__.load({
         let alive = true
         const load = async () => {
           try {
-            const value = await readSnapshot(controller.signal, { sessionId })
+            const value = await readSnapshot(controller.signal, { sessionId, detailSession })
             if (alive) setResult({ status: 'ready', value })
           } catch (error) {
             if (!alive || error?.name === 'AbortError') return
@@ -1074,7 +1202,7 @@ window.__ModuleLoader__.load({
           clearInterval(timer)
           window.removeEventListener('focus', onFocus)
         }
-      }, [attempt, sessionId])
+      }, [attempt, sessionId, detailSession])
 
       React.useEffect(() => {
         if (!open || cardRef.current === null) return undefined
@@ -1102,6 +1230,9 @@ window.__ModuleLoader__.load({
 
       const value = result.status === 'ready' ? result.value : undefined
       const failed = result.status === 'error' || (result.status === 'ready' && result.error !== undefined)
+      const detail = detailSession !== null && value?.ranges?.detail?.id === detailSession
+        ? value.ranges.detail
+        : undefined
       const today = value?.ranges?.today
       const tabs = value?.ranges?.session !== undefined
         ? ['today', 'week', 'month', 'session']
@@ -1136,7 +1267,7 @@ window.__ModuleLoader__.load({
         ? (result.status === 'error' ? t('error') : t('loading'))
         : `≈${money(today.totalCNY)}`
       const active = open || hovered
-      const heading = t(`heading.${period}`)
+      const heading = detailSession === null ? t(`heading.${period}`) : t('detail.title')
       const stale = failed && value !== undefined
       const hasDailyBudget = dailyBudget !== undefined && dailyBudget.limitCNY > 0
       const hasMonthlyBudget = monthlyBudget !== undefined && monthlyBudget.limitCNY > 0
@@ -1346,6 +1477,17 @@ window.__ModuleLoader__.load({
               ? h('span', { style: style.badge }, t(value.period === 'peak' ? 'period.peak' : 'period.offpeak'))
               : null,
           ),
+          detailSession !== null
+            ? h(SessionDetail, {
+              detail,
+              loading: detail === undefined && !failed,
+              failed,
+              t,
+              copied: copiedSession === detailSession,
+              onBack: () => { setDetailSession(null) },
+              onCopy: id => { void copySession(id) },
+            })
+            : h(React.Fragment, null,
           h('div', { style: style.tabs, role: 'group', 'aria-label': heading },
             tabs.map(id => h('button', {
               key: id,
@@ -1456,29 +1598,39 @@ window.__ModuleLoader__.load({
                 const id = typeof session.id === 'string' ? session.id : String(session.id)
                 const sessionModels = Array.isArray(session.models) ? session.models : []
                 const current = currentSession?.id === id
-                return h('div', {
-                  key: id,
-                  title: `${id} · ${t('session.copy')}`,
-                  role: 'button',
-                  tabIndex: 0,
-                  style: { cursor: 'pointer' },
-                  onClick: () => { void copySession(id) },
-                  onKeyDown: event => {
-                    if (event.key !== 'Enter' && event.key !== ' ') return
-                    event.preventDefault()
-                    void copySession(id)
+                return h('div', { key: id, style: style.sessionRow },
+                  h('div', {
+                    role: 'button',
+                    tabIndex: 0,
+                    title: `${id} · ${t('detail.open')}`,
+                    style: style.sessionMain,
+                    onClick: () => { setDetailSession(id) },
+                    onKeyDown: event => {
+                      if (event.key !== 'Enter' && event.key !== ' ') return
+                      event.preventDefault()
+                      setDetailSession(id)
+                    },
                   },
-                },
-                  h('div', { style: style.row },
-                    h('span', { style: current ? { ...style.modelName, color: 'var(--dsw-alias-brand-primary)' } : style.modelName },
-                      id.slice(0, 10) + (current ? ` · ${t('session.current')}` : '')),
-                    h('span', { style: style.rowValue }, session.costCNY > 0 ? money(session.costCNY) : '—')),
-                  h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
-                    t('session.meta', { calls: String(session.calls), tokens: tokens(session.tokens) })
-                    + (sessionModels.length > 0 ? ` · ${sessionModels.map(modelLabel).join(' / ')}` : '')
-                    + (session.share > 0 ? ` · ${t('session.share', { percent: percent(session.share) })}` : '')
-                    + (copiedSession === id ? ` · ${t('session.copied')}` : '')
-                    + ` · ${relativeTime(session.lastTime, t)}`),
+                    h('div', { style: style.row },
+                      h('span', { style: current ? { ...style.modelName, color: 'var(--dsw-alias-brand-primary)' } : style.modelName },
+                        id.slice(0, 10) + (current ? ` · ${t('session.current')}` : '')),
+                      h('span', { style: style.rowValue }, session.costCNY > 0 ? money(session.costCNY) : '—')),
+                    h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
+                      t('session.meta', { calls: String(session.calls), tokens: tokens(session.tokens) })
+                      + (sessionModels.length > 0 ? ` · ${sessionModels.map(modelLabel).join(' / ')}` : '')
+                      + (session.share > 0 ? ` · ${t('session.share', { percent: percent(session.share) })}` : '')
+                      + ` · ${relativeTime(session.lastTime, t)}`),
+                  ),
+                  h('button', {
+                    type: 'button',
+                    style: style.copyButton,
+                    title: t('session.copy'),
+                    'aria-label': t('session.copy'),
+                    onClick: event => {
+                      event.stopPropagation()
+                      void copySession(id)
+                    },
+                  }, copiedSession === id ? '✓' : t('detail.copy')),
                 )
               }),
             )
@@ -1522,6 +1674,7 @@ window.__ModuleLoader__.load({
           exportPartial
             ? h('div', { style: { ...style.muted, marginTop: '2px' } }, t('export.partial'))
             : null,
+          ),
           h('div', { style: style.footerRow },
             h('span', { style: style.muted }, value !== undefined
               ? t('updated', { time: new Date(value.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })

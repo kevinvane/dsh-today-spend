@@ -714,6 +714,9 @@ export class LedgerStore {
     const sessionId = typeof options.sessionId === 'string' && options.sessionId.length > 0
       ? options.sessionId
       : undefined
+    const detailSession = typeof options.detailSession === 'string' && options.detailSession.length > 0
+      ? options.detailSession
+      : undefined
     const allSessions = options.allSessions === true
     const today = beijingDate(now)
     const dayStart = startOfBeijingDay(now)
@@ -1093,6 +1096,14 @@ export class LedgerStore {
         today: summarizeSession(sessionId, new Set([today])),
         week: summarizeSession(sessionId, new Set(weekDays)),
         month: summarizeSession(sessionId, new Set(monthDays)),
+      }
+    }
+    if (detailSession !== undefined) {
+      const detail = summarizeSession(detailSession)
+      const historyTotal = records.reduce((sum, record) => sum + record.cost, 0)
+      ranges.detail = {
+        ...detail,
+        share: historyTotal > 0 ? detail.totalCNY / historyTotal : 0,
       }
     }
 

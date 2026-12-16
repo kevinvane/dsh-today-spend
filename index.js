@@ -69,20 +69,32 @@ function ledgerPath(ctx) {
 }
 
 /**
+ * Accept a session id that is safe to echo back in a response. Invalid values
+ * are dropped so a stale client cannot break the route.
+ * @param {unknown} value - raw query value.
+ * @returns {string | undefined} cleaned id.
+ */
+function sessionIdParam(value) {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (trimmed.length === 0 || trimmed.length > 128 || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return undefined
+  }
+  return trimmed
+}
+
+/**
  * Read the optional snapshot query parameters. Unknown or malformed values are
  * ignored so a stale client cannot break the route.
  * @param {URL} url - request URL.
- * @returns {{ sessionId?: string, allSessions?: boolean }} snapshot options.
+ * @returns {{ sessionId?: string, detailSession?: string, allSessions?: boolean }} snapshot options.
  */
 function snapshotOptions(url) {
   const options = {}
-  const sessionId = url.searchParams.get('sessionId')
-  if (typeof sessionId === 'string') {
-    const trimmed = sessionId.trim()
-    if (trimmed.length > 0 && trimmed.length <= 128 && !/[\u0000-\u001f\u007f]/.test(trimmed)) {
-      options.sessionId = trimmed
-    }
-  }
+  const sessionId = sessionIdParam(url.searchParams.get('sessionId'))
+  if (sessionId !== undefined) options.sessionId = sessionId
+  const detailSession = sessionIdParam(url.searchParams.get('detailSession'))
+  if (detailSession !== undefined) options.detailSession = detailSession
   if (url.searchParams.get('sessions') === 'all') options.allSessions = true
   return options
 }

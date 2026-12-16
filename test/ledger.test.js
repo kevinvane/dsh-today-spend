@@ -383,6 +383,51 @@ test('builds current-session summaries and an opt-in full session list', async (
   })
 })
 
+test('builds a session detail range only when requested', async () => {
+  await withTempDir(async dir => {
+    const store = new LedgerStore(storeOptions(path.join(dir, 'ledger.json')))
+    const dayStart = startOfBeijingDay(Date.now())
+
+    store.addUsage(usage(dayStart + 10 * HOUR_MS, 'session-a', {
+      usage: { inputTokens: 1_000_000, cacheReadTokens: 500_000, outputTokens: 100_000 },
+    }))
+    store.addUsage(usage(dayStart + 11 * HOUR_MS, 'session-b', {
+      model: 'deepseek-v4-pro',
+      usage: { inputTokens: 200_000, outputTokens: 10_000 },
+    }))
+
+    const plain = store.snapshot(dayStart + 12 * HOUR_MS)
+    assert.equal(plain.ranges.detail, undefined)
+
+    const snapshot = store.snapshot(dayStart + 12 * HOUR_MS, {
+      sessionId: 'session-b',
+      detailSession: 'session-a',
+    })
+    const detail = snapshot.ranges.detail
+    assert.equal(detail.id, 'session-a')
+    assert.equal(detail.calls, 1)
+    assert.equal(detail.sessions, 1)
+    assert.equal(detail.totalTokens, 1_600_000)
+    assert.equal(detail.models[0].model, 'deepseek-flash')
+    assert.equal(detail.purposes[0].purpose, 'assistant')
+    assert.equal(detail.daily.length, 1)
+    assert.ok(detail.share > 0 && detail.share <= 1)
+    assert.equal(snapshot.ranges.session.id, 'session-b')
+
+    const ranked = snapshot.ranges.today.topSessions.find(session => session.id === 'session-a')
+    assert.ok(Math.abs(detail.totalCNY - ranked.costCNY) < 1e-9)
+
+    const missing = store.snapshot(dayStart + 12 * HOUR_MS, { detailSession: 'missing' }).ranges.detail
+    assert.equal(missing.id, 'missing')
+    assert.equal(missing.calls, 0)
+    assert.equal(missing.sessions, 0)
+    assert.equal(missing.totalCNY, 0)
+    assert.deepEqual(missing.daily, [])
+    assert.equal(missing.from, beijingDate(dayStart + 12 * HOUR_MS))
+    assert.equal(missing.to, beijingDate(dayStart + 12 * HOUR_MS))
+  })
+})
+
 test('increasing historyDays rebuilds logged buckets and keeps live-only calls', async () => {
   await withTempDir(async dir => {
     const filePath = path.join(dir, 'ledger.json')
