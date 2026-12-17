@@ -75,6 +75,11 @@ window.__ModuleLoader__.load({
         'detail.legacy': 'A ledger from before v2.1.0 may not contain per-session tokens.',
         'detail.share': '{percent} of all history',
         'export.partial': 'Export used the compact view; some sessions may be missing.',
+        'trend.title': 'Budget trend',
+        'trend.average': 'Avg {amount}/day',
+        'trend.overDays': '{count} days over budget',
+        'trend.partial': 'Showing history since {date}; earlier months are not shown.',
+        'trend.budgetNote': 'Historical months use the current daily budget of {amount}.',
         'budget.daily': 'Today\'s budget',
         'budget.monthly': 'This month\'s budget',
         'budget.over': 'Over by {amount}',
@@ -125,6 +130,8 @@ window.__ModuleLoader__.load({
         'notify.monthly.warnBody': '{spent} of {limit} used this month ({percent}).',
         'notify.monthly.overTitle': 'This month\'s budget exceeded',
         'notify.monthly.overBody': '{spent} of {limit} used this month ({percent}).',
+        'notify.anomalyTitle': 'Spending spike today',
+        'notify.anomalyBody': 'Today {spent}, about {ratio}× the recent median of {baseline}.',
         'updated': 'Updated {time}',
         'note': 'Estimated from DeepSeek list prices. Holidays can be configured.',
         'noUsage': 'No model usage yet in this range.',
@@ -186,6 +193,11 @@ window.__ModuleLoader__.load({
         'detail.legacy': 'v2.1.0 之前的账本可能没有会话级 tokens。',
         'detail.share': '占历史总消耗 {percent}',
         'export.partial': '导出使用了精简数据，可能缺少部分会话。',
+        'trend.title': '预算趋势',
+        'trend.average': '日均 {amount}',
+        'trend.overDays': '{count} 天超日预算',
+        'trend.partial': '仅显示 {date} 以来的记录，更早月份未显示。',
+        'trend.budgetNote': '历史月份按当前日预算 {amount} 统计。',
         'budget.daily': '今日预算',
         'budget.monthly': '本月预算',
         'budget.over': '超出 {amount}',
@@ -236,6 +248,8 @@ window.__ModuleLoader__.load({
         'notify.monthly.warnBody': '本月已用 {spent} / {limit}（{percent}）。',
         'notify.monthly.overTitle': '本月预算已用完',
         'notify.monthly.overBody': '本月已用 {spent} / {limit}（{percent}）。',
+        'notify.anomalyTitle': '今日消耗异常升高',
+        'notify.anomalyBody': '今日已用 {spent}，约为近期中位数 {baseline} 的 {ratio} 倍。',
         'updated': '更新于 {time}',
         'note': '按 DeepSeek 官方价格估算，可在配置里补充法定节假日。',
         'noUsage': '这个范围内还没有模型用量。',
@@ -525,6 +539,39 @@ window.__ModuleLoader__.load({
         borderRadius: '2px',
         background: 'var(--dsw-alias-brand-primary)',
       },
+      trend: {
+        display: 'flex',
+        alignItems: 'flex-end',
+        gap: '4px',
+        height: '38px',
+        marginTop: '4px',
+      },
+      trendCol: {
+        flex: '1 1 0',
+        height: '100%',
+        display: 'flex',
+        alignItems: 'flex-end',
+        minWidth: 0,
+      },
+      trendBar: {
+        width: '100%',
+        minHeight: '2px',
+        borderRadius: '2px',
+        background: 'var(--dsw-alias-brand-primary)',
+      },
+      trendBarOver: { background: 'var(--dsw-alias-state-error-primary)' },
+      trendLabels: { display: 'flex', gap: '4px', marginTop: '2px' },
+      trendLabel: {
+        flex: '1 1 0',
+        minWidth: 0,
+        overflow: 'hidden',
+        textAlign: 'center',
+        color: 'var(--dsw-alias-label-tertiary)',
+        fontSize: '10px',
+        lineHeight: '14px',
+        fontVariantNumeric: 'tabular-nums',
+        whiteSpace: 'nowrap',
+      },
       modelName: {
         color: 'var(--dsw-alias-label-primary)',
         fontSize: '12px',
@@ -756,6 +803,52 @@ window.__ModuleLoader__.load({
         })
       }
       return items
+    }
+
+    /**
+     * Median of a non-empty numeric list.
+     * @param {number[]} values - numbers.
+     * @returns {number} median.
+     */
+    function median(values) {
+      const sorted = [...values].sort((a, b) => a - b)
+      const middle = Math.floor(sorted.length / 2)
+      return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle]
+    }
+
+    /**
+     * Detect an unusual single-day spend against the recent median.
+     * Requires at least three spending baseline days, a 3× jump, and ¥1.
+     * Suppressed once the daily budget reaches 80% so budget alerts win.
+     * @param {object} value - normalized snapshot.
+     * @returns {{ day: string, todayCNY: number, baselineCNY: number, ratio: number, tag: string } | null} anomaly.
+     */
+    function anomalyFor(value) {
+      if (value === null || typeof value !== 'object') return null
+      const daily = Array.isArray(value.daily) ? value.daily : []
+      const day = typeof value.day === 'string' ? value.day : null
+      if (day === null) return null
+      const todayRow = daily.find(row => row?.day === day)
+      const todayCNY = Number(todayRow?.totalCNY) || Number(value.ranges?.today?.totalCNY) || 0
+      if (!(todayCNY >= 1)) return null
+      const budget = value.budgets?.daily
+      if (budget !== undefined && budget !== null && budget.limitCNY > 0 && budget.ratio >= 0.8) return null
+      const baseline = daily
+        .filter(row => typeof row?.day === 'string' && row.day < day && Number(row.totalCNY) > 0)
+        .sort((a, b) => a.day.localeCompare(b.day))
+        .slice(-7)
+        .map(row => Number(row.totalCNY))
+        .filter(amount => amount > 0)
+      if (baseline.length < 3) return null
+      const baselineCNY = median(baseline)
+      if (!(baselineCNY > 0) || todayCNY < baselineCNY * 3) return null
+      return {
+        day,
+        todayCNY,
+        baselineCNY,
+        ratio: todayCNY / baselineCNY,
+        tag: `today-spend-anomaly-${day}`,
+      }
     }
 
     /** @param {unknown} value - CSV cell. @returns {string} escaped cell text. */
@@ -1222,6 +1315,60 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Compact monthly budget trend for the month view.
+     * @param {{ trend: object | undefined, t: Function }} props - trend props.
+     */
+    function BudgetTrend({ trend, t }) {
+      const months = Array.isArray(trend?.months) ? trend.months : []
+      if (months.length === 0) return null
+      const partial = months[0]?.partial === true
+      if (months.length < 2) {
+        return h('div', null,
+          h('div', { style: style.sectionTitle }, t('trend.title')),
+          h('div', { style: style.muted },
+            t('trend.partial', { date: trend.from ?? months[0].from ?? months[0].month })),
+          trend.limitCNY > 0
+            ? h('div', { style: style.muted }, t('trend.budgetNote', { amount: money(trend.limitCNY) }))
+            : null,
+        )
+      }
+      const max = Math.max(...months.map(month => Number(month.totalCNY) || 0), Number(trend.limitCNY) || 0, 0)
+      return h('div', null,
+        h('div', { style: style.sectionTitle }, t('trend.title')),
+        h('div', { style: style.trend, 'aria-hidden': true },
+          months.map(month => h('div', {
+            key: month.month,
+            style: style.trendCol,
+            title: `${month.month} ${money(month.totalCNY)}`,
+          }, h('div', {
+            style: {
+              ...style.trendBar,
+              height: `${max > 0 ? Math.max(2, (month.totalCNY / max) * 100) : 2}%`,
+              opacity: month.current === true ? 1 : 0.55,
+              ...(trend.limitCNY > 0 && month.totalCNY > trend.limitCNY ? style.trendBarOver : null),
+            },
+          }))),
+        ),
+        h('div', { style: style.trendLabels, 'aria-hidden': true },
+          months.map(month => h('span', {
+            key: month.month,
+            style: style.trendLabel,
+            title: `${month.month} ${money(month.totalCNY)}`,
+          }, month.month.slice(2))),
+        ),
+        h('div', { style: { ...style.muted, marginTop: '2px' } },
+          `${t('trend.average', { amount: money(trend.averageCNY) })}`
+          + ` · ${t('trend.overDays', { count: String(trend.overDays) })}`),
+        partial
+          ? h('div', { style: style.muted }, t('trend.partial', { date: trend.from }))
+          : null,
+        trend.limitCNY > 0
+          ? h('div', { style: style.muted }, t('trend.budgetNote', { amount: money(trend.limitCNY) }))
+          : null,
+      )
+    }
+
+    /**
      * Read-only detail for one session inside the current history window.
      * @param {{ detail: object | undefined, loading: boolean, t: Function, copied: boolean, onBack: Function, onCopy: Function }} props - detail props.
      */
@@ -1412,6 +1559,7 @@ window.__ModuleLoader__.load({
       const topSessions = Array.isArray(selected?.topSessions) ? selected.topSessions : []
       const daily = Array.isArray(value?.daily) ? value.daily : []
       const currentSession = value?.currentSession
+      const trend = value?.trend
       const canOpenSession = uiWorkspace !== null && typeof uiWorkspace.openSession === 'function'
       const sessionForPeriod = period === 'session' ? undefined : currentSession?.[period]
       const sessionShare = sessionForPeriod !== undefined && (selected?.totalCNY ?? 0) > 0
@@ -1466,7 +1614,8 @@ window.__ModuleLoader__.load({
         if (value === undefined || typeof Notification === 'undefined') return
         if (Notification.permission !== 'granted') return
         const items = notificationsFor(value)
-        if (items.length === 0) return
+        const spike = anomalyFor(value)
+        if (items.length === 0 && spike === null) return
         pruneNotified()
         const day = typeof value.day === 'string' ? value.day : beijingDate(Date.now())
         const month = day.slice(0, 7)
@@ -1496,6 +1645,26 @@ window.__ModuleLoader__.load({
             else writeNotified(day, flags)
           } catch {
             // Some webviews expose Notification but refuse to display it.
+          }
+        }
+        if (spike !== null && dailyFlags.spike !== true) {
+          try {
+            const notification = new Notification(t('notify.anomalyTitle'), {
+              body: t('notify.anomalyBody', {
+                spent: money(spike.todayCNY),
+                baseline: money(spike.baselineCNY),
+                ratio: spike.ratio.toFixed(1),
+              }),
+              tag: spike.tag,
+            })
+            notification.onclick = () => {
+              window.focus()
+              notification.close()
+            }
+            dailyFlags.spike = true
+            writeNotified(day, dailyFlags)
+          } catch {
+            // Ignore a refused notification.
           }
         }
       }, [value, t, notifyPermission])
@@ -1850,6 +2019,9 @@ window.__ModuleLoader__.load({
             : null,
           selected !== undefined && period !== 'today'
             ? h(DailyChart, { daily: chartDaily, from: selected.from, to: selected.to, t })
+            : null,
+          period === 'month'
+            ? h(BudgetTrend, { trend, t })
             : null,
           selected !== undefined && purposes.length > 0
             ? h('div', null,

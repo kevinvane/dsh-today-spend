@@ -67,7 +67,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, isDay, openSessionSafely, dictionaries }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, isDay, openSessionSafely, dictionaries }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -374,6 +374,44 @@ test('daily and monthly budgets produce independent notifications', () => {
     },
   })
   assert.deepEqual([...monthlyOnly.map(item => item.key)], ['monthly:warn'])
+})
+
+test('anomaly detection needs enough baseline days, a real jump, and no budget warning', () => {
+  const { anomalyFor } = helperClient()
+  const day = '2026-12-15'
+  const baseDaily = (amounts, todayCNY = 6) => [
+    ...amounts.map((amount, index) => ({
+      day: `2026-12-${String(index + 1).padStart(2, '0')}`,
+      totalCNY: amount,
+    })),
+    { day, totalCNY: todayCNY },
+  ]
+  const value = (daily, ratio = 0.2) => ({
+    day,
+    daily,
+    budgets: { daily: { limitCNY: 5, spentCNY: 1, ratio } },
+    ranges: { today: { totalCNY: daily.find(row => row.day === day)?.totalCNY ?? 0 } },
+  })
+
+  assert.equal(anomalyFor(undefined), null)
+  assert.equal(anomalyFor(value(baseDaily([1, 2], 6))), null, 'fewer than three baseline days')
+  assert.equal(anomalyFor(value(baseDaily([1, 2, 1], 2.9))), null, 'below 3× median')
+  assert.equal(anomalyFor(value([{ day: '2026-12-08', totalCNY: 0.1 }, { day: '2026-12-09', totalCNY: 0.1 }, { day: '2026-12-10', totalCNY: 0.1 }, { day, totalCNY: 0.9 }])), null, 'below ¥1 floor')
+  assert.equal(anomalyFor(value(baseDaily([1, 1, 1, 1], 6), 0.8)), null, 'suppressed at 80% daily budget')
+
+  const spike = anomalyFor(value(baseDaily([0.5, 1, 1, 1, 2], 4)))
+  assert.equal(spike.day, day)
+  assert.equal(spike.baselineCNY, 1)
+  assert.equal(spike.todayCNY, 4)
+  assert.equal(spike.ratio, 4)
+  assert.equal(spike.tag, `today-spend-anomaly-${day}`)
+
+  const zero = anomalyFor({
+    day,
+    daily: [{ day, totalCNY: 0 }],
+    budgets: { daily: { limitCNY: 5, spentCNY: 0, ratio: 0 } },
+  })
+  assert.equal(zero, null)
 })
 
 test('opening a session degrades safely when the workspace service is missing or throws', () => {

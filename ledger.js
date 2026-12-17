@@ -834,6 +834,50 @@ export class LedgerStore {
       daily.push({ day, totalCNY: round6(totalCNY), tokens, calls })
     }
 
+    const dailyByDay = new Map(daily.map(row => [row.day, row]))
+    const trendMonths = new Map()
+    for (const day of dayStrings) {
+      const month = day.slice(0, 7)
+      let bucket = trendMonths.get(month)
+      if (bucket === undefined) {
+        bucket = { month, from: day, to: day, days: 0, totalCNY: 0, tokens: 0, calls: 0, overDays: 0 }
+        trendMonths.set(month, bucket)
+      }
+      bucket.to = day
+      bucket.days += 1
+      const row = dailyByDay.get(day)
+      if (row !== undefined) {
+        bucket.totalCNY += row.totalCNY
+        bucket.tokens += row.tokens
+        bucket.calls += row.calls
+        if (this.dailyBudgetCNY > 0 && row.totalCNY > this.dailyBudgetCNY) bucket.overDays += 1
+      }
+    }
+    const trendList = [...trendMonths.values()].map(bucket => ({
+      month: bucket.month,
+      from: bucket.from,
+      to: bucket.to,
+      days: bucket.days,
+      totalCNY: round6(bucket.totalCNY),
+      tokens: bucket.tokens,
+      calls: bucket.calls,
+      overDays: bucket.overDays,
+      averageCNY: bucket.days > 0 ? round6(bucket.totalCNY / bucket.days) : 0,
+      partial: bucket.from.slice(8) !== '01',
+      current: bucket.month === today.slice(0, 7),
+    }))
+    const trendMonthsShown = trendList.slice(-6)
+    const trendTotal = trendMonthsShown.reduce((sum, month) => sum + month.totalCNY, 0)
+    const trendDays = trendMonthsShown.reduce((sum, month) => sum + month.days, 0)
+    const trend = {
+      from: retentionFrom,
+      to: today,
+      limitCNY: round6(this.dailyBudgetCNY),
+      averageCNY: trendDays > 0 ? round6(trendTotal / trendDays) : 0,
+      overDays: trendMonthsShown.reduce((sum, month) => sum + month.overDays, 0),
+      months: trendMonthsShown,
+    }
+
     const summarize = (days, includeAll = false) => {
       let totalCNY = 0
       let totalTokens = 0
@@ -1230,6 +1274,7 @@ export class LedgerStore {
       coverage: { liveSince: this.data.liveSince },
       ranges,
       daily,
+      trend,
       budgets,
       forecast,
       lastCall,
