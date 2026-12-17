@@ -192,3 +192,101 @@ test('snapshot route ignores malformed session ids', async () => {
     assert.equal(trimmed.currentSession.id, 'session-route')
   })
 })
+
+async function withRoutes(fn) {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'today-spend-route-'))
+  const routes = []
+  const tools = {}
+  const disposers = []
+  try {
+    await apply(context(home, routes, tools, disposers), {})
+    return await fn({ home, routes, tools })
+  } finally {
+    for (const dispose of disposers.reverse()) await dispose()
+    await fs.rm(home, { recursive: true, force: true })
+  }
+}
+
+function ledgerFile(days) {
+  return JSON.stringify({
+    version: 2,
+    liveSince: Date.now() - 86_400_000,
+    historyDays: 35,
+    updatedAt: Date.now(),
+    days,
+    cursors: {},
+  })
+}
+
+test('backup routes list rolling backups and restore only whitelisted generations', async () => {
+  await withRoutes(async ({ home, routes }) => {
+    const dir = path.join(home, 'storages', 'today-spend')
+    await fs.mkdir(dir, { recursive: true })
+    const ledgerPath = path.join(dir, 'ledger-test.json')
+    const today = beijingDate(Date.now())
+    const validBackup = ledgerFile({
+      [today]: {
+        buckets: {
+          a: {
+            provider: 'deepseek-official',
+            model: 'deepseek-flash',
+            purpose: 'assistant',
+            peak: false,
+            calls: 1,
+            inputTokens: 1_000_000,
+            cacheHitTokens: 0,
+            cacheWriteTokens: 0,
+            outputTokens: 0,
+            sessions: {},
+            sessionUsage: {},
+          },
+        },
+      },
+    })
+    await fs.writeFile(`${ledgerPath}.bak`, validBackup, 'utf8')
+    await fs.writeFile(`${ledgerPath}.bak.1`, '{broken', 'utf8')
+
+    const listRoute = routes.find(route => route.path === '/api/today-spend/backups')
+    const restoreRoute = routes.find(route => route.path === '/api/today-spend/backups/restore')
+    assert.ok(listRoute !== undefined)
+    assert.ok(restoreRoute !== undefined)
+    assert.deepEqual(listRoute.methods, ['GET'])
+    assert.deepEqual(restoreRoute.methods, ['POST'])
+
+    const listed = await listRoute.fetch(new Request('http://localhost/api/today-spend/backups')).then(response => response.json())
+    assert.deepEqual(listed.backups.map(item => item.generation).sort(), ['bak', 'bak.1'])
+    assert.equal(listed.backups.find(item => item.generation === 'bak').valid, true)
+    assert.equal(listed.backups.find(item => item.generation === 'bak.1').valid, false)
+
+    const bad = await restoreRoute.fetch(new Request('http://localhost/api/today-spend/backups/restore', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ generation: '../ledger-test.json' }),
+    }))
+    assert.equal(bad.status, 400)
+    const missing = await restoreRoute.fetch(new Request('http://localhost/api/today-spend/backups/restore', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    }))
+    assert.equal(missing.status, 400)
+    const corrupt = await restoreRoute.fetch(new Request('http://localhost/api/today-spend/backups/restore', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ generation: 'bak.1' }),
+    }))
+    assert.equal(corrupt.status, 400)
+
+    const restored = await restoreRoute.fetch(new Request('http://localhost/api/today-spend/backups/restore', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ generation: 'bak' }),
+    }))
+    assert.equal(restored.status, 200)
+    const body = await restored.json()
+    assert.equal(body.ok, true)
+    assert.equal(body.generation, 'bak')
+    const files = await fs.readdir(dir)
+    assert.ok(files.some(name => name.includes('.pre-restore.')))
+  })
+})

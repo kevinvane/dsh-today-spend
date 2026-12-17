@@ -80,6 +80,16 @@ window.__ModuleLoader__.load({
         'trend.overDays': '{count} days over budget',
         'trend.partial': 'Showing history since {date}; earlier months are not shown.',
         'trend.budgetNote': 'Historical months use the current daily budget of {amount}.',
+        'backup.open': 'Backups',
+        'backup.title': 'Ledger backups',
+        'backup.loading': 'Loading backups…',
+        'backup.empty': 'No rolling backups yet.',
+        'backup.invalid': 'Not usable',
+        'backup.restore': 'Restore',
+        'backup.confirm': 'Restore this backup? The current ledger is copied aside first.',
+        'backup.done': 'Backup restored.',
+        'backup.failed': 'Restore failed',
+        'backup.size': '{size}',
         'budget.daily': 'Today\'s budget',
         'budget.monthly': 'This month\'s budget',
         'budget.over': 'Over by {amount}',
@@ -198,6 +208,16 @@ window.__ModuleLoader__.load({
         'trend.overDays': '{count} 天超日预算',
         'trend.partial': '仅显示 {date} 以来的记录，更早月份未显示。',
         'trend.budgetNote': '历史月份按当前日预算 {amount} 统计。',
+        'backup.open': '账本备份',
+        'backup.title': '账本备份',
+        'backup.loading': '正在读取备份…',
+        'backup.empty': '还没有滚动备份。',
+        'backup.invalid': '不可用',
+        'backup.restore': '恢复',
+        'backup.confirm': '恢复这份备份？当前账本会先另存一份。',
+        'backup.done': '备份已恢复。',
+        'backup.failed': '恢复失败',
+        'backup.size': '{size}',
         'budget.daily': '今日预算',
         'budget.monthly': '本月预算',
         'budget.over': '超出 {amount}',
@@ -1230,6 +1250,51 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Read the rolling backup list from the Host.
+     * @param {AbortSignal} [signal] - cancellation.
+     * @returns {Promise<object[]>} backups, newest first.
+     */
+    async function readBackupList(signal) {
+      const response = await fetch(`${ROUTE}/backups`, {
+        signal,
+        headers: { accept: 'application/json' },
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const data = await response.json()
+      return Array.isArray(data?.backups) ? data.backups : []
+    }
+
+    /**
+     * Restore one whitelisted rolling backup.
+     * @param {string} generation - `bak` or `bak.1` … `bak.4`.
+     * @param {AbortSignal} [signal] - cancellation.
+     * @returns {Promise<object>} Host result.
+     */
+    async function restoreLedgerBackup(generation, signal) {
+      const response = await fetch(`${ROUTE}/backups/restore`, {
+        method: 'POST',
+        signal,
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ generation }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data?.error ?? `HTTP ${response.status}`)
+      return data
+    }
+
+    /**
+     * Compact byte size for backup rows.
+     * @param {number} bytes - file size.
+     * @returns {string} display text.
+     */
+    function formatBytes(bytes) {
+      if (!Number.isFinite(bytes) || bytes < 0) return '—'
+      if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(1)} MB`
+      if (bytes >= 1_024) return `${(bytes / 1_024).toFixed(1)} KB`
+      return `${bytes} B`
+    }
+
+    /**
      * One budget progress row.
      * @param {{ label: string, budget: { limitCNY: number, spentCNY: number, ratio: number }, t: Function }} props - row props.
      */
@@ -1483,6 +1548,8 @@ window.__ModuleLoader__.load({
       const [rangeError, setRangeError] = React.useState(false)
       const [exportPartial, setExportPartial] = React.useState(false)
       const [sessionError, setSessionError] = React.useState(null)
+      const [backupPanel, setBackupPanel] = React.useState(null)
+      const [restoringBackup, setRestoringBackup] = React.useState(null)
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
       const cardRef = React.useRef(null)
@@ -1762,6 +1829,46 @@ window.__ModuleLoader__.load({
       const openSession = id => {
         const opened = openSessionSafely(uiWorkspace, id)
         setSessionError(opened.ok ? null : id)
+      }
+
+      const loadBackups = async () => {
+        setBackupPanel({ status: 'loading', items: [] })
+        try {
+          const items = await readBackupList()
+          setBackupPanel({ status: 'ready', items })
+        } catch (error) {
+          setBackupPanel({ status: 'error', items: [], error: error?.message ?? String(error) })
+        }
+      }
+
+      const toggleBackups = () => {
+        if (backupPanel !== null) {
+          setBackupPanel(null)
+          return
+        }
+        void loadBackups()
+      }
+
+      const restoreBackup = async generation => {
+        if (typeof window.confirm === 'function' && !window.confirm(t('backup.confirm'))) return
+        setRestoringBackup(generation)
+        try {
+          await restoreLedgerBackup(generation)
+          setAttempt(current => current + 1)
+          try {
+            const items = await readBackupList()
+            setBackupPanel({ status: 'ready', items, message: t('backup.done') })
+          } catch {
+            setBackupPanel({ status: 'ready', items: [], message: t('backup.done') })
+          }
+        } catch (error) {
+          setBackupPanel(previous => ({
+            ...(previous ?? { status: 'ready', items: [] }),
+            message: `${t('backup.failed')} (${error?.message ?? String(error)})`,
+          }))
+        } finally {
+          setRestoringBackup(null)
+        }
       }
 
       const requestRefresh = () => {
@@ -2146,10 +2253,39 @@ window.__ModuleLoader__.load({
                 : notifyPermission === 'default'
                   ? h('button', { type: 'button', style: style.linkButton, onClick: requestNotifications }, t('notify.enable'))
                   : null,
+              h('button', { type: 'button', style: style.linkButton, onClick: toggleBackups }, t('backup.open')),
             )
             : null,
           exportPartial
             ? h('div', { style: { ...style.muted, marginTop: '2px' } }, t('export.partial'))
+            : null,
+          backupPanel !== null
+            ? h('div', { style: { marginTop: '6px' } },
+              h('div', { style: style.sectionTitle }, t('backup.title')),
+              backupPanel.status === 'loading'
+                ? h('div', { style: style.muted }, t('backup.loading'))
+                : backupPanel.status === 'error'
+                  ? h('div', { style: { ...style.muted, ...style.error } },
+                    `${t('backup.failed')} (${backupPanel.error})`)
+                  : (backupPanel.items?.length ?? 0) === 0
+                    ? h('div', { style: style.muted }, t('backup.empty'))
+                    : backupPanel.items.map(item => h('div', { key: item.generation, style: style.row },
+                      h('span', { style: style.rowLabel },
+                        `${item.generation} · ${new Date(item.at).toLocaleString()}`
+                        + ` · ${formatBytes(item.size)}`),
+                      item.valid === true
+                        ? h('button', {
+                          type: 'button',
+                          style: restoringBackup === null ? style.copyButton : { ...style.copyButton, ...style.linkButtonBusy },
+                          disabled: restoringBackup !== null,
+                          onClick: () => { void restoreBackup(item.generation) },
+                        }, restoringBackup === item.generation ? '…' : t('backup.restore'))
+                        : h('span', { style: { ...style.muted, ...style.error } }, t('backup.invalid')),
+                    )),
+              backupPanel.message !== undefined
+                ? h('div', { style: { ...style.muted, marginTop: '2px' } }, backupPanel.message)
+                : null,
+            )
             : null,
           ),
           h('div', { style: style.footerRow },

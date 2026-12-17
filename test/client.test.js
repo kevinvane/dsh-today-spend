@@ -67,7 +67,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, isDay, openSessionSafely, dictionaries }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, isDay, formatBytes, openSessionSafely, dictionaries }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -433,6 +433,14 @@ test('opening a session degrades safely when the workspace service is missing or
   assert.equal(failed.ok, false)
   assert.equal(failed.reason, 'failed')
   assert.equal(failed.error, 'not found')
+})
+
+test('backup sizes format compactly', () => {
+  const { formatBytes } = helperClient()
+  assert.equal(formatBytes(512), '512 B')
+  assert.equal(formatBytes(2048), '2.0 KB')
+  assert.equal(formatBytes(1_572_864), '1.5 MB')
+  assert.equal(formatBytes(Number.NaN), '—')
 })
 
 test('Chinese and English dictionaries expose the same keys', () => {

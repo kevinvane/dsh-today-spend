@@ -343,6 +343,45 @@ export async function apply(ctx, config) {
     },
   }), 'today-spend: snapshot route')
 
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: `${ROUTE_PATH}/backups`,
+    methods: ['GET'],
+    async fetch() {
+      try {
+        return jsonResponse({ backups: await store.listBackups() })
+      } catch (error) {
+        ctx.logger?.warn?.('today-spend: backup list failed', error)
+        return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500)
+      }
+    },
+  }), 'today-spend: backup list route')
+
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: `${ROUTE_PATH}/backups/restore`,
+    methods: ['POST'],
+    requestBody: 'buffered',
+    async fetch(request) {
+      let generation
+      try {
+        const body = await request.json()
+        generation = typeof body?.generation === 'string' ? body.generation : undefined
+      } catch {
+        generation = undefined
+      }
+      if (generation === undefined) return jsonResponse({ error: 'missing backup generation' }, 400)
+      try {
+        const restored = await store.restoreBackup(generation)
+        void store.runScan(ctx.sessionQuery).catch(error => {
+          ctx.logger?.warn?.('today-spend: rescan after restore failed', error)
+        })
+        refreshMeta()
+        return jsonResponse({ ok: true, ...restored })
+      } catch (error) {
+        return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 400)
+      }
+    },
+  }), 'today-spend: backup restore route')
+
   ctx.effect(() => ctx.tools.register({
     name: 'today_spend',
     description: '读取今日（北京时间）的估算消耗，包含缓存与峰谷拆分、花费预测、最近一次调用、会话排行、预算和覆盖说明，按 DeepSeek 官方价格计算。',

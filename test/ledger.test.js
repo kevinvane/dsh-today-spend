@@ -667,3 +667,108 @@ test('trend crosses years, keeps at most six months, and ignores disabled budget
     assert.equal(snapshot.trend.overDays, 0)
   })
 })
+
+async function writeLedgerFile(filePath, data) {
+  await fs.writeFile(filePath, JSON.stringify({
+    version: 2,
+    liveSince: Date.now() - 86_400_000,
+    historyDays: 35,
+    updatedAt: Date.now(),
+    days: {},
+    cursors: {},
+    ...data,
+  }), 'utf8')
+}
+
+test('backup list is newest first, marks corrupt files, and restores whitelisted generations', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const store = new LedgerStore(storeOptions(filePath))
+    const dayStart = startOfBeijingDay(Date.now())
+    const day = beijingDate(dayStart)
+    store.addUsage(usage(dayStart + 10 * HOUR_MS, 'session-current'))
+    await store.flush()
+
+    await writeLedgerFile(`${filePath}.bak`, {
+      days: {
+        [day]: {
+          buckets: {
+            a: bucket({
+              sessions: { 'session-backup': true },
+              sessionUsage: {
+                'session-backup': {
+                  calls: 1,
+                  tokens: 1_100_000,
+                  inputTokens: 1_000_000,
+                  outputTokens: 100_000,
+                  lastTime: dayStart,
+                },
+              },
+            }),
+          },
+        },
+      },
+    })
+    await writeLedgerFile(`${filePath}.bak.1`, { days: { [day]: { buckets: { a: bucket() } } } })
+    await fs.writeFile(`${filePath}.bak.2`, '{broken', 'utf8')
+    const newest = new Date(Date.now() - 60_000)
+    const middle = new Date(Date.now() - 5 * 60_000)
+    const oldest = new Date(Date.now() - 10 * 60_000)
+    await fs.utimes(`${filePath}.bak`, newest, newest)
+    await fs.utimes(`${filePath}.bak.2`, middle, middle)
+    await fs.utimes(`${filePath}.bak.1`, oldest, oldest)
+
+    const listed = await store.listBackups()
+    assert.deepEqual(listed.map(item => item.generation), ['bak', 'bak.2', 'bak.1'])
+    assert.equal(listed[0].valid, true)
+    assert.equal(listed[0].days, 1)
+    assert.equal(listed[1].valid, false)
+    assert.equal(listed[2].valid, true)
+
+    const before = await fs.readFile(filePath, 'utf8')
+    await assert.rejects(() => store.restoreBackup('bak.2'), /not usable/)
+    await assert.rejects(() => store.restoreBackup('../ledger.json'), /invalid/)
+    await assert.rejects(() => store.restoreBackup('bak.9'), /invalid/)
+    await assert.rejects(() => store.restoreBackup('nope'), /invalid/)
+    assert.equal(await fs.readFile(filePath, 'utf8'), before)
+    assert.equal(store.snapshot(dayStart + 23 * HOUR_MS).ranges.today.topSessions[0].id, 'session-current')
+    assert.equal((await fs.readdir(dir)).some(name => name.includes('.pre-restore.')), false)
+
+    const result = await store.restoreBackup('bak')
+    assert.equal(result.generation, 'bak')
+    assert.equal(result.days, 1)
+    assert.equal(store.snapshot(dayStart + 23 * HOUR_MS).ranges.today.topSessions[0].id, 'session-backup')
+    const backups = await fs.readdir(dir)
+    const preservedName = backups.find(name => name.includes('.pre-restore.'))
+    assert.ok(preservedName !== undefined)
+    const preserved = await fs.readFile(path.join(dir, preservedName), 'utf8')
+    assert.ok(preserved.includes('session-current'))
+  })
+})
+
+test('restore flushes pending writes and is not overwritten by queued writes', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const store = new LedgerStore(storeOptions(filePath))
+    const dayStart = startOfBeijingDay(Date.now())
+    const day = beijingDate(dayStart)
+    store.addUsage(usage(dayStart + 9 * HOUR_MS, 'session-current'))
+    await store.flush()
+    await writeLedgerFile(`${filePath}.bak`, {
+      days: { [day]: { buckets: { a: bucket() } } },
+    })
+    store.addUsage(usage(dayStart + 11 * HOUR_MS, 'session-pending'))
+
+    const result = await store.restoreBackup('bak')
+    const preserved = await fs.readFile(result.preserved, 'utf8')
+    assert.ok(preserved.includes('session-pending'), 'pending event flushed before the safety copy')
+
+    store.addUsage(usage(dayStart + 12 * HOUR_MS, 'session-after'))
+    await store.flush()
+    const reloaded = new LedgerStore(storeOptions(filePath))
+    await reloaded.load()
+    const snapshot = reloaded.snapshot(dayStart + 23 * HOUR_MS)
+    assert.equal(snapshot.ranges.today.topSessions.some(session => session.id === 'session-pending'), false)
+    assert.equal(snapshot.ranges.today.totalCNY > 0, true)
+  })
+})

@@ -224,6 +224,94 @@ export class LedgerStore {
   }
 
   /**
+   * Resolve a rolling backup generation to its file path. Only `bak` and
+   * `bak.1` … `bak.4` are accepted; callers never supply a path.
+   * @param {string} generation - backup generation id.
+   * @returns {string | null} absolute path, or null when not allowed.
+   */
+  backupPath(generation) {
+    if (typeof generation !== 'string') return null
+    if (generation === 'bak') return `${this.filePath}.bak`
+    const match = /^bak\.(\d+)$/.exec(generation)
+    if (match === null) return null
+    const index = Number(match[1])
+    return index >= 1 && index < BACKUP_GENERATIONS ? `${this.filePath}.bak.${index}` : null
+  }
+
+  /**
+   * Describe the rolling backups that currently exist.
+   * @returns {Promise<Array<{ generation: string, at: number, size: number, valid: boolean, days: number }>>} newest first.
+   */
+  async listBackups() {
+    const items = []
+    for (let index = 0; index < BACKUP_GENERATIONS; index += 1) {
+      const generation = index === 0 ? 'bak' : `bak.${index}`
+      const file = this.backupPath(generation)
+      let stat
+      try {
+        stat = await fs.stat(file)
+      } catch {
+        continue
+      }
+      let valid = false
+      let days = 0
+      try {
+        const loaded = this.parseLedger(await fs.readFile(file, 'utf8'))
+        if (loaded.data !== undefined) {
+          valid = true
+          days = Object.keys(loaded.data.days).length
+        }
+      } catch {
+        // An unreadable backup is listed but cannot be restored.
+      }
+      items.push({ generation, at: stat.mtimeMs, size: stat.size, valid, days })
+    }
+    return items.sort((a, b) => b.at - a.at)
+  }
+
+  /**
+   * Restore one rolling backup. The current ledger is flushed and copied aside
+   * first; the replacement goes through the normal write chain so a queued
+   * write cannot overwrite it. A failed restore leaves memory untouched.
+   * @param {string} generation - `bak` or `bak.1` … `bak.4`.
+   * @returns {Promise<{ generation: string, preserved: string, days: number }>} restore result.
+   */
+  async restoreBackup(generation) {
+    const file = this.backupPath(generation)
+    if (file === null) throw new Error('invalid backup generation')
+    if (this.readOnly) throw new Error('ledger is read-only')
+    let text
+    try {
+      text = await fs.readFile(file, 'utf8')
+    } catch {
+      throw new Error('backup is not readable')
+    }
+    const loaded = this.parseLedger(text)
+    if (loaded.data === undefined) throw new Error('backup is not usable')
+
+    await this.flush()
+    const preserved = this.backupTarget('pre-restore')
+    const restoreWrite = this.writeChain.then(async () => {
+      try {
+        await fs.copyFile(this.filePath, preserved)
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw error
+      }
+      const temporary = `${this.filePath}.${process.pid}.restore.tmp`
+      await fs.writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 })
+      await fs.rename(temporary, this.filePath)
+    })
+    this.writeChain = restoreWrite.catch(() => {})
+    await restoreWrite
+
+    this.adopt(loaded.data)
+    this.restoredFrom = file
+    this.markDirty()
+    await this.persist()
+    return { generation, preserved, days: Object.keys(this.data.days).length }
+  }
+
+  /**
    * Try the rolling backups, newest first, after the live ledger is unusable.
    * @returns {Promise<{ data: object, path: string } | null>} first usable backup.
    */
