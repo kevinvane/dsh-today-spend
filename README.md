@@ -4,6 +4,8 @@
 
 插件同时注册两个 Agent 工具：`today_spend`（今日，兼容旧版返回结构）和 `spend_report`（可按 `today` / `week` / `month` 查询）。
 
+![今日消耗面板预览](docs/assets/preview.png)
+
 ## 功能亮点
 
 - 今日、7 天、本月、本会话和自定义日期范围统计，带每日柱状图和上一周期环比

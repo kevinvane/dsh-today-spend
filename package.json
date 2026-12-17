@@ -27,7 +27,8 @@
     "README.md",
     "CHANGELOG.md",
     "docs/USAGE.md",
-    "docs/CONFIGURATION.md"
+    "docs/CONFIGURATION.md",
+    "docs/assets/preview.png"
   ],
   "engines": {
     "dsh": "^0.3.0-rc.2"
