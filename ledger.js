@@ -212,6 +212,17 @@ export class LedgerStore {
     if (this.trim(Date.now())) this.markDirty()
   }
 
+  /** @returns {string[]} session ids seen in cursors or per-session usage. */
+  knownSessionIds() {
+    const ids = new Set(Object.keys(this.data.cursors ?? {}))
+    for (const entry of Object.values(this.data.days ?? {})) {
+      for (const bucket of Object.values(entry?.buckets ?? {})) {
+        for (const id of Object.keys(bucket?.sessionUsage ?? {})) ids.add(id)
+      }
+    }
+    return [...ids]
+  }
+
   /**
    * Try the rolling backups, newest first, after the live ledger is unusable.
    * @returns {Promise<{ data: object, path: string } | null>} first usable backup.

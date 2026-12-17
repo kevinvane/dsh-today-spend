@@ -10,6 +10,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import { LedgerStore } from './ledger.js'
+import { SessionMetaCache } from './session-meta.js'
 import { beijingDate, resolvePricing } from './pricing.js'
 
 export const name = 'today-spend'
@@ -114,6 +115,22 @@ function snapshotOptions(url) {
     options.to = to
   }
   return options
+}
+
+/**
+ * JSON response for one Host route.
+ * @param {unknown} body - response body.
+ * @param {number} [status] - HTTP status.
+ * @returns {Response} response with no-store caching.
+ */
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+    },
+  })
 }
 
 /** @param {number} amount - CNY amount. @returns {string} compact display text. */
@@ -298,6 +315,16 @@ export async function apply(ctx, config) {
     ctx.logger?.warn?.('today-spend: initial scan failed', error)
   }
   store.startScanLoop(ctx.sessionQuery)
+  const meta = new SessionMetaCache({ sessionQuery: ctx.sessionQuery, logger: ctx.logger })
+  const refreshMeta = () => {
+    void meta.refresh(store.knownSessionIds()).catch(error => {
+      ctx.logger?.warn?.('today-spend: session metadata refresh failed', error)
+    })
+  }
+  refreshMeta()
+  const metaTimer = setInterval(refreshMeta, 60_000)
+  metaTimer.unref?.()
+  ctx.effect(() => () => clearInterval(metaTimer), 'today-spend: session metadata')
   ctx.effect(() => () => store.dispose(), 'today-spend: ledger flush')
 
   ctx.effect(() => ctx.connection.fetch.register({
@@ -307,19 +334,11 @@ export async function apply(ctx, config) {
     async fetch(request) {
       try {
         const options = request === undefined ? {} : snapshotOptions(new URL(request.url))
-        return new Response(JSON.stringify(store.snapshot(Date.now(), options)), {
-          status: 200,
-          headers: {
-            'content-type': 'application/json; charset=utf-8',
-            'cache-control': 'no-store',
-          },
-        })
+        const snapshot = meta.decorateSnapshot(store.snapshot(Date.now(), options))
+        return jsonResponse(snapshot)
       } catch (error) {
         ctx.logger?.warn?.('today-spend: snapshot failed', error)
-        return new Response(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }), {
-          status: 500,
-          headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
-        })
+        return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500)
       }
     },
   }), 'today-spend: snapshot route')

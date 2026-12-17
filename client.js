@@ -19,6 +19,7 @@ window.__ModuleLoader__.load({
     const NOTIFY_MONTH_RETENTION_MONTHS = 13
     const EXPORT_REVOKE_MS = 30_000
     const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/
+    let uiWorkspace = null
 
     const dictionaries = {
       en: {
@@ -62,6 +63,10 @@ window.__ModuleLoader__.load({
         'session.copy': 'Copy session ID',
         'session.copied': 'Session ID copied',
         'session.empty': 'No usage in this session yet.',
+        'session.open': 'Open session',
+        'session.openFailed': 'Could not open this session; copy its ID instead.',
+        'session.project': 'Project',
+        'detail.project': 'Project',
         'detail.back': 'Back',
         'detail.title': 'Session details',
         'detail.open': 'Open session details',
@@ -169,6 +174,10 @@ window.__ModuleLoader__.load({
         'session.copy': '复制会话 ID',
         'session.copied': '已复制会话 ID',
         'session.empty': '本会话还没有用量。',
+        'session.open': '打开会话',
+        'session.openFailed': '无法打开该会话，请改用复制 ID。',
+        'session.project': '项目',
+        'detail.project': '项目',
         'detail.back': '返回',
         'detail.title': '会话明细',
         'detail.open': '打开会话明细',
@@ -937,6 +946,25 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Open one session through the optional DSH workspace service.
+     * @param {object | undefined} workspace - `ctx.get('uiWorkspace')` result.
+     * @param {string} id - session id.
+     * @returns {{ ok: boolean, reason?: 'unavailable' | 'invalid' | 'failed', error?: string }} outcome.
+     */
+    function openSessionSafely(workspace, id) {
+      if (workspace === null || workspace === undefined || typeof workspace.openSession !== 'function') {
+        return { ok: false, reason: 'unavailable' }
+      }
+      if (typeof id !== 'string' || id.length === 0) return { ok: false, reason: 'invalid' }
+      try {
+        workspace.openSession(id)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, reason: 'failed', error: error instanceof Error ? error.message : String(error) }
+      }
+    }
+
+    /**
      * Beijing calendar date of one instant, matching the Host's day buckets.
      * @param {number} time - epoch milliseconds.
      * @returns {string} YYYY-MM-DD.
@@ -1212,8 +1240,13 @@ window.__ModuleLoader__.load({
       const empty = !(detail.calls > 0)
       return h('div', null,
         back,
+        h('div', { style: { ...style.modelName, marginTop: '6px', fontSize: '13px' } },
+          detail.title !== undefined ? detail.title : detail.id.slice(0, 10)),
         h('div', { style: style.detailId },
           h('span', null, detail.id),
+          detail.project !== undefined
+            ? h('span', { style: style.muted }, `${t('detail.project')}: ${detail.project}`)
+            : null,
           h('button', {
             type: 'button',
             style: style.linkButton,
@@ -1302,6 +1335,7 @@ window.__ModuleLoader__.load({
       const [rangeTo, setRangeTo] = React.useState('')
       const [rangeError, setRangeError] = React.useState(false)
       const [exportPartial, setExportPartial] = React.useState(false)
+      const [sessionError, setSessionError] = React.useState(null)
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
       const cardRef = React.useRef(null)
@@ -1378,6 +1412,7 @@ window.__ModuleLoader__.load({
       const topSessions = Array.isArray(selected?.topSessions) ? selected.topSessions : []
       const daily = Array.isArray(value?.daily) ? value.daily : []
       const currentSession = value?.currentSession
+      const canOpenSession = uiWorkspace !== null && typeof uiWorkspace.openSession === 'function'
       const sessionForPeriod = period === 'session' ? undefined : currentSession?.[period]
       const sessionShare = sessionForPeriod !== undefined && (selected?.totalCNY ?? 0) > 0
         ? sessionForPeriod.totalCNY / selected.totalCNY
@@ -1553,6 +1588,11 @@ window.__ModuleLoader__.load({
         } catch {
           // Clipboard denial leaves the row unchanged.
         }
+      }
+
+      const openSession = id => {
+        const opened = openSessionSafely(uiWorkspace, id)
+        setSessionError(opened.ok ? null : id)
       }
 
       const requestRefresh = () => {
@@ -1790,6 +1830,9 @@ window.__ModuleLoader__.load({
             ? h('div', { style: { ...style.muted, ...style.error, marginTop: '6px' } },
               `${stale ? t('stale') : t('readError')}${result.error !== undefined ? ` (${result.error})` : ''}`)
             : null,
+          sessionError !== null
+            ? h('div', { style: { ...style.muted, ...style.error, marginTop: '4px' } }, t('session.openFailed'))
+            : null,
           hasDailyBudget || hasMonthlyBudget
             ? h('div', null,
               h('div', { style: style.sectionTitle }, t('section.budgets')),
@@ -1841,6 +1884,12 @@ window.__ModuleLoader__.load({
                 const id = typeof session.id === 'string' ? session.id : String(session.id)
                 const sessionModels = Array.isArray(session.models) ? session.models : []
                 const current = currentSession?.id === id
+                const label = typeof session.title === 'string' && session.title.length > 0
+                  ? session.title
+                  : id.slice(0, 10)
+                const project = typeof session.project === 'string' && session.project.length > 0
+                  ? `${session.project} · `
+                  : ''
                 return h('div', { key: id, style: style.sessionRow },
                   h('div', {
                     role: 'button',
@@ -1856,14 +1905,27 @@ window.__ModuleLoader__.load({
                   },
                     h('div', { style: style.row },
                       h('span', { style: current ? { ...style.modelName, color: 'var(--dsw-alias-brand-primary)' } : style.modelName },
-                        id.slice(0, 10) + (current ? ` · ${t('session.current')}` : '')),
+                        label + (current ? ` · ${t('session.current')}` : '')),
                       h('span', { style: style.rowValue }, session.costCNY > 0 ? money(session.costCNY) : '—')),
                     h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
-                      t('session.meta', { calls: String(session.calls), tokens: tokens(session.tokens) })
+                      project
+                      + t('session.meta', { calls: String(session.calls), tokens: tokens(session.tokens) })
                       + (sessionModels.length > 0 ? ` · ${sessionModels.map(modelLabel).join(' / ')}` : '')
                       + (session.share > 0 ? ` · ${t('session.share', { percent: percent(session.share) })}` : '')
                       + ` · ${relativeTime(session.lastTime, t)}`),
                   ),
+                  canOpenSession
+                    ? h('button', {
+                      type: 'button',
+                      style: style.copyButton,
+                      title: t('session.open'),
+                      'aria-label': t('session.open'),
+                      onClick: event => {
+                        event.stopPropagation()
+                        openSession(id)
+                      },
+                    }, '↗')
+                    : null,
                   h('button', {
                     type: 'button',
                     style: style.copyButton,
@@ -1938,6 +2000,11 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
+        try {
+          uiWorkspace = typeof ctx.get === 'function' ? ctx.get('uiWorkspace') ?? null : null
+        } catch {
+          uiWorkspace = null
+        }
         ctx.effect(
           () => ctx.locale.register(NS, dictionaries),
           'today-spend: dictionaries',

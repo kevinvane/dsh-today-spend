@@ -67,7 +67,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, isDay, dictionaries }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, isDay, openSessionSafely, dictionaries }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -326,6 +326,8 @@ test('notification flags round-trip through localStorage', () => {
   assert.deepEqual({ ...readNotified('2026-12-15') }, {})
   writeNotified('2026-12-15', { 'daily:warn': true })
   assert.deepEqual({ ...readNotified('2026-12-15') }, { 'daily:warn': true })
+  writeNotified('2026-12-15', { ...readNotified('2026-12-15'), spike: true })
+  assert.deepEqual({ ...readNotified('2026-12-15') }, { 'daily:warn': true, spike: true })
   storage.setItem('today-spend:notified:2026-12-16', 'not json')
   assert.deepEqual({ ...readNotified('2026-12-16') }, {})
 
@@ -372,6 +374,27 @@ test('daily and monthly budgets produce independent notifications', () => {
     },
   })
   assert.deepEqual([...monthlyOnly.map(item => item.key)], ['monthly:warn'])
+})
+
+test('opening a session degrades safely when the workspace service is missing or throws', () => {
+  const { openSessionSafely } = helperClient()
+  assert.deepEqual({ ...openSessionSafely(undefined, 'session-a') }, { ok: false, reason: 'unavailable' })
+  assert.deepEqual({ ...openSessionSafely({}, 'session-a') }, { ok: false, reason: 'unavailable' })
+  assert.deepEqual({ ...openSessionSafely({ openSession() {} }, '') }, { ok: false, reason: 'invalid' })
+
+  const opened = []
+  const ok = openSessionSafely({ openSession(id) { opened.push(id) } }, 'session-a')
+  assert.deepEqual({ ...ok }, { ok: true })
+  assert.deepEqual(opened, ['session-a'])
+
+  const failed = openSessionSafely({
+    openSession() {
+      throw new Error('not found')
+    },
+  }, 'session-missing')
+  assert.equal(failed.ok, false)
+  assert.equal(failed.reason, 'failed')
+  assert.equal(failed.error, 'not found')
 })
 
 test('Chinese and English dictionaries expose the same keys', () => {
