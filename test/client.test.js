@@ -67,7 +67,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, isDay, formatBytes, openSessionSafely, dictionaries }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -443,9 +443,311 @@ test('backup sizes format compactly', () => {
   assert.equal(formatBytes(Number.NaN), '—')
 })
 
+function translated(dictionary, key, params = {}) {
+  let text = dictionary[key] ?? key
+  for (const [name, value] of Object.entries(params)) {
+    text = text.split(`{${name}}`).join(value)
+  }
+  return text
+}
+
+test('Beijing clock and boundary labels ignore the host timezone', () => {
+  const { beijingClock, formatBeijingBoundary, dictionaries } = helperClient()
+  const zh = (key, params) => translated(dictionaries.zh, key, params)
+  const en = (key, params) => translated(dictionaries.en, key, params)
+  const at = text => Date.parse(`${text}+08:00`)
+
+  assert.equal(beijingClock(Date.parse('2026-12-15T02:30:00Z')), '10:30')
+  assert.equal(beijingClock(Date.parse('2026-12-15T16:05:00Z')), '00:05')
+  assert.equal(beijingClock(Number.NaN), '')
+
+  assert.equal(formatBeijingBoundary(at('2026-12-15T12:00:00'), at('2026-12-15T10:30:00'), zh), '今天 12:00')
+  assert.equal(formatBeijingBoundary(at('2026-12-15T12:00:00'), at('2026-12-15T10:30:00'), en), 'today 12:00')
+  assert.equal(formatBeijingBoundary(at('2026-12-16T09:00:00'), at('2026-12-15T23:30:00'), zh), '明天 09:00')
+  assert.equal(formatBeijingBoundary(at('2026-12-16T09:00:00'), at('2026-12-15T23:30:00'), en), 'tomorrow 09:00')
+  assert.equal(formatBeijingBoundary(at('2026-12-21T09:00:00'), at('2026-12-18T19:00:00'), zh), '12月21日 09:00')
+  assert.equal(formatBeijingBoundary(at('2026-12-21T09:00:00'), at('2026-12-18T19:00:00'), en), '12/21 09:00')
+  assert.equal(formatBeijingBoundary(at('2027-01-04T09:00:00'), at('2026-12-31T19:00:00'), zh), '2027年1月4日 09:00')
+  assert.equal(formatBeijingBoundary(at('2027-01-04T09:00:00'), at('2026-12-31T19:00:00'), en), '2027/1/4 09:00')
+  assert.equal(formatBeijingBoundary(Number.NaN, at('2026-12-15T10:30:00'), zh), '')
+})
+
+test('duration formatting rounds up to minutes and rolls up to days', () => {
+  const { formatDuration, dictionaries } = helperClient()
+  const zh = (key, params) => translated(dictionaries.zh, key, params)
+  const en = (key, params) => translated(dictionaries.en, key, params)
+
+  assert.equal(formatDuration(59_999, zh), '不到 1 分钟')
+  assert.equal(formatDuration(59_999, en), '< 1 min')
+  assert.equal(formatDuration(60_000, zh), '1 分钟')
+  assert.equal(formatDuration(60_001, zh), '2 分钟')
+  assert.equal(formatDuration(59 * 60_000, en), '59 min')
+  assert.equal(formatDuration(4_800_000, zh), '1 小时 20 分钟')
+  assert.equal(formatDuration(4_800_000, en), '1 h 20 min')
+  assert.equal(formatDuration(4 * 3_600_000, zh), '4 小时')
+  assert.equal(formatDuration(23 * 3_600_000, en), '23 h')
+  assert.equal(formatDuration(24 * 3_600_000, zh), '1 天')
+  assert.equal(formatDuration(24 * 3_600_000, en), '1 d')
+  assert.equal(formatDuration(62 * 3_600_000, zh), '2 天 14 小时')
+  assert.equal(formatDuration(62 * 3_600_000, en), '2 d 14 h')
+  assert.equal(formatDuration(0, zh), '')
+  assert.equal(formatDuration(-1, zh), '')
+  assert.equal(formatDuration(Number.NaN, zh), '')
+})
+
+test('effective period flips locally at the boundary and ignores malformed fields', () => {
+  const { effectivePeriod, validNextPeriod, boundaryReloadKey } = helperClient()
+  const at = text => Date.parse(`${text}+08:00`)
+  const peak = {
+    period: 'peak',
+    nextPeriod: { at: at('2026-12-15T12:00:00'), period: 'offpeak' },
+  }
+
+  const beforeBoundary = effectivePeriod(peak, at('2026-12-15T11:59:59'))
+  assert.equal(beforeBoundary.period, 'peak')
+  assert.equal(beforeBoundary.switched, false)
+  assert.deepEqual({ ...beforeBoundary.boundary }, {
+    at: at('2026-12-15T12:00:00'), period: 'offpeak',
+  })
+  assert.deepEqual({ ...effectivePeriod(peak, at('2026-12-15T12:00:00')) }, {
+    period: 'offpeak', switched: true, boundary: null,
+  })
+  assert.deepEqual({ ...effectivePeriod(peak, at('2026-12-15T12:01:00')) }, {
+    period: 'offpeak', switched: true, boundary: null,
+  })
+  const offpeak = {
+    period: 'offpeak',
+    nextPeriod: { at: at('2026-12-15T14:00:00'), period: 'peak' },
+  }
+  assert.deepEqual({ ...effectivePeriod(offpeak, at('2026-12-15T14:00:00')) }, {
+    period: 'peak', switched: true, boundary: null,
+  })
+  assert.deepEqual({ ...effectivePeriod({ period: 'peak' }, at('2026-12-15T10:00:00')) }, {
+    period: 'peak', switched: false, boundary: null,
+  })
+  assert.deepEqual({ ...effectivePeriod({ period: 'peak', nextPeriod: { at: Number.NaN, period: 'offpeak' } }, at('2026-12-15T10:00:00')) }, {
+    period: 'peak', switched: false, boundary: null,
+  })
+  assert.deepEqual({ ...effectivePeriod(undefined, at('2026-12-15T10:00:00')) }, {
+    period: 'offpeak', switched: false, boundary: null,
+  })
+
+  assert.equal(validNextPeriod(null), null)
+  assert.equal(validNextPeriod({ at: 1, period: 'other' }), null)
+  assert.equal(validNextPeriod({ at: Number.NaN, period: 'peak' }), null)
+  assert.deepEqual({ ...validNextPeriod({ at: 5, period: 'peak', extra: true }) }, { at: 5, period: 'peak' })
+
+  const boundary = { nextPeriod: { at: 100, period: 'offpeak' } }
+  assert.equal(boundaryReloadKey(boundary, 99), null)
+  assert.equal(boundaryReloadKey(boundary, 100), 100)
+  assert.equal(boundaryReloadKey(boundary, 101), 100)
+  assert.equal(boundaryReloadKey(boundary, Number.NaN), null)
+  assert.equal(boundaryReloadKey({}, 101), null)
+})
+
+test('period notices follow peakMultiplier, Beijing boundaries and off-peak next peak', () => {
+  const { periodNotice, dictionaries } = helperClient()
+  const zh = (key, params) => translated(dictionaries.zh, key, params)
+  const en = (key, params) => translated(dictionaries.en, key, params)
+  const at = text => Date.parse(`${text}+08:00`)
+  const now = at('2026-12-15T10:30:00')
+  const peakAt = text => ({
+    period: 'peak',
+    peakMultiplier: 2,
+    nextPeriod: { at: at(text), period: 'offpeak' },
+  })
+  const offpeak = {
+    period: 'offpeak',
+    peakMultiplier: 2,
+    nextPeriod: { at: at('2026-12-18T09:00:00'), period: 'peak' },
+  }
+  const offpeakNow = at('2026-12-17T19:00:00')
+
+  assert.deepEqual({ ...periodNotice(peakAt('2026-12-15T12:00:00'), now, zh) }, {
+    period: 'peak',
+    switched: false,
+    text: '高峰为空闲价的 2 倍 · 1 小时 30 分钟后恢复空闲价（今天 12:00，北京时间）',
+  })
+  assert.deepEqual({ ...periodNotice(peakAt('2026-12-15T12:00:00'), now, en) }, {
+    period: 'peak',
+    switched: false,
+    text: 'Peak is 2× off-peak · back to off-peak in 1 h 30 min (today 12:00 Beijing time)',
+  })
+  for (const multiplier of [1.5, 3, 0.5]) {
+    const text = periodNotice({ ...peakAt('2026-12-15T12:00:00'), peakMultiplier: multiplier }, now, zh).text
+    assert.ok(text.includes(`高峰为空闲价的 ${multiplier} 倍`), `${multiplier} shown`)
+    assert.ok(!text.includes('减半'), 'no hard-coded half price')
+  }
+  assert.equal(
+    periodNotice({ ...peakAt('2026-12-15T12:00:00'), peakMultiplier: 1 }, now, zh).text,
+    '已配置为 1 倍，与空闲同价 · 1 小时 30 分钟后恢复空闲价（今天 12:00，北京时间）',
+  )
+  assert.equal(
+    periodNotice({ ...peakAt('2026-12-15T12:00:00'), peakMultiplier: 1 }, now, en).text,
+    'Configured at 1× — same price as off-peak · back to off-peak in 1 h 30 min (today 12:00 Beijing time)',
+  )
+  assert.equal(
+    periodNotice({ ...peakAt('2026-12-15T12:00:00'), peakMultiplier: undefined }, now, zh).text,
+    '1 小时 30 分钟后恢复空闲价（今天 12:00，北京时间）',
+  )
+  assert.equal(
+    periodNotice({ period: 'peak', peakMultiplier: 2 }, now, zh).text,
+    '高峰为空闲价的 2 倍',
+  )
+  assert.equal(
+    periodNotice({ period: 'peak', peakMultiplier: 2, nextPeriod: { at: Number.NaN, period: 'offpeak' } }, now, zh).text,
+    '高峰为空闲价的 2 倍',
+  )
+
+  assert.equal(
+    periodNotice(offpeak, offpeakNow, zh).text,
+    '下次高峰：明天 09:00（北京时间，14 小时后） · 高峰为空闲价的 2 倍',
+  )
+  assert.equal(
+    periodNotice(offpeak, offpeakNow, en).text,
+    'Next peak: tomorrow 09:00 (Beijing time, in 14 h) · Peak is 2× off-peak',
+  )
+  assert.equal(
+    periodNotice({ ...offpeak, nextPeriod: { at: at('2026-12-21T09:00:00'), period: 'peak' } }, at('2026-12-18T19:00:00'), zh).text,
+    '下次高峰：12月21日 09:00（北京时间，2 天 14 小时后） · 高峰为空闲价的 2 倍',
+  )
+  assert.equal(
+    periodNotice({ ...offpeak, peakMultiplier: 1 }, offpeakNow, zh).text,
+    '下次高峰：明天 09:00（北京时间，14 小时后）',
+  )
+  assert.equal(
+    periodNotice({ period: 'offpeak', peakMultiplier: 2 }, now, zh).text,
+    '',
+  )
+
+  assert.deepEqual({ ...periodNotice(peakAt('2026-12-15T12:00:00'), at('2026-12-15T12:00:00'), zh) }, {
+    period: 'offpeak',
+    switched: true,
+    text: '时段已切换，正在更新提示…',
+  })
+  assert.deepEqual({ ...periodNotice(offpeak, at('2026-12-18T09:00:00'), en) }, {
+    period: 'peak',
+    switched: true,
+    text: 'Period changed — updating the hint…',
+  })
+  assert.deepEqual({ ...periodNotice(undefined, now, zh) }, {
+    period: 'offpeak', switched: false, text: '',
+  })
+})
+
 test('Chinese and English dictionaries expose the same keys', () => {
   const { dictionaries } = helperClient()
   assert.deepEqual(Object.keys(dictionaries.en).sort(), Object.keys(dictionaries.zh).sort())
+})
+
+test('panel badge and hint follow the effective period color', () => {
+  const at = text => Date.parse(`${text}+08:00`)
+  const renderPanel = (value, nowMs) => {
+    const sandbox = loadClient({ notification: { permission: 'granted' } })
+    const fixed = { 0: { status: 'ready', value }, 1: true, 19: nowMs }
+    let stateIndex = 0
+    const React = {
+      createElement(type, props, ...children) {
+        return {
+          type,
+          props: props ?? {},
+          children: children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false),
+        }
+      },
+      useState(initial) {
+        const index = stateIndex
+        stateIndex += 1
+        const chosen = Object.hasOwn(fixed, index)
+          ? fixed[index]
+          : typeof initial === 'function' ? initial() : initial
+        return [chosen, () => {}]
+      },
+      useEffect() {},
+      useRef() { return { current: null } },
+    }
+    const module = sandbox.__definition.factory(name => {
+      if (name === 'react') return React
+      throw new Error(`unexpected require ${name}`)
+    })
+    let component
+    module.apply({
+      effect() {},
+      locale: { register() {} },
+      slots: {
+        inject(_name, callback) { callback() },
+        register(_definition, value) { component = value },
+      },
+    })
+    const { dictionaries } = sandbox.__helpers
+    const t = (key, params = {}) => translated(dictionaries.zh, key, params)
+    stateIndex = 0
+    return component({ t })
+  }
+  const textOf = node => (typeof node.children?.[0] === 'string' ? node.children.join('') : '')
+  const walk = (node, visit) => {
+    if (node === null || typeof node !== 'object') return
+    visit(node)
+    for (const child of node.children ?? []) walk(child, visit)
+  }
+  const colored = tree => {
+    const found = []
+    walk(tree, node => {
+      const color = node.props?.style?.color
+      if (typeof color === 'string' && node.type === 'span' && node.props?.style?.borderColor === color && typeof node.children?.[0] === 'string') {
+        found.push({ kind: 'badge', text: textOf(node), title: node.props.title, color })
+      }
+      if (typeof color === 'string' && node.type === 'div' && node.props?.style?.marginTop === '2px' && typeof node.children?.[0] === 'string') {
+        found.push({ kind: 'hint', text: textOf(node), color })
+      }
+    })
+    return found
+  }
+
+  const now = at('2026-12-15T10:30:00')
+  const peakTree = renderPanel({
+    ...snapshot,
+    period: 'peak',
+    peakMultiplier: 2,
+    nextPeriod: { at: at('2026-12-15T12:00:00'), period: 'offpeak' },
+  }, now)
+  const peak = colored(peakTree)
+  const peakBadge = peak.find(item => item.kind === 'badge')
+  const peakHint = peak.find(item => item.kind === 'hint')
+  assert.equal(peakBadge.text, '当前：高峰时段')
+  assert.equal(peakBadge.color, 'var(--dsw-alias-state-warn-primary)')
+  assert.ok(peakHint.text.includes('2 倍') && peakHint.text.includes('1 小时 30 分钟'))
+  assert.equal(peakHint.color, peakBadge.color)
+  assert.equal(peakBadge.title, `${peakBadge.text} · ${peakHint.text}`)
+
+  const offpeakTree = renderPanel({
+    ...snapshot,
+    period: 'offpeak',
+    peakMultiplier: 2,
+    nextPeriod: { at: at('2026-12-18T09:00:00'), period: 'peak' },
+  }, at('2026-12-17T19:00:00'))
+  const offpeak = colored(offpeakTree)
+  const offpeakBadge = offpeak.find(item => item.kind === 'badge')
+  const offpeakHint = offpeak.find(item => item.kind === 'hint')
+  assert.equal(offpeakBadge.text, '当前：空闲时段')
+  assert.equal(offpeakBadge.color, 'var(--dsw-alias-state-success-primary)')
+  assert.ok(offpeakHint.text.includes('明天 09:00') && offpeakHint.text.includes('14 小时'))
+  assert.equal(offpeakHint.color, offpeakBadge.color)
+
+  const switched = colored(renderPanel({
+    ...snapshot,
+    period: 'peak',
+    peakMultiplier: 2,
+    nextPeriod: { at: at('2026-12-15T12:00:00'), period: 'offpeak' },
+  }, at('2026-12-15T12:00:00')))
+  const switchedBadge = switched.find(item => item.kind === 'badge')
+  const switchedHint = switched.find(item => item.kind === 'hint')
+  assert.equal(switchedBadge.text, '当前：空闲时段')
+  assert.equal(switchedBadge.color, 'var(--dsw-alias-state-success-primary)')
+  assert.ok(switchedHint.text.includes('时段已切换'))
+  assert.ok(!switchedHint.text.includes('12:00'))
+  assert.equal(switchedHint.color, switchedBadge.color)
+
+  assert.doesNotThrow(() => renderPanel({ ...snapshot, ranges: {} }, now))
 })
 
 test('legacy callback permission API updates the panel state', () => {

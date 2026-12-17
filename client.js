@@ -114,8 +114,22 @@ window.__ModuleLoader__.load({
         'cache.rate': 'Cache {rate}',
         'stats.cache': 'Cache {rate} · saved {amount}',
         'stats.peak': 'Peak {peak} · off-peak {offpeak}',
-        'peak.hint': 'Peak now — off-peak is half price',
-        'peak.until': 'until {time}',
+        'peak.price': 'Peak is {multiplier}× off-peak',
+        'peak.samePrice': 'Configured at 1× — same price as off-peak',
+        'peak.countdown': 'back to off-peak in {duration} ({time} Beijing time)',
+        'offpeak.next': 'Next peak: {time} (Beijing time, in {duration})',
+        'period.switching': 'Period changed — updating the hint…',
+        'duration.lessThanMinute': '< 1 min',
+        'duration.minutes': '{count} min',
+        'duration.hours': '{count} h',
+        'duration.hoursMinutes': '{hours} h {minutes} min',
+        'duration.days': '{count} d',
+        'duration.daysHours': '{days} d {hours} h',
+        'time.today': 'today {time}',
+        'time.tomorrow': 'tomorrow {time}',
+        'time.monthDay': '{month}/{day}',
+        'time.yearMonthDay': '{year}/{month}/{day}',
+        'time.date': '{date} {time}',
         'forecast.day': 'Projected today {amount}',
         'forecast.month': 'Projected month {amount}',
         'forecast.over': 'over budget',
@@ -242,8 +256,22 @@ window.__ModuleLoader__.load({
         'cache.rate': '缓存 {rate}',
         'stats.cache': '缓存命中 {rate} · 省 {amount}',
         'stats.peak': '高峰 {peak} · 空闲 {offpeak}',
-        'peak.hint': '当前高峰，空闲时段单价减半',
-        'peak.until': '{time} 后恢复',
+        'peak.price': '高峰为空闲价的 {multiplier} 倍',
+        'peak.samePrice': '已配置为 1 倍，与空闲同价',
+        'peak.countdown': '{duration}后恢复空闲价（{time}，北京时间）',
+        'offpeak.next': '下次高峰：{time}（北京时间，{duration}后）',
+        'period.switching': '时段已切换，正在更新提示…',
+        'duration.lessThanMinute': '不到 1 分钟',
+        'duration.minutes': '{count} 分钟',
+        'duration.hours': '{count} 小时',
+        'duration.hoursMinutes': '{hours} 小时 {minutes} 分钟',
+        'duration.days': '{count} 天',
+        'duration.daysHours': '{days} 天 {hours} 小时',
+        'time.today': '今天 {time}',
+        'time.tomorrow': '明天 {time}',
+        'time.monthDay': '{month}月{day}日',
+        'time.yearMonthDay': '{year}年{month}月{day}日',
+        'time.date': '{date} {time}',
         'forecast.day': '今日预计 {amount}',
         'forecast.month': '本月预计 {amount}',
         'forecast.over': '超预算',
@@ -659,12 +687,158 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Format a wall-clock time for the peak countdown.
+     * Format a wall-clock time in Beijing time (UTC+8).
      * @param {number} time - epoch milliseconds.
-     * @returns {string} HH:MM.
+     * @returns {string} HH:MM, or empty string for invalid input.
      */
-    function clock(time) {
-      return new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    function beijingClock(time) {
+      if (!Number.isFinite(time)) return ''
+      const date = new Date(time + 8 * 60 * 60 * 1000)
+      if (!Number.isFinite(date.getTime())) return ''
+      return date.toISOString().slice(11, 16)
+    }
+
+    /**
+     * Validate and normalise one snapshot's next-period boundary.
+     * @param {unknown} next - raw `nextPeriod`.
+     * @returns {{ at: number, period: 'peak' | 'offpeak' } | null} valid boundary.
+     */
+    function validNextPeriod(next) {
+      if (next === null || typeof next !== 'object') return null
+      if (!Number.isFinite(next.at)) return null
+      if (next.period !== 'peak' && next.period !== 'offpeak') return null
+      return { at: next.at, period: next.period }
+    }
+
+    /**
+     * Format the next peak/off-peak boundary in Beijing time with a relative day
+     * label when it falls today or tomorrow.
+     * @param {number} at - epoch milliseconds of the boundary.
+     * @param {number} now - epoch milliseconds of now.
+     * @param {Function} t - translator.
+     * @returns {string} display text, or empty string for invalid input.
+     */
+    function formatBeijingBoundary(at, now, t) {
+      if (!Number.isFinite(at) || !Number.isFinite(now)) return ''
+      const time = beijingClock(at)
+      if (time === '') return ''
+      const atDay = beijingDate(at)
+      const nowDay = beijingDate(now)
+      const atNumber = Date.parse(`${atDay}T00:00:00Z`) / 86_400_000
+      const nowNumber = Date.parse(`${nowDay}T00:00:00Z`) / 86_400_000
+      const diff = Math.round(atNumber - nowNumber)
+      if (diff === 0) return t('time.today', { time })
+      if (diff === 1) return t('time.tomorrow', { time })
+      const [year, month, day] = atDay.split('-').map(Number)
+      const sameYear = atDay.slice(0, 4) === nowDay.slice(0, 4)
+      const date = sameYear
+        ? t('time.monthDay', { month: String(month), day: String(day) })
+        : t('time.yearMonthDay', { year: String(year), month: String(month), day: String(day) })
+      return t('time.date', { date, time })
+    }
+
+    /**
+     * Format a remaining duration, rounding up to the minute and omitting
+     * minutes once the value reaches a whole day.
+     * @param {number} ms - remaining milliseconds.
+     * @param {Function} t - translator.
+     * @returns {string} display text, or empty string for non-positive input.
+     */
+    function formatDuration(ms, t) {
+      if (!Number.isFinite(ms) || ms <= 0) return ''
+      if (ms < 60_000) return t('duration.lessThanMinute')
+      const totalMinutes = Math.ceil(ms / 60_000)
+      if (totalMinutes < 60) return t('duration.minutes', { count: String(totalMinutes) })
+      if (totalMinutes < 24 * 60) {
+        const hours = Math.floor(totalMinutes / 60)
+        const minutes = totalMinutes % 60
+        if (minutes === 0) return t('duration.hours', { count: String(hours) })
+        return t('duration.hoursMinutes', { hours: String(hours), minutes: String(minutes) })
+      }
+      const days = Math.floor(totalMinutes / (24 * 60))
+      const hours = Math.floor((totalMinutes % (24 * 60)) / 60)
+      if (hours === 0) return t('duration.days', { count: String(days) })
+      return t('duration.daysHours', { days: String(days), hours: String(hours) })
+    }
+
+    /**
+     * Resolve the effective period at one instant from the latest snapshot,
+     * flipping locally as soon as a known boundary is reached.
+     * @param {object | undefined} value - snapshot.
+     * @param {number} now - epoch milliseconds.
+     * @returns {{ period: 'peak' | 'offpeak', switched: boolean, boundary: { at: number, period: 'peak' | 'offpeak' } | null }} effective period.
+     */
+    function effectivePeriod(value, now) {
+      const base = value?.period === 'peak' ? 'peak' : 'offpeak'
+      const next = validNextPeriod(value?.nextPeriod)
+      if (next !== null && Number.isFinite(now) && now >= next.at) {
+        return { period: next.period, switched: true, boundary: null }
+      }
+      return { period: base, switched: false, boundary: next }
+    }
+
+    /**
+     * Key for a boundary that has just been crossed and still needs a refresh.
+     * @param {object | undefined} value - snapshot.
+     * @param {number} now - epoch milliseconds.
+     * @returns {number | null} overdue boundary timestamp, or null.
+     */
+    function boundaryReloadKey(value, now) {
+      const next = validNextPeriod(value?.nextPeriod)
+      if (next === null || !Number.isFinite(now) || now < next.at) return null
+      return next.at
+    }
+
+    /**
+     * Build the period badge/hint model from a snapshot and current time.
+     * Color is intentionally left to the renderer so it follows the effective
+     * period only: peak orange, off-peak green.
+     * @param {object | undefined} value - snapshot.
+     * @param {number} now - epoch milliseconds.
+     * @param {Function} t - translator.
+     * @returns {{ period: 'peak' | 'offpeak', switched: boolean, text: string }} notice model.
+     */
+    function periodNotice(value, now, t) {
+      const effective = effectivePeriod(value, now)
+      if (value === undefined || value === null) {
+        return { period: effective.period, switched: false, text: '' }
+      }
+      if (effective.switched) {
+        return { period: effective.period, switched: true, text: t('period.switching') }
+      }
+      const rawMultiplier = value.peakMultiplier
+      let multiplier = null
+      if (typeof rawMultiplier === 'number' && Number.isFinite(rawMultiplier) && rawMultiplier > 0) {
+        const rounded = Number(rawMultiplier.toFixed(2))
+        multiplier = rounded > 0 ? rounded : rawMultiplier
+      }
+      const boundary = effective.boundary
+      if (effective.period === 'peak') {
+        const parts = []
+        if (multiplier !== null) {
+          parts.push(multiplier === 1
+            ? t('peak.samePrice')
+            : t('peak.price', { multiplier: String(multiplier) }))
+        }
+        if (boundary !== null && boundary.period === 'offpeak' && Number.isFinite(now) && boundary.at > now) {
+          const duration = formatDuration(boundary.at - now, t)
+          const time = formatBeijingBoundary(boundary.at, now, t)
+          if (duration !== '' && time !== '') parts.push(t('peak.countdown', { duration, time }))
+        }
+        return { period: 'peak', switched: false, text: parts.join(' · ') }
+      }
+      if (boundary !== null && boundary.period === 'peak' && Number.isFinite(now) && boundary.at > now) {
+        const duration = formatDuration(boundary.at - now, t)
+        const time = formatBeijingBoundary(boundary.at, now, t)
+        if (duration !== '' && time !== '') {
+          const parts = [t('offpeak.next', { time, duration })]
+          if (multiplier !== null && multiplier !== 1) {
+            parts.push(t('peak.price', { multiplier: String(multiplier) }))
+          }
+          return { period: 'offpeak', switched: false, text: parts.join(' · ') }
+        }
+      }
+      return { period: 'offpeak', switched: false, text: '' }
     }
 
     /**
@@ -1550,9 +1724,11 @@ window.__ModuleLoader__.load({
       const [sessionError, setSessionError] = React.useState(null)
       const [backupPanel, setBackupPanel] = React.useState(null)
       const [restoringBackup, setRestoringBackup] = React.useState(null)
+      const [now, setNow] = React.useState(() => Date.now())
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
       const cardRef = React.useRef(null)
+      const boundaryReloadRef = React.useRef(null)
 
       React.useEffect(() => {
         const controller = new AbortController()
@@ -1565,7 +1741,10 @@ window.__ModuleLoader__.load({
               from: customRange?.from,
               to: customRange?.to,
             })
-            if (alive) setResult({ status: 'ready', value })
+            if (alive) {
+              setNow(Date.now())
+              setResult({ status: 'ready', value })
+            }
           } catch (error) {
             if (!alive || error?.name === 'AbortError') return
             setResult(previous => previous.status === 'ready'
@@ -1577,7 +1756,10 @@ window.__ModuleLoader__.load({
         }
         void load()
         const timer = setInterval(() => { void load() }, REFRESH_MS)
-        const onFocus = () => { void load() }
+        const onFocus = () => {
+          setNow(Date.now())
+          void load()
+        }
         window.addEventListener('focus', onFocus)
         return () => {
           alive = false
@@ -1586,6 +1768,37 @@ window.__ModuleLoader__.load({
           window.removeEventListener('focus', onFocus)
         }
       }, [attempt, sessionId, detailSession, customRange])
+
+      React.useEffect(() => {
+        if (!open) return undefined
+        setNow(Date.now())
+        boundaryReloadRef.current = null
+        const timer = window.setInterval(() => { setNow(Date.now()) }, 15_000)
+        return () => { clearInterval(timer) }
+      }, [open])
+
+      React.useEffect(() => {
+        if (!open || result.status !== 'ready') return undefined
+        const snapshot = result.value
+        const check = Date.now()
+        const overdue = boundaryReloadKey(snapshot, check)
+        if (overdue !== null) {
+          if (boundaryReloadRef.current === overdue) return undefined
+          boundaryReloadRef.current = overdue
+          setNow(check)
+          setAttempt(current => current + 1)
+          return undefined
+        }
+        const next = validNextPeriod(snapshot.nextPeriod)
+        if (next === null) return undefined
+        const timer = window.setTimeout(() => {
+          if (boundaryReloadRef.current === next.at) return
+          boundaryReloadRef.current = next.at
+          setNow(Date.now())
+          setAttempt(current => current + 1)
+        }, Math.max(0, next.at - check) + 250)
+        return () => { window.clearTimeout(timer) }
+      }, [open, result, now])
 
       React.useEffect(() => {
         if (!open || cardRef.current === null) return undefined
@@ -1636,8 +1849,16 @@ window.__ModuleLoader__.load({
       const dailyBudget = value?.budgets?.daily
       const monthlyBudget = value?.budgets?.monthly
       const forecast = value?.forecast
-      const nextPeriod = value?.nextPeriod
       const lastCall = value?.lastCall ?? null
+      const periodState = effectivePeriod(value, now)
+      const notice = periodNotice(value, now, t)
+      const periodColor = periodState.period === 'peak'
+        ? 'var(--dsw-alias-state-warn-primary)'
+        : 'var(--dsw-alias-state-success-primary)'
+      const periodBadgeText = t(periodState.period === 'peak' ? 'period.peak' : 'period.offpeak')
+      const periodBadgeTitle = notice.text === ''
+        ? periodBadgeText
+        : `${periodBadgeText} · ${notice.text}`
       const showCache = selected !== undefined && selected.cacheHitRate > 0
       const showPeak = selected !== undefined
         && ((selected.peak?.calls ?? 0) > 0 || (selected.offpeak?.calls ?? 0) > 0)
@@ -1977,7 +2198,10 @@ window.__ModuleLoader__.load({
             h('span', { style: style.title }, heading),
             value !== undefined
               ? h('div', { style: style.headActions },
-                h('span', { style: style.badge }, t(value.period === 'peak' ? 'period.peak' : 'period.offpeak')),
+                h('span', {
+                  style: { ...style.badge, color: periodColor, borderColor: periodColor },
+                  title: periodBadgeTitle,
+                }, periodBadgeText),
                 detailSession === null
                   ? h('button', {
                     type: 'button',
@@ -2095,12 +2319,9 @@ window.__ModuleLoader__.load({
               })}`
               + (sessionShare > 0 ? ` · ${t('session.share', { percent: percent(sessionShare) })}` : ''))
             : null,
-          value?.period === 'peak'
-            ? h('div', { style: { ...style.muted, ...style.warn, marginTop: '2px' } },
-              t('peak.hint')
-              + (nextPeriod?.period === 'offpeak'
-                ? ` · ${t('peak.until', { time: clock(nextPeriod.at) })}`
-                : ''))
+          notice.text !== ''
+            ? h('div', { style: { ...style.muted, color: periodColor, marginTop: '2px' } },
+              notice.text)
             : null,
           failed
             ? h('div', { style: { ...style.muted, ...style.error, marginTop: '6px' } },
