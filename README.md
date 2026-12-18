@@ -17,9 +17,49 @@
 
 ## 安装与启用
 
-1. 在 DSH profile 中安装并启用 `@local/today-spend`（本包通过根目录 `cordis.patch.yml` 声明插件行 `today-spend`）。
-2. 重启或重新加载 profile 后，输入框下方会出现「今日消耗 ≈¥0.30」；首次启用会按 `historyDays` 从会话日志回填历史。
-3. 点击条带展开面板；「刷新」可立即重算，条带每 30 秒自动更新，窗口重新获得焦点时也会更新。
+要求 DeepSeek Harness `^0.3.0-rc.2`。本包通过根目录 `cordis.patch.yml` 自动注册插件行 `today-spend`，安装并启用后无需手动添加插件行。
+
+### 从 GitHub 源码安装
+
+在 DSH Desktop 打开 **插件 → 添加插件**，输入以下地址，点击安装并启用：
+
+```text
+github:kevinvane/dsh-today-spend
+```
+
+也可以填写完整仓库地址 `https://github.com/kevinvane/dsh-today-spend`。命令行（`dsh web` 或自定义 profile）等价于：
+
+```bash
+dsh plugin --profile web add github:kevinvane/dsh-today-spend
+```
+
+> 桌面端 profile 由应用管理，请优先使用应用内「添加插件」；不要把 Desktop 插件装进 `web` profile。
+
+### 从 GitHub Release 压缩包安装
+
+下载或直接使用 Release 附件地址：
+
+```text
+https://github.com/kevinvane/dsh-today-spend/releases/download/v2.3.1/local-today-spend-2.3.1.tgz
+```
+
+在 **插件 → 添加插件** 中粘贴该地址，或执行：
+
+```bash
+dsh plugin --profile web add -w \
+  "https://github.com/kevinvane/dsh-today-spend/releases/download/v2.3.1/local-today-spend-2.3.1.tgz"
+```
+
+也可以先下载 `local-today-spend-2.3.1.tgz`，再在「添加插件」中填写该文件的绝对路径。
+
+### 启用后的效果
+
+1. 重启或重新加载 profile 后，输入框下方会出现「今日消耗 ≈¥0.30」；首次启用会按 `historyDays` 从会话日志回填历史。
+2. 点击条带展开面板；「刷新」可立即重算，条带每 30 秒自动更新，窗口重新获得焦点时也会更新。
+
+### 本地开发
+
+本机开发时，可在 profile 的 `package.json` 中以 `link:` 挂载工作区目录（本机桌面端当前即为此方式），或在「添加插件」中填写工作区的绝对路径。然后在 profile 的 `cordis.patch.yml` 中按需覆盖配置。
 
 ## 最小配置
 
