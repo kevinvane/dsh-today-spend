@@ -223,6 +223,7 @@ export class LedgerStore {
     this.persistPromise = null
     this.writeChain = Promise.resolve()
     this.disposed = false
+    this.stopping = false
     this.readOnly = false
   }
 
@@ -906,7 +907,7 @@ export class LedgerStore {
    * @returns {Promise<{ scanned: number, failed: number, skipped?: boolean }>} scan outcome.
    */
   async scan(sessionQuery) {
-    if (this.scanInFlight || this.disposed) {
+    if (this.scanInFlight || this.disposed || this.stopping) {
       return { scanned: 0, failed: this.lastScanFailed, skipped: true }
     }
     this.scanInFlight = true
@@ -929,7 +930,7 @@ export class LedgerStore {
       if (this.scanAbort === (controller ?? null)) this.scanAbort = null
       if (this.scanPromise === run) this.scanPromise = null
     }
-    if (this.scanPending && !this.disposed && !this.restoring) {
+    if (this.scanPending && !this.disposed && !this.stopping && !this.restoring) {
       this.scanPending = false
       void this.runScan(sessionQuery).catch(error => {
         this.logger?.warn?.('today-spend: queued scan failed', error)
@@ -1023,7 +1024,7 @@ export class LedgerStore {
    * @param {object} sessionQuery - Host session-query service.
    */
   requestScan(sessionQuery) {
-    if (this.disposed || sessionQuery === undefined) return
+    if (this.disposed || this.stopping || sessionQuery === undefined) return
     if (this.scanInFlight) {
       this.scanPending = true
       return
@@ -1039,7 +1040,7 @@ export class LedgerStore {
    * @param {object} sessionQuery - Host session-query service.
    */
   startScanLoop(sessionQuery) {
-    if (this.scanTimer !== null || sessionQuery === undefined) return
+    if (this.stopping || this.scanTimer !== null || sessionQuery === undefined) return
     this.scanTimer = setInterval(() => {
       void this.runScan(sessionQuery).catch(error => {
         this.logger?.warn?.('today-spend: periodic scan failed', error)
@@ -1184,12 +1185,14 @@ export class LedgerStore {
    */
   async dispose() {
     if (this.disposed) return
+    this.stopping = true
+    this.scanPending = false
     this.stopScanLoop()
     if (this.persistTimer !== null) {
       clearTimeout(this.persistTimer)
       this.persistTimer = null
     }
-    if (this.scanPromise !== null) {
+    while (this.scanPromise !== null) {
       try {
         await this.scanPromise
       } catch {

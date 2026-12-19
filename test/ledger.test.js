@@ -919,6 +919,49 @@ test('dispose waits for an in-flight scan, flushes its events, and ignores later
   })
 })
 
+test('dispose cancels a queued rescan instead of waiting only for the active scan', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const store = new LedgerStore(storeOptions(filePath))
+    const readStarted = deferred()
+    const releaseRead = deferred()
+    let listCalls = 0
+    let readCalls = 0
+    const sessionQuery = {
+      async listSessions() {
+        listCalls += 1
+        return [{ header: { id: 'session-scan' } }]
+      },
+      async readSession() {
+        readCalls += 1
+        readStarted.resolve()
+        return releaseRead.promise
+      },
+    }
+
+    const scanning = store.scan(sessionQuery)
+    await readStarted.promise
+    store.requestScan(sessionQuery)
+    assert.equal(store.scanPending, true, 'rescan is queued behind the active scan')
+    let disposed = false
+    const disposing = store.dispose().then(() => { disposed = true })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.equal(disposed, false, 'dispose still waits for the active scan')
+
+    releaseRead.resolve({ inheritedEventCount: 0, events: [] })
+    await scanning
+    await disposing
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.equal(disposed, true)
+    assert.equal(store.stopping, true)
+    assert.equal(store.scanPending, false)
+    assert.equal(store.scanInFlight, false)
+    assert.equal(store.scanPromise, null)
+    assert.equal(listCalls, 1, 'queued rescan never starts after dispose')
+    assert.equal(readCalls, 1)
+  })
+})
+
 test('restore buffers live-only usage and session events, then replays them once', async () => {
   await withTempDir(async dir => {
     const filePath = path.join(dir, 'ledger.json')
