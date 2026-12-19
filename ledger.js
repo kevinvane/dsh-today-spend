@@ -337,6 +337,31 @@ export class LedgerStore {
   }
 
   /**
+   * Session ids that still have usage in the retained ledger. A cursor for
+   * such a session cannot be dropped safely: a later scan would replay its
+   * events from the start and count the retained usage twice.
+   * @returns {Set<string>} session ids referenced by any retained bucket.
+   */
+  retainedSessionIds() {
+    const ids = new Set()
+    for (const entry of Object.values(this.data.days ?? {})) {
+      for (const bucket of Object.values(entry?.buckets ?? {})) {
+        if (bucket === null || typeof bucket !== 'object') continue
+        if (bucket.sessionUsage !== null && typeof bucket.sessionUsage === 'object') {
+          for (const id of Object.keys(bucket.sessionUsage)) ids.add(id)
+        }
+        const sessions = bucket.sessions
+        if (Array.isArray(sessions)) {
+          for (const id of sessions) if (typeof id === 'string' && id.length > 0) ids.add(id)
+        } else if (sessions !== null && typeof sessions === 'object') {
+          for (const id of Object.keys(sessions)) ids.add(id)
+        }
+      }
+    }
+    return ids
+  }
+
+  /**
    * Resolve a rolling backup generation to its file path. Only `bak` and
    * `bak.1` … `bak.4` are accepted; callers never supply a path.
    * @param {string} generation - backup generation id.
@@ -965,6 +990,20 @@ export class LedgerStore {
     }
     let failed = 0
     const list = Array.isArray(records) ? records : []
+    const listedIds = new Set()
+    for (const record of list) {
+      const id = record?.header?.id
+      if (typeof id === 'string' && id.length > 0) listedIds.add(id)
+    }
+    const retainedIds = this.retainedSessionIds()
+    let cursorsPruned = false
+    for (const id of Object.keys(this.data.cursors ?? {})) {
+      if (!listedIds.has(id) && !retainedIds.has(id)) {
+        delete this.data.cursors[id]
+        cursorsPruned = true
+      }
+    }
+    if (cursorsPruned) this.markDirty()
     await mapLimit(list, SCAN_CONCURRENCY, async record => {
       if (stale()) return
       const sessionId = record?.header?.id

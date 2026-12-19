@@ -1423,6 +1423,59 @@ test('unlisted sessions keep their cursor and do not double count when they retu
   })
 })
 
+test('prunes missing cursors only after their retained usage has aged out', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const dayStart = startOfBeijingDay(Date.now())
+    const store = new LedgerStore(storeOptions(filePath))
+    await store.load()
+    const emptyQuery = {
+      async listSessions() {
+        return []
+      },
+      async readSession() {
+        throw new Error('must not read an unlisted session')
+      },
+    }
+
+    store.data.cursors['session-never-used'] = 2
+    await store.scan(emptyQuery)
+    assert.equal(store.data.cursors['session-never-used'], undefined,
+      'a missing cursor with no retained usage is safe to drop')
+
+    await store.scan({
+      async listSessions() {
+        return [{ header: { id: 'session-retained' } }]
+      },
+      async readSession() {
+        return {
+          inheritedEventCount: 0,
+          events: [{
+            seq: 1,
+            time: dayStart + 10 * HOUR_MS,
+            type: 'assistant/message',
+            data: {
+              message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+              usage: { inputTokens: 1_000_000, outputTokens: 0 },
+            },
+          }],
+        }
+      },
+    })
+    assert.equal(store.data.cursors['session-retained'], 1)
+
+    await store.scan(emptyQuery)
+    assert.equal(store.data.cursors['session-retained'], 1,
+      'a missing cursor with retained usage stays to prevent double counting')
+
+    store.trim(Date.now() + 40 * DAY_MS)
+    assert.equal(store.data.days[beijingDate(dayStart)], undefined)
+    await store.scan(emptyQuery)
+    assert.equal(store.data.cursors['session-retained'], undefined,
+      'once the usage is outside retention the cursor can be collected')
+  })
+})
+
 test('restore rejects when the pre-restore flush fails and leaves memory untouched', async () => {
   await withTempDir(async dir => {
     const filePath = path.join(dir, 'ledger.json')
