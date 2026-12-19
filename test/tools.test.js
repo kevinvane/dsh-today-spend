@@ -132,8 +132,8 @@ test('tool text lists cache-write tokens when present and keeps the default word
     return { value, text }
   })
   assert.equal(withCacheWrite.value.cacheHitRate, 0.5)
-  assert.match(withCacheWrite.text, /输入 200\.0K、缓存命中 500\.0K、缓存写入 300\.0K、输出 100\.0K/)
-  assert.match(withCacheWrite.text, /共 1\.10M tokens/)
+  assert.match(withCacheWrite.text, /输入 200,000、缓存命中 500,000、缓存写入 300,000、输出 100,000/)
+  assert.match(withCacheWrite.text, /共 1,100,000 tokens/)
 
   const zero = await withTools({}, [assistantEvent({
     inputTokens: 500_000,
@@ -143,9 +143,26 @@ test('tool text lists cache-write tokens when present and keeps the default word
     const value = await tools.today_spend.execute()
     return tools.today_spend.output.render(undefined, value)[0].text
   })
-  assert.match(zero, /输入 500\.0K、缓存命中 500\.0K、输出 100\.0K/)
+  assert.match(zero, /输入 500,000、缓存命中 500,000、输出 100,000/)
   assert.doesNotMatch(zero, /缓存写入/)
   assert.match(zero, /金额按 DeepSeek 官方价格估算；已内置 2025–2027 年法定节假日与调休日历，可用 holidays \/ makeupWorkdays 覆盖。$/)
+})
+
+test('tool text token breakdown adds up to the displayed total', async () => {
+  const text = await withTools({}, [assistantEvent({
+    inputTokens: 1_234,
+    cacheReadTokens: 1_234,
+    outputTokens: 0,
+  })], async tools => {
+    const value = await tools.today_spend.execute()
+    return tools.today_spend.output.render(undefined, value)[0].text
+  })
+  const match = text.match(/共 ([\d,]+) tokens（输入 ([\d,]+)、缓存命中 ([\d,]+)、输出 ([\d,]+)）。/)
+  assert.ok(match, 'breakdown line exists')
+  const count = text => Number(text.replaceAll(',', ''))
+  assert.equal(count(match[1]), 2_468)
+  assert.equal(count(match[2]) + count(match[3]) + count(match[4]), count(match[1]))
+  assert.match(text, /共 2,468 tokens（输入 1,234、缓存命中 1,234、输出 0）。/)
 })
 
 test('tool descriptions and footer reflect configured prices and calendar', async () => {

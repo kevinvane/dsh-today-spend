@@ -148,6 +148,18 @@ function tokens(count) {
   return String(count)
 }
 
+/**
+ * Format an exact token count with thousands separators so displayed
+ * breakdown parts add up to the displayed total.
+ * @param {number} count - token count.
+ * @returns {string} grouped count text.
+ */
+function exactTokens(count) {
+  if (!Number.isFinite(count)) return '0'
+  const value = Math.max(0, Math.round(count))
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+}
+
 /** @param {string} purpose - stored purpose id. @returns {string} display label. */
 function purposeLabel(purpose) {
   return PURPOSE_LABELS[purpose] ?? purpose
@@ -312,10 +324,10 @@ function renderUsage(value, basisFooter = '金额按 DeepSeek 官方价格估算
       : `本月（${value.from} 至 ${value.to}，北京时间）`
   const lines = [
     `${heading}估算消耗：≈${money(value.totalCNY)}`,
-    `模型调用 ${value.calls} 次，共 ${tokens(value.totalTokens)} tokens`
-      + `（输入 ${tokens(value.inputTokens)}、缓存命中 ${tokens(value.cacheHitTokens)}`
-      + `${value.cacheWriteTokens > 0 ? `、缓存写入 ${tokens(value.cacheWriteTokens)}` : ''}`
-      + `、输出 ${tokens(value.outputTokens)}）。`,
+    `模型调用 ${value.calls} 次，共 ${exactTokens(value.totalTokens)} tokens`
+      + `（输入 ${exactTokens(value.inputTokens)}、缓存命中 ${exactTokens(value.cacheHitTokens)}`
+      + `${value.cacheWriteTokens > 0 ? `、缓存写入 ${exactTokens(value.cacheWriteTokens)}` : ''}`
+      + `、输出 ${exactTokens(value.outputTokens)}）。`,
   ]
   const purposes = (value.purposes ?? []).filter(purpose => purpose.calls > 0)
   if (purposes.length > 0) {
