@@ -1675,6 +1675,7 @@ export class LedgerStore {
       retention: { from: retentionFrom, days: this.historyDays },
       failedSessions: this.lastScanFailed,
       coverage: { liveSince: this.data.liveSince },
+      readOnly: this.readOnly === true,
       ranges,
       daily,
       trend,

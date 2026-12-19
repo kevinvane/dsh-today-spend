@@ -53,7 +53,9 @@ test('today_spend and spend_report include the v2.0.0 additions', async () => {
     await new Promise(resolve => setTimeout(resolve, 0))
 
     const today = await tools.today_spend.execute()
+    assert.equal(today.readOnly, false)
     const todayText = tools.today_spend.output.render(undefined, today)[0].text
+    assert.doesNotMatch(todayText, /只读模式/)
     assert.match(todayText, /按当前速度预测/)
     assert.match(todayText, /最近一次调用/)
     assert.match(todayText, /花费最高的会话/)
@@ -196,4 +198,69 @@ test('tool descriptions and footer reflect configured prices and calendar', asyn
   assert.match(customCalendar.reportDescription, /并应用配置的 holidays \/ makeupWorkdays 覆盖/)
   assert.match(customCalendar.todayText, /并应用配置的 holidays \/ makeupWorkdays 覆盖。/)
   assert.match(customCalendar.reportText, /并应用配置的 holidays \/ makeupWorkdays 覆盖。/)
+})
+
+test('read-only ledgers surface the warning in tool values, tool text, and snapshots', async t => {
+  if (process.platform === 'win32' || process.getuid?.() === 0) {
+    t.skip('needs a non-root POSIX user')
+    return
+  }
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'today-spend-tools-readonly-'))
+  const dir = path.join(home, 'storages', 'today-spend')
+  await fs.mkdir(dir, { recursive: true })
+  const ledgerPath = path.join(dir, 'ledger-test.json')
+  await fs.mkdir(ledgerPath)
+  await fs.chmod(dir, 0o500)
+  const tools = {}
+  const routes = []
+  const disposers = []
+  const ctx = {
+    get(name) {
+      return name === 'profileContext' ? { home, name: 'test' } : undefined
+    },
+    logger: { warn() {} },
+    effect(fn) {
+      const dispose = fn()
+      if (typeof dispose === 'function') disposers.push(dispose)
+    },
+    on() {
+      return () => {}
+    },
+    connection: {
+      fetch: {
+        register(route) {
+          routes.push(route)
+          return () => {}
+        },
+      },
+    },
+    tools: { register(definition) { tools[definition.name] = definition } },
+    sessionQuery: {
+      async listSessions() {
+        return []
+      },
+      async readSession() {
+        return { inheritedEventCount: 0, events: [] }
+      },
+    },
+  }
+  try {
+    await apply(ctx, {})
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const today = await tools.today_spend.execute()
+    assert.equal(today.readOnly, true)
+    const todayText = tools.today_spend.output.render(undefined, today)[0].text
+    assert.match(todayText, /只读模式：当前无法将账本写入磁盘，重启后本次新增数据会丢失。/)
+    const week = await tools.spend_report.execute({ period: 'week' })
+    assert.equal(week.readOnly, true)
+    const weekText = tools.spend_report.output.render(undefined, week)[0].text
+    assert.match(weekText, /只读模式/)
+    const snapshot = await routes[0].fetch(new Request('http://localhost/api/today-spend'))
+      .then(response => response.json())
+    assert.equal(snapshot.readOnly, true)
+  } finally {
+    await fs.chmod(dir, 0o700).catch(() => {})
+    for (const dispose of disposers.reverse()) await dispose()
+    await fs.rm(home, { recursive: true, force: true })
+  }
 })

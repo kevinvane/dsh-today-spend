@@ -186,6 +186,7 @@ function todayValue(snapshot) {
     lastCall: snapshot.lastCall,
     coverage: snapshot.coverage,
     failedSessions: snapshot.failedSessions,
+    readOnly: snapshot.readOnly === true,
   }
 }
 
@@ -212,6 +213,7 @@ function reportValue(snapshot, range) {
     lastCall: snapshot.lastCall,
     coverage: snapshot.coverage,
     failedSessions: snapshot.failedSessions,
+    readOnly: snapshot.readOnly === true,
   }
 }
 
@@ -338,6 +340,9 @@ function renderUsage(value, basisFooter = '金额按 DeepSeek 官方价格估算
   }
   if (value.coverage?.liveSince !== undefined) {
     lines.push(`自动审查、标题生成等不入会话日志的调用自 ${beijingDate(value.coverage.liveSince)} 起计入。`)
+  }
+  if (value.readOnly === true) {
+    lines.push('只读模式：当前无法将账本写入磁盘，重启后本次新增数据会丢失。')
   }
   lines.push(basisFooter)
   return lines.join('\n')

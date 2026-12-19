@@ -64,15 +64,15 @@ function fakeStorage(initial = {}) {
   }
 }
 
-function loadClient({ notification, storage } = {}) {
+function loadClient({ notification, storage, navigator, document } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
-    navigator: {},
-    document: { createElement: () => ({ style: {}, remove() {} }), body: { appendChild() {} } },
+    navigator: navigator ?? {},
+    document: document ?? { createElement: () => ({ style: {}, remove() {} }), body: { appendChild() {} } },
   }
   if (notification !== undefined) sandbox.Notification = notification
   if (storage !== undefined) {
@@ -820,8 +820,11 @@ test('legacy callback permission API updates the panel state', () => {
   assert.deepEqual(states.at(-1), [7, 'granted'])
 })
 
-function renderTodaySpend(snapshotValue, fixed = {}, { result, language = 'zh' } = {}) {
-  const sandbox = loadClient({ notification: { permission: 'default' } })
+function renderTodaySpend(snapshotValue, fixed = {}, { result, language = 'zh', storage } = {}) {
+  const sandbox = loadClient({
+    notification: { permission: 'default' },
+    ...(storage === undefined ? {} : { storage }),
+  })
   let stateIndex = 0
   const updates = []
   const effects = []
@@ -865,7 +868,69 @@ function renderTodaySpend(snapshotValue, fixed = {}, { result, language = 'zh' }
   const t = (key, params = {}) => translated(dictionaries[language], key, params)
   stateIndex = 0
   const tree = component({ t })
-  return { tree, updates, effects, t }
+  return { tree, updates, effects, t, sandbox }
+}
+
+function createPersistentHarness(getService, initialStates = {}) {
+  const sandbox = loadClient({ notification: { permission: 'default' } })
+  const states = { ...initialStates }
+  const refs = []
+  const updates = []
+  const effects = []
+  let stateIndex = 0
+  let refIndex = 0
+  const React = {
+    createElement(type, props, ...children) {
+      const flat = children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false)
+      if (typeof type === 'function') return type({ ...(props ?? {}), children: flat })
+      return { type, props: props ?? {}, children: flat }
+    },
+    useState(initial) {
+      const index = stateIndex
+      stateIndex += 1
+      if (!Object.hasOwn(states, index)) {
+        states[index] = typeof initial === 'function' ? initial() : initial
+      }
+      const setter = next => {
+        const value = typeof next === 'function' ? next(states[index]) : next
+        states[index] = value
+        updates.push([index, value])
+      }
+      return [states[index], setter]
+    },
+    useEffect(fn, deps) {
+      effects.push({ fn, deps })
+    },
+    useRef(initial) {
+      const index = refIndex
+      refIndex += 1
+      if (!Object.hasOwn(refs, index)) refs[index] = { current: initial }
+      return refs[index]
+    },
+  }
+  const module = sandbox.__definition.factory(name => {
+    if (name === 'react') return React
+    throw new Error(`unexpected require ${name}`)
+  })
+  let component
+  module.apply({
+    get: getService,
+    effect() {},
+    locale: { register() {} },
+    slots: {
+      inject(_name, callback) { callback() },
+      register(_definition, value) { component = value },
+    },
+  })
+  const { dictionaries } = sandbox.__helpers
+  const t = (key, params = {}) => translated(dictionaries.zh, key, params)
+  const render = () => {
+    stateIndex = 0
+    refIndex = 0
+    effects.length = 0
+    return component({ t })
+  }
+  return { render, states, refs, updates, effects, sandbox, t }
 }
 
 function nodeText(node) {
@@ -1259,4 +1324,367 @@ test('open-session button follows uiWorkspace appearing, being replaced, and dis
 
   workspace = undefined
   assert.equal(findOpen(), null, 'button hides when the service disappears')
+})
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+test('session row keyboard events ignore inner action buttons and keep row activation', () => {
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const rendered = renderTodaySpend(snapshot, {
+    0: { status: 'ready', value: snapshot },
+    1: true,
+    4: 'today',
+    19: now,
+  })
+  const row = findNode(rendered.tree, node => node.props?.role === 'button' && typeof node.props?.onKeyDown === 'function')
+  assert.ok(row, 'session row main is a button-like control')
+  assert.equal(findNode(row, node => node.type === 'button'), null, 'action buttons are not nested inside the row control')
+
+  const prevented = []
+  rendered.updates.length = 0
+  row.props.onKeyDown({
+    key: 'Enter',
+    target: row,
+    currentTarget: row,
+    preventDefault() { prevented.push('enter') },
+  })
+  assert.deepEqual(prevented, ['enter'])
+  assert.deepEqual(rendered.updates, [[9, 'session-1234567890']])
+
+  const copyButton = findNode(rendered.tree, node => node.type === 'button' && node.props?.title === '复制会话 ID')
+  assert.ok(copyButton, 'copy action exists')
+  for (const key of ['Enter', ' ']) {
+    const before = prevented.length
+    rendered.updates.length = 0
+    row.props.onKeyDown({
+      key,
+      target: copyButton,
+      currentTarget: row,
+      preventDefault() { prevented.push('inner') },
+    })
+    assert.equal(prevented.length, before, `inner ${key} is not intercepted by the row`)
+    assert.deepEqual(rendered.updates, [], `inner ${key} does not open details`)
+  }
+})
+
+test('read-only snapshots show a warning and disable backup restore', () => {
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const item = { generation: 'bak', at: now, size: 1024, valid: true }
+  const readOnlyValue = { ...snapshot, readOnly: true }
+  const readOnly = renderTodaySpend(readOnlyValue, {
+    0: { status: 'ready', value: readOnlyValue },
+    1: true,
+    4: 'today',
+    17: { status: 'ready', items: [item] },
+    19: now,
+  })
+  const readOnlyDialog = findNode(readOnly.tree, node => node.props?.role === 'dialog')
+  const readOnlyText = nodeText(readOnlyDialog)
+  assert.ok(readOnlyText.includes('只读模式：当前无法将用量写入账本，重启后本次新增数据会丢失。'))
+  assert.ok(readOnlyText.includes('只读模式下无法恢复备份。'))
+  const readOnlyRestore = findNode(readOnly.tree, node => node.type === 'button' && nodeText(node) === '恢复')
+  assert.ok(readOnlyRestore)
+  assert.equal(readOnlyRestore.props.disabled, true)
+
+  const normal = renderTodaySpend(snapshot, {
+    0: { status: 'ready', value: snapshot },
+    1: true,
+    4: 'today',
+    17: { status: 'ready', items: [item] },
+    19: now,
+  })
+  const normalDialog = findNode(normal.tree, node => node.props?.role === 'dialog')
+  const normalText = nodeText(normalDialog)
+  assert.ok(!normalText.includes('只读模式'))
+  assert.ok(!normalText.includes('无法恢复备份'))
+  const normalRestore = findNode(normal.tree, node => node.type === 'button' && nodeText(node) === '恢复')
+  assert.ok(normalRestore)
+  assert.equal(normalRestore.props.disabled, false)
+})
+
+test('boundary timer caps long delays and refreshes once per boundary timestamp', () => {
+  const start = Date.parse('2026-12-15T10:30:00+08:00')
+  const far = start + 3_000_000_000
+  const value = {
+    ...snapshot,
+    period: 'peak',
+    peakMultiplier: 2,
+    nextPeriod: { at: far, period: 'offpeak' },
+  }
+  const rendered = renderTodaySpend(value, {
+    0: { status: 'ready', value },
+    1: true,
+    4: 'today',
+    19: start,
+  })
+  let fakeNow = start
+  class FakeDate extends Date {
+    static now() { return fakeNow }
+  }
+  rendered.sandbox.Date = FakeDate
+  const timers = []
+  rendered.sandbox.window.setTimeout = (fn, delay) => {
+    timers.push({ fn, delay })
+    return timers.length
+  }
+  rendered.sandbox.window.clearTimeout = () => {}
+  const boundaryEffect = rendered.effects.find(effect => String(effect.fn).includes('boundaryReloadRef.current === next.at'))
+  assert.ok(boundaryEffect, 'boundary effect exists')
+  const cleanup = boundaryEffect.fn()
+  assert.equal(typeof cleanup, 'function')
+  assert.equal(timers.length, 1)
+  assert.ok(timers[0].delay > 0 && timers[0].delay <= 60_000, 'delay is capped at 60 seconds')
+  assert.ok(timers[0].delay < 2_147_483_648, 'delay stays below the browser timer ceiling')
+
+  rendered.updates.length = 0
+  timers[0].fn()
+  assert.ok(!rendered.updates.some(([index]) => index === 5), 'early tick does not refresh')
+  assert.ok(rendered.updates.some(([index]) => index === 19), 'early tick only updates the clock')
+
+  fakeNow = far
+  rendered.updates.length = 0
+  timers[0].fn()
+  assert.equal(rendered.updates.filter(([index]) => index === 5).length, 1)
+  assert.equal(boundaryEffect.fn(), undefined, 'same boundary is not scheduled again')
+  assert.equal(rendered.updates.filter(([index]) => index === 5).length, 1)
+})
+
+test('snapshot polling keeps the latest response when requests overlap', async () => {
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const rendered = renderTodaySpend(snapshot, {
+    0: { status: 'loading' },
+    1: true,
+    4: 'today',
+    19: now,
+  })
+  const calls = []
+  rendered.sandbox.AbortController = AbortController
+  rendered.sandbox.fetch = (url, options) => {
+    const gate = deferred()
+    calls.push({ url, options, gate })
+    return Promise.resolve({ ok: true, status: 200, json: () => gate.promise })
+  }
+  let intervalCallback
+  let focusCallback
+  rendered.sandbox.setInterval = callback => {
+    intervalCallback = callback
+    return 1
+  }
+  rendered.sandbox.clearInterval = () => {}
+  rendered.sandbox.window.setInterval = rendered.sandbox.setInterval
+  rendered.sandbox.window.clearInterval = rendered.sandbox.clearInterval
+  rendered.sandbox.window.addEventListener = (type, callback) => {
+    if (type === 'focus') focusCallback = callback
+  }
+  rendered.sandbox.window.removeEventListener = () => {}
+
+  const loadEffect = rendered.effects.find(effect => String(effect.fn).includes('readSnapshot(controller.signal'))
+  assert.ok(loadEffect, 'snapshot effect exists')
+  const cleanup = loadEffect.fn()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(calls.length, 1)
+
+  intervalCallback()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(calls.length, 2, 'polling starts a second request')
+  focusCallback()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(calls.length, 3, 'focus starts a third request')
+
+  const latest = {
+    ...snapshot,
+    ranges: {
+      ...snapshot.ranges,
+      today: { ...snapshot.ranges.today, totalCNY: 42 },
+    },
+  }
+  calls[2].gate.resolve(latest)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  calls[1].gate.resolve({ ...latest, ranges: { ...latest.ranges, today: { ...latest.ranges.today, totalCNY: 21 } } })
+  calls[0].gate.resolve(snapshot)
+  await new Promise(resolve => setTimeout(resolve, 0))
+
+  const results = rendered.updates.filter(([index]) => index === 0)
+  assert.equal(results.length, 1, 'only the latest response is applied')
+  assert.equal(results[0][1].value.ranges.today.totalCNY, 42)
+  cleanup()
+})
+
+test('backup list responses are ignored after the panel closes or unmounts', async () => {
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const harness = createPersistentHarness(() => undefined, {
+    0: { status: 'ready', value: snapshot },
+    1: true,
+    4: 'today',
+    17: null,
+    19: now,
+  })
+  const calls = []
+  harness.sandbox.AbortController = AbortController
+  harness.sandbox.fetch = (url, options) => {
+    const gate = deferred()
+    calls.push({ url, options, gate })
+    return Promise.resolve({ ok: true, status: 200, json: () => gate.promise })
+  }
+
+  let tree = harness.render()
+  const openButton = findNode(tree, node => node.type === 'button' && nodeText(node) === '账本备份')
+  assert.ok(openButton)
+  openButton.props.onClick()
+  assert.equal(calls.length, 1)
+  assert.equal(harness.states[17].status, 'loading')
+  assert.deepEqual([...harness.states[17].items], [])
+
+  tree = harness.render()
+  const closeButton = findNode(tree, node => node.type === 'button' && nodeText(node) === '账本备份')
+  assert.ok(closeButton)
+  closeButton.props.onClick()
+  assert.equal(harness.states[17], null, 'panel closes')
+  calls[0].gate.resolve({ backups: [{ generation: 'bak', at: now, size: 10, valid: true }] })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(harness.states[17], null, 'late list response does not reopen the panel')
+
+  tree = harness.render()
+  const reopen = findNode(tree, node => node.type === 'button' && nodeText(node) === '账本备份')
+  reopen.props.onClick()
+  assert.equal(calls.length, 2)
+  const unmountEffect = harness.effects.find(effect => String(effect.fn).includes('backupSeqRef.current += 1'))
+  assert.ok(unmountEffect)
+  const cleanup = unmountEffect.fn()
+  assert.equal(typeof cleanup, 'function')
+  const panelUpdatesBefore = harness.updates.filter(([index]) => index === 17).length
+  cleanup()
+  calls[1].gate.resolve({ backups: [] })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(harness.updates.filter(([index]) => index === 17).length, panelUpdatesBefore, 'late list response after unmount is ignored')
+})
+
+test('notification history is pruned on load even without pending notifications', () => {
+  const storage = fakeStorage({
+    'today-spend:notified:2000-01-01': '{"warn":true}',
+    'today-spend:notified-month:2000-01': '{"warn":true}',
+    'today-spend:notified:2099-01-01': '{}',
+    'today-spend:notified-month:2099-01': '{}',
+  })
+  const rendered = renderTodaySpend(snapshot, {
+    0: { status: 'ready', value: snapshot },
+    1: false,
+    4: 'today',
+    19: Date.now(),
+  }, { storage })
+  const notifyEffect = rendered.effects.find(effect => (
+    String(effect.fn).includes('notificationsFor(value)') && String(effect.fn).includes('pruneNotified()')
+  ))
+  assert.ok(notifyEffect, 'notification effect exists')
+  notifyEffect.fn()
+  assert.equal(storage.getItem('today-spend:notified:2000-01-01'), null)
+  assert.equal(storage.getItem('today-spend:notified-month:2000-01'), null)
+  assert.equal(storage.getItem('today-spend:notified:2099-01-01'), '{}')
+  assert.equal(storage.getItem('today-spend:notified-month:2099-01'), '{}')
+})
+
+test('clipboard failures fall back to the textarea path and surface only when both fail', async () => {
+  let clipboardCalls = 0
+  const area = {
+    value: '',
+    style: {},
+    focused: 0,
+    selected: 0,
+    removed: 0,
+    focus() { this.focused += 1 },
+    select() { this.selected += 1 },
+    remove() { this.removed += 1 },
+  }
+  const appended = []
+  let execCalls = 0
+  let execResult = true
+  const document = {
+    createElement(tag) {
+      assert.equal(tag, 'textarea')
+      return area
+    },
+    body: { appendChild(node) { appended.push(node) } },
+    execCommand(command) {
+      execCalls += 1
+      assert.equal(command, 'copy')
+      return execResult
+    },
+  }
+  const navigator = {
+    clipboard: {
+      async writeText() {
+        clipboardCalls += 1
+        throw new Error('denied')
+      },
+    },
+  }
+  const { copyText } = helperClient({ document, navigator })
+  await copyText('ledger report')
+  assert.equal(clipboardCalls, 1)
+  assert.equal(execCalls, 1)
+  assert.equal(area.focused, 1)
+  assert.equal(area.selected, 1)
+  assert.equal(area.value, 'ledger report')
+  assert.deepEqual(appended, [area])
+  assert.equal(area.removed, 1)
+
+  execResult = false
+  const failingArea = { value: '', style: {}, select() {}, remove() {} }
+  const { copyText: copyFailing } = helperClient({
+    document: {
+      createElement: () => failingArea,
+      body: { appendChild() {} },
+      execCommand: () => false,
+    },
+    navigator,
+  })
+  await assert.rejects(() => copyFailing('bad'), /copy failed/)
+})
+
+test('monthly budget trend exposes a text equivalent for every month', () => {
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const value = {
+    ...snapshot,
+    trend: {
+      from: '2026-11-01',
+      to: '2026-12-15',
+      limitCNY: 5,
+      averageCNY: 2,
+      overDays: 2,
+      months: [
+        { month: '2026-11', totalCNY: 10, overDays: 2, days: 30, partial: false },
+        { month: '2026-12', totalCNY: 4, overDays: 0, days: 15, partial: false, current: true },
+      ],
+    },
+  }
+  const zh = renderTodaySpend(value, {
+    0: { status: 'ready', value },
+    1: true,
+    4: 'month',
+    19: now,
+  })
+  const zhList = findNode(zh.tree, node => node.props?.role === 'list' && node.props?.['aria-label'] === '月度预算趋势')
+  assert.ok(zhList, 'Chinese trend list rendered')
+  const zhText = nodeText(zhList)
+  assert.ok(zhText.includes('2026-11：¥10.00 · 2 天超预算'))
+  assert.ok(zhText.includes('2026-12：¥4.00 · 0 天超预算'))
+
+  const en = renderTodaySpend(value, {
+    0: { status: 'ready', value },
+    1: true,
+    4: 'month',
+    19: now,
+  }, { language: 'en' })
+  const enList = findNode(en.tree, node => node.props?.role === 'list' && node.props?.['aria-label'] === 'Monthly budget trend')
+  assert.ok(enList, 'English trend list rendered')
+  assert.ok(nodeText(enList).includes('2026-11: ¥10.00 · 2 days over budget'))
+  assert.ok(nodeText(enList).includes('2026-12: ¥4.00 · 0 days over budget'))
 })

@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
     const NOTIFY_RETENTION_DAYS = 7
     const NOTIFY_MONTH_RETENTION_MONTHS = 13
     const EXPORT_REVOKE_MS = 30_000
+    const BOUNDARY_TIMER_MAX_MS = 60_000
     const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/
     let readWorkspace = () => null
 
@@ -80,6 +81,8 @@ window.__ModuleLoader__.load({
         'detail.share': '{percent} of all history',
         'export.partial': 'Export used the compact view; some sessions may be missing.',
         'trend.title': 'Budget trend',
+        'trend.chart': 'Monthly budget trend',
+        'trend.month': '{month}: {amount} · {count} days over budget',
         'trend.average': 'Avg {amount}/day',
         'trend.overDays': '{count} days over budget',
         'trend.partial': 'Showing history since {date}; earlier months are not shown.',
@@ -167,6 +170,8 @@ window.__ModuleLoader__.load({
         'failedLogs': '{count} session logs could not be read; the amount may be low.',
         'coverage.liveSince': 'Calls outside session logs (auto-review, titles, …) are counted from {date}.',
         'readError': 'Could not read spend.',
+        'readOnly.warning': 'Read-only mode: the ledger cannot be saved, so usage collected now will be lost after restart.',
+        'readOnly.restoreUnavailable': 'Backups cannot be restored while the ledger is read-only.',
       },
       zh: {
         'label': '今日消耗',
@@ -226,6 +231,8 @@ window.__ModuleLoader__.load({
         'detail.share': '占历史总消耗 {percent}',
         'export.partial': '导出使用了精简数据，可能缺少部分会话。',
         'trend.title': '预算趋势',
+        'trend.chart': '月度预算趋势',
+        'trend.month': '{month}：{amount} · {count} 天超预算',
         'trend.average': '日均 {amount}',
         'trend.overDays': '{count} 天超日预算',
         'trend.partial': '仅显示 {date} 以来的记录，更早月份未显示。',
@@ -313,6 +320,8 @@ window.__ModuleLoader__.load({
         'failedLogs': '{count} 个会话日志读取失败，金额可能偏低。',
         'coverage.liveSince': '自动审查、标题生成等会话外调用自 {date} 起计入。',
         'readError': '用量读取失败。',
+        'readOnly.warning': '只读模式：当前无法将用量写入账本，重启后本次新增数据会丢失。',
+        'readOnly.restoreUnavailable': '只读模式下无法恢复备份。',
       },
     }
 
@@ -659,6 +668,16 @@ window.__ModuleLoader__.load({
       linkButtonBusy: { opacity: 0.55, cursor: 'default' },
       error: { color: 'var(--dsw-alias-state-error-primary)' },
       warn: { color: 'var(--dsw-alias-state-warn-primary)' },
+      readOnlyBanner: {
+        marginTop: '8px',
+        padding: '6px 8px',
+        border: '0.5px solid var(--dsw-alias-state-warn-primary)',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        color: 'var(--dsw-alias-state-warn-primary)',
+        fontSize: '11px',
+        lineHeight: '16px',
+      },
       brand: { color: 'var(--dsw-alias-brand-primary)' },
     }
 
@@ -1286,18 +1305,26 @@ window.__ModuleLoader__.load({
      */
     async function copyText(text) {
       if (navigator.clipboard?.writeText !== undefined) {
-        await navigator.clipboard.writeText(text)
-        return
+        try {
+          await navigator.clipboard.writeText(text)
+          return
+        } catch {
+          // Permission or policy failures still fall back to the textarea path.
+        }
       }
       const area = document.createElement('textarea')
       area.value = text
       area.style.position = 'fixed'
       area.style.opacity = '0'
       document.body.appendChild(area)
-      area.select()
-      const copied = document.execCommand('copy')
-      area.remove()
-      if (!copied) throw new Error('copy failed')
+      try {
+        area.focus?.()
+        area.select()
+        const copied = document.execCommand('copy')
+        if (!copied) throw new Error('copy failed')
+      } finally {
+        area.remove()
+      }
     }
 
     /**
@@ -1663,6 +1690,13 @@ window.__ModuleLoader__.load({
             title: `${month.month} ${money(month.totalCNY)}`,
           }, month.month.slice(2))),
         ),
+        h('div', { style: style.visuallyHidden, role: 'list', 'aria-label': t('trend.chart') },
+          months.map(month => h('div', { key: month.month, role: 'listitem' },
+            t('trend.month', {
+              month: month.month,
+              amount: money(month.totalCNY),
+              count: String(month.overDays ?? 0),
+            })))),
         h('div', { style: { ...style.muted, marginTop: '2px' } },
           `${t('trend.average', { amount: money(trend.averageCNY) })}`
           + ` · ${t('trend.overDays', { count: String(trend.overDays) })}`),
@@ -1801,11 +1835,15 @@ window.__ModuleLoader__.load({
       const triggerRef = React.useRef(null)
       const cardRef = React.useRef(null)
       const boundaryReloadRef = React.useRef(null)
+      const backupSeqRef = React.useRef(0)
+      const backupAbortRef = React.useRef(null)
 
       React.useEffect(() => {
         const controller = new AbortController()
         let alive = true
+        let latest = 0
         const load = async () => {
+          const seq = ++latest
           try {
             const value = await readSnapshot(controller.signal, {
               sessionId,
@@ -1813,17 +1851,16 @@ window.__ModuleLoader__.load({
               from: customRange?.from,
               to: customRange?.to,
             })
-            if (alive) {
-              setNow(Date.now())
-              setResult({ status: 'ready', value })
-            }
+            if (!alive || seq !== latest) return
+            setNow(Date.now())
+            setResult({ status: 'ready', value })
           } catch (error) {
-            if (!alive || error?.name === 'AbortError') return
+            if (!alive || seq !== latest || error?.name === 'AbortError') return
             setResult(previous => previous.status === 'ready'
               ? { status: 'ready', value: previous.value, error: error?.message ?? String(error) }
               : { status: 'error', error: error?.message ?? String(error) })
           } finally {
-            if (alive) setRefreshing(false)
+            if (alive && seq === latest) setRefreshing(false)
           }
         }
         void load()
@@ -1863,12 +1900,18 @@ window.__ModuleLoader__.load({
         }
         const next = validNextPeriod(snapshot.nextPeriod)
         if (next === null) return undefined
+        const delay = Math.min(Math.max(0, next.at - check) + 250, BOUNDARY_TIMER_MAX_MS)
         const timer = window.setTimeout(() => {
+          const current = Date.now()
+          if (current < next.at) {
+            if (boundaryReloadRef.current !== next.at) setNow(current)
+            return
+          }
           if (boundaryReloadRef.current === next.at) return
           boundaryReloadRef.current = next.at
-          setNow(Date.now())
-          setAttempt(current => current + 1)
-        }, Math.max(0, next.at - check) + 250)
+          setNow(current)
+          setAttempt(value => value + 1)
+        }, delay)
         return () => { window.clearTimeout(timer) }
       }, [open, result, now])
 
@@ -1955,6 +1998,7 @@ window.__ModuleLoader__.load({
       const active = open || hovered
       const heading = detailSession === null ? t(`heading.${period}`) : t('detail.title')
       const stale = failed && value !== undefined
+      const readOnly = value?.readOnly === true
       const hasDailyBudget = dailyBudget !== undefined && dailyBudget.limitCNY > 0
       const hasMonthlyBudget = monthlyBudget !== undefined && monthlyBudget.limitCNY > 0
       const pillStatus = dailyOver
@@ -1983,12 +2027,13 @@ window.__ModuleLoader__.load({
       }, [value, period])
 
       React.useEffect(() => {
-        if (value === undefined || typeof Notification === 'undefined') return
+        if (value === undefined) return
+        pruneNotified()
+        if (typeof Notification === 'undefined') return
         if (Notification.permission !== 'granted') return
         const items = notificationsFor(value)
         const spike = anomalyFor(value)
         if (items.length === 0 && spike === null) return
-        pruneNotified()
         const day = typeof value.day === 'string' ? value.day : beijingDate(Date.now())
         const month = day.slice(0, 7)
         const dailyFlags = readNotified(day)
@@ -2040,6 +2085,16 @@ window.__ModuleLoader__.load({
           }
         }
       }, [value, t, notifyPermission])
+
+      React.useEffect(() => () => {
+        backupSeqRef.current += 1
+        try {
+          backupAbortRef.current?.abort?.()
+        } catch {
+          // Ignore abort failures from stub controllers.
+        }
+        backupAbortRef.current = null
+      }, [])
 
       const requestNotifications = () => {
         if (typeof Notification === 'undefined') return
@@ -2139,18 +2194,40 @@ window.__ModuleLoader__.load({
         setSessionError(opened.ok ? null : id)
       }
 
+      const cancelBackupRequest = () => {
+        backupSeqRef.current += 1
+        try {
+          backupAbortRef.current?.abort?.()
+        } catch {
+          // Ignore abort failures from stub controllers.
+        }
+        backupAbortRef.current = null
+      }
+
+      const startBackupRequest = () => {
+        cancelBackupRequest()
+        const seq = backupSeqRef.current
+        const controller = typeof AbortController === 'function' ? new AbortController() : null
+        backupAbortRef.current = controller
+        return { seq, signal: controller?.signal }
+      }
+
       const loadBackups = async () => {
+        const { seq, signal } = startBackupRequest()
         setBackupPanel({ status: 'loading', items: [] })
         try {
-          const items = await readBackupList()
+          const items = await readBackupList(signal)
+          if (backupSeqRef.current !== seq) return
           setBackupPanel({ status: 'ready', items })
         } catch (error) {
+          if (backupSeqRef.current !== seq || error?.name === 'AbortError') return
           setBackupPanel({ status: 'error', items: [], error: error?.message ?? String(error) })
         }
       }
 
       const toggleBackups = () => {
         if (backupPanel !== null) {
+          cancelBackupRequest()
           setBackupPanel(null)
           return
         }
@@ -2158,18 +2235,26 @@ window.__ModuleLoader__.load({
       }
 
       const restoreBackup = async generation => {
+        if (value?.readOnly === true) return
         if (typeof window.confirm === 'function' && !window.confirm(t('backup.confirm'))) return
+        cancelBackupRequest()
         setRestoringBackup(generation)
         try {
           await restoreLedgerBackup(generation)
           setAttempt(current => current + 1)
+          const { seq, signal } = startBackupRequest()
           try {
-            const items = await readBackupList()
-            setBackupPanel({ status: 'ready', items, message: t('backup.done') })
-          } catch {
-            setBackupPanel({ status: 'ready', items: [], message: t('backup.done') })
+            const items = await readBackupList(signal)
+            if (backupSeqRef.current === seq) {
+              setBackupPanel({ status: 'ready', items, message: t('backup.done') })
+            }
+          } catch (error) {
+            if (backupSeqRef.current === seq && error?.name !== 'AbortError') {
+              setBackupPanel({ status: 'ready', items: [], message: t('backup.done') })
+            }
           }
         } catch (error) {
+          cancelBackupRequest()
           setBackupPanel(previous => ({
             ...(previous ?? { status: 'ready', items: [] }),
             message: `${t('backup.failed')} (${error?.message ?? String(error)})`,
@@ -2298,6 +2383,9 @@ window.__ModuleLoader__.load({
               )
               : null,
           ),
+          readOnly
+            ? h('div', { role: 'status', style: style.readOnlyBanner }, t('readOnly.warning'))
+            : null,
           detailSession === null && rangeOpen
             ? h('div', { style: style.rangeForm },
               h('div', { style: style.rangeRow },
@@ -2496,6 +2584,7 @@ window.__ModuleLoader__.load({
                     style: style.sessionMain,
                     onClick: () => { setDetailSession(id) },
                     onKeyDown: event => {
+                      if (event.target !== event.currentTarget) return
                       if (event.key !== 'Enter' && event.key !== ' ') return
                       event.preventDefault()
                       setDetailSession(id)
@@ -2596,6 +2685,9 @@ window.__ModuleLoader__.load({
           backupPanel !== null
             ? h('div', { style: { marginTop: '6px' } },
               h('div', { style: style.sectionTitle }, t('backup.title')),
+              readOnly
+                ? h('div', { role: 'status', style: style.readOnlyBanner }, t('readOnly.restoreUnavailable'))
+                : null,
               backupPanel.status === 'loading'
                 ? h('div', { style: style.muted }, t('backup.loading'))
                 : backupPanel.status === 'error'
@@ -2610,8 +2702,10 @@ window.__ModuleLoader__.load({
                       item.valid === true
                         ? h('button', {
                           type: 'button',
-                          style: restoringBackup === null ? style.copyButton : { ...style.copyButton, ...style.linkButtonBusy },
-                          disabled: restoringBackup !== null,
+                          style: restoringBackup === null && !readOnly
+                            ? style.copyButton
+                            : { ...style.copyButton, ...style.linkButtonBusy },
+                          disabled: restoringBackup !== null || readOnly,
                           onClick: () => { void restoreBackup(item.generation) },
                         }, restoringBackup === item.generation ? '…' : t('backup.restore'))
                         : h('span', { style: { ...style.muted, ...style.error } }, t('backup.invalid')),

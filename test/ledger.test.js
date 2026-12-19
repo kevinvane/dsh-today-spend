@@ -1372,3 +1372,25 @@ test('scan prunes cursors for sessions that are no longer listed', async () => {
     assert.equal(store.data.cursors['session-kept'], 1)
   })
 })
+
+test('snapshot exposes the read-only state without touching ledger data', async t => {
+  if (process.platform === 'win32' || process.getuid?.() === 0) {
+    t.skip('needs a non-root POSIX user')
+    return
+  }
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const normal = new LedgerStore(storeOptions(filePath))
+    assert.equal(normal.snapshot().readOnly, false)
+    await fs.mkdir(filePath)
+    await fs.chmod(dir, 0o500)
+    try {
+      const store = new LedgerStore(storeOptions(filePath))
+      await store.load()
+      assert.equal(store.readOnly, true)
+      assert.equal(store.snapshot().readOnly, true)
+    } finally {
+      await fs.chmod(dir, 0o700).catch(() => {})
+    }
+  })
+})
