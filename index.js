@@ -371,9 +371,7 @@ export async function apply(ctx, config) {
       if (generation === undefined) return jsonResponse({ error: 'missing backup generation' }, 400)
       try {
         const restored = await store.restoreBackup(generation)
-        void store.runScan(ctx.sessionQuery).catch(error => {
-          ctx.logger?.warn?.('today-spend: rescan after restore failed', error)
-        })
+        store.requestScan(ctx.sessionQuery)
         refreshMeta()
         return jsonResponse({ ok: true, ...restored })
       } catch (error) {

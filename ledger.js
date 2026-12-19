@@ -79,6 +79,39 @@ function parseDay(value) {
   return Number.isFinite(time) && beijingDate(time) === value ? value : undefined
 }
 
+/**
+ * Validate the optional persisted last-call record. Malformed records degrade
+ * to null so an older or hand-edited ledger still loads.
+ * @param {unknown} value - candidate last call.
+ * @returns {object | null} normalized record, or null when absent/invalid.
+ */
+function parseLastCall(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  if (!Number.isFinite(value.time)) return null
+  if (typeof value.provider !== 'string' || value.provider.length === 0) return null
+  if (typeof value.model !== 'string' || value.model.length === 0) return null
+  if (typeof value.purpose !== 'string' || value.purpose.length === 0) return null
+  if (typeof value.peak !== 'boolean') return null
+  const fields = ['tokens', 'inputTokens', 'cacheHitTokens', 'cacheWriteTokens', 'outputTokens']
+  for (const field of fields) {
+    if (typeof value[field] !== 'number' || !Number.isFinite(value[field]) || value[field] < 0) return null
+  }
+  const record = {
+    time: value.time,
+    provider: value.provider,
+    model: value.model,
+    purpose: value.purpose,
+    peak: value.peak,
+    tokens: value.tokens,
+    inputTokens: value.inputTokens,
+    cacheHitTokens: value.cacheHitTokens,
+    cacheWriteTokens: value.cacheWriteTokens,
+    outputTokens: value.outputTokens,
+  }
+  if (typeof value.sessionId === 'string' && value.sessionId.length > 0) record.sessionId = value.sessionId
+  return record
+}
+
 /** @param {number} historyDays - configured history length. @param {number} now - current time. */
 function emptyData(historyDays, now) {
   return {
@@ -88,6 +121,7 @@ function emptyData(historyDays, now) {
     updatedAt: now,
     days: {},
     cursors: {},
+    lastCall: null,
   }
 }
 
@@ -104,17 +138,26 @@ export class LedgerStore {
     this.filePath = options.filePath
     this.logger = options.ctx?.logger
     this.data = emptyData(this.historyDays, Date.now())
-    this.lastCall = null
     this.lastScanFailed = 0
     this.lastScanAt = 0
     this.scanInFlight = false
+    this.scanPromise = null
+    this.scanPending = false
     this.scanTimer = null
     this.restoredFrom = null
     this.scanning = false
     this.scanBuffer = []
+    this.restoring = false
+    this.restoreBuffer = []
+    this.restoreChain = Promise.resolve()
+    this.dataEpoch = 0
     this.dirty = false
+    this.dirtyRevision = 0
+    this.persistedRevision = 0
     this.persistTimer = null
+    this.persistPromise = null
     this.writeChain = Promise.resolve()
+    this.disposed = false
     this.readOnly = false
   }
 
@@ -197,6 +240,7 @@ export class LedgerStore {
         updatedAt: Number.isFinite(migrated.updatedAt) ? migrated.updatedAt : Date.now(),
         days: migrated.days,
         cursors: migrated.cursors,
+        lastCall: parseLastCall(migrated.lastCall),
       },
     }
   }
@@ -206,6 +250,8 @@ export class LedgerStore {
    * @param {object} data - normalized version-2 ledger.
    */
   adopt(data) {
+    this.dataEpoch += 1
+    if (data.lastCall === undefined) data.lastCall = null
     this.data = data
     if (this.historyDays > this.data.historyDays) this.clearLogged()
     this.data.historyDays = this.historyDays
@@ -278,37 +324,84 @@ export class LedgerStore {
    */
   async restoreBackup(generation) {
     const file = this.backupPath(generation)
-    if (file === null) throw new Error('invalid backup generation')
-    if (this.readOnly) throw new Error('ledger is read-only')
-    let text
+    if (file === null) return Promise.reject(new Error('invalid backup generation'))
+    if (this.readOnly) return Promise.reject(new Error('ledger is read-only'))
+    const run = this.restoreChain.then(() => this.performRestore(generation, file))
+    this.restoreChain = run.catch(() => {})
+    return run
+  }
+
+  /**
+   * Execute one queued restore. Live session events and live-only calls are
+   * buffered while the old in-flight scan drains and the file is replaced, then
+   * replayed on top of the adopted ledger.
+   * @param {string} generation - `bak` or `bak.1` … `bak.4`.
+   * @param {string} file - resolved backup path.
+   * @returns {Promise<{ generation: string, preserved: string, days: number }>} restore result.
+   */
+  async performRestore(generation, file) {
+    this.restoring = true
+    this.restoreBuffer = []
+    let adopted = false
     try {
-      text = await fs.readFile(file, 'utf8')
-    } catch {
-      throw new Error('backup is not readable')
-    }
-    const loaded = this.parseLedger(text)
-    if (loaded.data === undefined) throw new Error('backup is not usable')
-
-    await this.flush()
-    const preserved = this.backupTarget('pre-restore')
-    const restoreWrite = this.writeChain.then(async () => {
+      let text
       try {
-        await fs.copyFile(this.filePath, preserved)
-      } catch (error) {
-        if (error?.code !== 'ENOENT') throw error
+        text = await fs.readFile(file, 'utf8')
+      } catch {
+        throw new Error('backup is not readable')
       }
-      const temporary = `${this.filePath}.${process.pid}.restore.tmp`
-      await fs.writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 })
-      await fs.rename(temporary, this.filePath)
-    })
-    this.writeChain = restoreWrite.catch(() => {})
-    await restoreWrite
+      const loaded = this.parseLedger(text)
+      if (loaded.data === undefined) throw new Error('backup is not usable')
+      if (this.scanPromise !== null) {
+        try {
+          await this.scanPromise
+        } catch {
+          // A failed old scan is discarded by the adopted ledger and rescan.
+        }
+      }
+      await this.flush()
+      const preserved = this.backupTarget('pre-restore')
+      const restoreWrite = this.writeChain.then(async () => {
+        try {
+          await fs.copyFile(this.filePath, preserved)
+        } catch (error) {
+          if (error?.code !== 'ENOENT') throw error
+        }
+        const temporary = `${this.filePath}.${process.pid}.restore.tmp`
+        await fs.writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 })
+        await fs.rename(temporary, this.filePath)
+      })
+      this.writeChain = restoreWrite.catch(() => {})
+      await restoreWrite
 
-    this.adopt(loaded.data)
-    this.restoredFrom = file
-    this.markDirty()
-    await this.persist()
-    return { generation, preserved, days: Object.keys(this.data.days).length }
+      this.adopt(loaded.data)
+      this.restoredFrom = file
+      adopted = true
+      const buffered = this.restoreBuffer
+      this.restoreBuffer = []
+      this.restoring = false
+      this.replayLive(buffered)
+      this.markDirty()
+      await this.flush()
+      return { generation, preserved, days: Object.keys(this.data.days).length }
+    } finally {
+      if (!adopted && this.restoring) {
+        this.restoring = false
+        const buffered = this.restoreBuffer
+        this.restoreBuffer = []
+        this.replayLive(buffered)
+        if (buffered.length > 0) this.markDirty()
+      }
+    }
+  }
+
+  /** @param {Array<{ kind: 'event', sessionId: string, event: object } | { kind: 'usage', input: object }>} buffered - buffered live entries. */
+  replayLive(buffered) {
+    for (const entry of buffered) {
+      if (this.disposed) return
+      if (entry.kind === 'event') this.handleSessionEvent(entry.sessionId, entry.event)
+      else if (entry.kind === 'usage') this.addUsage(entry.input)
+    }
   }
 
   /**
@@ -459,13 +552,19 @@ export class LedgerStore {
 
   /** @param {number} now - current time. @returns {boolean} whether any day was dropped. */
   trim(now) {
-    const cutoff = beijingDate(startOfBeijingDay(now) - (this.historyDays - 1) * DAY_MS)
+    const windowStart = startOfBeijingDay(now) - (this.historyDays - 1) * DAY_MS
+    const cutoff = beijingDate(windowStart)
     let changed = false
     for (const day of Object.keys(this.data.days)) {
       if (day < cutoff) {
         delete this.data.days[day]
         changed = true
       }
+    }
+    const lastCall = this.data.lastCall
+    if (lastCall !== null && lastCall !== undefined && lastCall.time < windowStart) {
+      this.data.lastCall = null
+      changed = true
     }
     return changed
   }
@@ -542,8 +641,9 @@ export class LedgerStore {
       sessionUsage.outputTokens += outputTokens
       sessionUsage.lastTime = Math.max(sessionUsage.lastTime, time)
     }
-    if (this.lastCall === null || time >= this.lastCall.time) {
-      this.lastCall = {
+    const previousLastCall = this.data.lastCall ?? null
+    if (previousLastCall === null || time >= previousLastCall.time) {
+      const lastCall = {
         time,
         provider,
         model,
@@ -556,8 +656,9 @@ export class LedgerStore {
         outputTokens,
       }
       if (typeof input.sessionId === 'string' && input.sessionId.length > 0) {
-        this.lastCall.sessionId = input.sessionId
+        lastCall.sessionId = input.sessionId
       }
+      this.data.lastCall = lastCall
     }
     if (this.trim(now)) this.markDirty()
     this.markDirty()
@@ -610,6 +711,11 @@ export class LedgerStore {
    * @param {object} event - committed session event.
    */
   handleSessionEvent(sessionId, event) {
+    if (this.disposed) return
+    if (this.restoring) {
+      this.restoreBuffer.push({ kind: 'event', sessionId, event })
+      return
+    }
     if (this.scanning) {
       this.scanBuffer.push([sessionId, event])
       return
@@ -617,9 +723,23 @@ export class LedgerStore {
     this.applySessionEvent(sessionId, event)
   }
 
+  /**
+   * Record one live-only model call, buffering it while a restore is running.
+   * @param {object} input - usage input for `addUsage()`.
+   * @returns {boolean} whether usage was recorded immediately.
+   */
+  recordLiveUsage(input) {
+    if (this.disposed) return false
+    if (this.restoring) {
+      this.restoreBuffer.push({ kind: 'usage', input })
+      return false
+    }
+    return this.addUsage(input)
+  }
+
   /** @param {string} sessionId - owning session. @param {object} event - committed event. */
   applySessionEvent(sessionId, event) {
-    if (event === null || typeof event !== 'object') return
+    if (this.disposed || event === null || typeof event !== 'object') return
     const seq = typeof event.seq === 'number' ? event.seq : undefined
     const cursor = typeof this.data.cursors[sessionId] === 'number' ? this.data.cursors[sessionId] : -1
     if (seq !== undefined && seq <= cursor) return
@@ -632,6 +752,7 @@ export class LedgerStore {
 
   /** Stop buffering and apply buffered live events in order. */
   endScan() {
+    if (!this.scanning) return
     this.scanning = false
     const buffered = this.scanBuffer
     this.scanBuffer = []
@@ -644,55 +765,89 @@ export class LedgerStore {
    * @returns {Promise<{ scanned: number, failed: number, skipped?: boolean }>} scan outcome.
    */
   async scan(sessionQuery) {
-    if (this.scanInFlight) {
+    if (this.scanInFlight || this.disposed) {
       return { scanned: 0, failed: this.lastScanFailed, skipped: true }
     }
     this.scanInFlight = true
+    this.beginScan()
+    const epoch = this.dataEpoch
     const now = Date.now()
     this.lastScanAt = now
     const cutoff = startOfBeijingDay(now) - (this.historyDays - 1) * DAY_MS
+    const run = this.performScan(sessionQuery, epoch, now, cutoff)
+    this.scanPromise = run
+    let result
+    try {
+      result = await run
+    } finally {
+      this.endScan()
+      this.scanInFlight = false
+      if (this.scanPromise === run) this.scanPromise = null
+    }
+    if (this.scanPending && !this.disposed) {
+      this.scanPending = false
+      void this.runScan(sessionQuery).catch(error => {
+        this.logger?.warn?.('today-spend: queued scan failed', error)
+      })
+    }
+    return result
+  }
+
+  /**
+   * Walk every session log and fold events newer than each cursor. Results from
+   * a scan started before a ledger adopt (restore) are discarded.
+   * @param {object} sessionQuery - Host session-query service.
+   * @param {number} epoch - data epoch at scan start.
+   * @param {number} now - scan start time.
+   * @param {number} cutoff - oldest instant inside the configured window.
+   * @returns {Promise<{ scanned: number, failed: number, skipped?: boolean }>} scan outcome.
+   */
+  async performScan(sessionQuery, epoch, now, cutoff) {
     let records
     try {
       records = await sessionQuery.listSessions()
     } catch (error) {
       this.logger?.warn?.('today-spend: session list failed', error)
-      this.scanInFlight = false
       return { scanned: 0, failed: this.lastScanFailed }
     }
-    let failed = 0
-    try {
-      await mapLimit(records, SCAN_CONCURRENCY, async record => {
-        const sessionId = record.header.id
-        try {
-          const snapshot = await sessionQuery.readSession(sessionId)
-          const inherited = typeof snapshot.inheritedEventCount === 'number' ? snapshot.inheritedEventCount : 0
-          const cursor = typeof this.data.cursors[sessionId] === 'number' ? this.data.cursors[sessionId] : -1
-          let maxSeq = cursor
-          for (const event of snapshot.events) {
-            const seq = typeof event.seq === 'number' ? event.seq : undefined
-            if (seq !== undefined && seq > maxSeq) maxSeq = seq
-            if (seq !== undefined && seq <= cursor) continue
-            if (seq !== undefined && seq < inherited) continue
-            if (typeof event.time === 'number' && event.time < cutoff) continue
-            this.foldEvent(sessionId, event, inherited)
-          }
-          if (maxSeq !== cursor) {
-            this.data.cursors[sessionId] = maxSeq
-            this.markDirty()
-          }
-        } catch (error) {
-          failed += 1
-          this.logger?.warn?.('today-spend: session scan failed', error)
-        }
-      })
-      this.lastScanFailed = failed
-      this.lastScanAt = Date.now()
-      if (this.trim(now)) this.markDirty()
-      this.markDirty()
-      return { scanned: records.length, failed }
-    } finally {
-      this.scanInFlight = false
+    if (this.disposed || this.dataEpoch !== epoch) {
+      return { scanned: 0, failed: this.lastScanFailed, skipped: true }
     }
+    let failed = 0
+    await mapLimit(records, SCAN_CONCURRENCY, async record => {
+      if (this.disposed || this.dataEpoch !== epoch) return
+      const sessionId = record.header.id
+      try {
+        const snapshot = await sessionQuery.readSession(sessionId)
+        if (this.disposed || this.dataEpoch !== epoch) return
+        const inherited = typeof snapshot.inheritedEventCount === 'number' ? snapshot.inheritedEventCount : 0
+        const cursor = typeof this.data.cursors[sessionId] === 'number' ? this.data.cursors[sessionId] : -1
+        let maxSeq = cursor
+        for (const event of snapshot.events) {
+          const seq = typeof event.seq === 'number' ? event.seq : undefined
+          if (seq !== undefined && seq > maxSeq) maxSeq = seq
+          if (seq !== undefined && seq <= cursor) continue
+          if (seq !== undefined && seq < inherited) continue
+          if (typeof event.time === 'number' && event.time < cutoff) continue
+          this.foldEvent(sessionId, event, inherited)
+        }
+        if (maxSeq !== cursor) {
+          this.data.cursors[sessionId] = maxSeq
+          this.markDirty()
+        }
+      } catch (error) {
+        failed += 1
+        this.logger?.warn?.('today-spend: session scan failed', error)
+      }
+    })
+    if (this.disposed || this.dataEpoch !== epoch) {
+      return { scanned: 0, failed: this.lastScanFailed, skipped: true }
+    }
+    this.lastScanFailed = failed
+    this.lastScanAt = Date.now()
+    if (this.trim(now)) this.markDirty()
+    this.markDirty()
+    return { scanned: records.length, failed }
   }
 
   /**
@@ -702,15 +857,23 @@ export class LedgerStore {
    * @returns {Promise<{ scanned: number, failed: number, skipped?: boolean }>} scan outcome.
    */
   async runScan(sessionQuery) {
+    return this.scan(sessionQuery)
+  }
+
+  /**
+   * Ask for a scan that is guaranteed to run: if one is already in flight the
+   * request is queued and runs once when the current scan finishes.
+   * @param {object} sessionQuery - Host session-query service.
+   */
+  requestScan(sessionQuery) {
+    if (this.disposed || sessionQuery === undefined) return
     if (this.scanInFlight) {
-      return { scanned: 0, failed: this.lastScanFailed, skipped: true }
+      this.scanPending = true
+      return
     }
-    this.beginScan()
-    try {
-      return await this.scan(sessionQuery)
-    } finally {
-      this.endScan()
-    }
+    void this.runScan(sessionQuery).catch(error => {
+      this.logger?.warn?.('today-spend: requested scan failed', error)
+    })
   }
 
   /**
@@ -760,7 +923,7 @@ export class LedgerStore {
       } finally {
         if (lastUsage !== undefined) {
           try {
-            self.addUsage({ time: startedAt, sessionId, provider, model, purpose, usage: lastUsage })
+            self.recordLiveUsage({ time: startedAt, sessionId, provider, model, purpose, usage: lastUsage })
           } catch (error) {
             self.logger?.warn?.('today-spend: live usage fold failed', error)
           }
@@ -769,9 +932,10 @@ export class LedgerStore {
     })()
   }
 
-  /** @returns {boolean} whether another persist is needed. */
+  /** @returns {boolean} whether a new write was scheduled. */
   markDirty() {
-    if (this.readOnly) return false
+    if (this.readOnly || this.disposed) return false
+    this.dirtyRevision += 1
     this.dirty = true
     if (this.persistTimer !== null) return false
     this.persistTimer = setTimeout(() => {
@@ -782,37 +946,101 @@ export class LedgerStore {
     return true
   }
 
-  /** Write the current ledger atomically, serializing concurrent writes. */
+  /**
+   * Write the newest revision atomically, serializing concurrent writes. A
+   * successful write only clears the revision it captured; a later markDirty
+   * keeps the ledger dirty. A failed write keeps dirty set and returns false.
+   * @returns {Promise<boolean>} whether all captured changes are on disk.
+   */
   async persist() {
-    if (this.readOnly || !this.dirty) return
-    this.dirty = false
+    if (this.readOnly || this.disposed) return true
+    if (this.persistPromise !== null) {
+      const ok = await this.persistPromise
+      if (!ok) return false
+      if (this.dirtyRevision <= this.persistedRevision) return true
+      return this.persist()
+    }
+    if (this.dirtyRevision <= this.persistedRevision) return true
+    const revision = this.dirtyRevision
     this.data.updatedAt = Date.now()
     const text = JSON.stringify(this.data)
-    this.writeChain = this.writeChain.then(async () => {
+    const task = this.writeChain.then(async () => {
       await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 })
       const temporary = `${this.filePath}.${process.pid}.tmp`
       await fs.writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 })
       await fs.rename(temporary, this.filePath)
-    }).catch(error => {
-      this.dirty = true
-      this.logger?.warn?.('today-spend: ledger write failed', error)
     })
-    await this.writeChain
+    this.writeChain = task.catch(() => {})
+    const run = (async () => {
+      try {
+        await task
+        this.persistedRevision = Math.max(this.persistedRevision, revision)
+        this.dirty = this.dirtyRevision > this.persistedRevision
+        return true
+      } catch (error) {
+        this.dirty = true
+        this.logger?.warn?.('today-spend: ledger write failed', error)
+        return false
+      } finally {
+        this.persistPromise = null
+      }
+    })()
+    this.persistPromise = run
+    return run
   }
 
-  /** Flush any pending debounced write. */
+  /**
+   * Flush the debounced write and wait for every in-flight write. Loops while
+   * new changes arrive, but returns false when a write fails instead of
+   * retrying forever.
+   * @returns {Promise<boolean>} whether no unpersisted changes remain.
+   */
   async flush() {
     if (this.persistTimer !== null) {
       clearTimeout(this.persistTimer)
       this.persistTimer = null
     }
-    await this.persist()
+    for (let attempt = 0; attempt < 64; attempt += 1) {
+      if (this.persistPromise !== null) {
+        const ok = await this.persistPromise
+        if (!ok) return false
+        continue
+      }
+      if (this.dirtyRevision > this.persistedRevision) {
+        const ok = await this.persist()
+        if (!ok) return false
+        continue
+      }
+      await this.writeChain
+      if (this.persistPromise === null && this.persistTimer === null
+        && this.dirtyRevision <= this.persistedRevision) {
+        return true
+      }
+    }
+    return this.dirtyRevision <= this.persistedRevision
   }
 
-  /** Release timers and flush before unload. */
+  /**
+   * Wait for an in-flight scan, flush pending changes, and stop accepting
+   * further live events or write scheduling from this instance.
+   * @returns {Promise<void>}
+   */
   async dispose() {
+    if (this.disposed) return
     this.stopScanLoop()
+    if (this.persistTimer !== null) {
+      clearTimeout(this.persistTimer)
+      this.persistTimer = null
+    }
+    if (this.scanPromise !== null) {
+      try {
+        await this.scanPromise
+      } catch {
+        // A scan failure must not prevent the final flush.
+      }
+    }
     await this.flush()
+    this.disposed = true
   }
 
   /**
@@ -1332,18 +1560,19 @@ export class LedgerStore {
     }
 
     let lastCall = null
-    if (this.lastCall !== null) {
-      const price = priceFor(this.pricing.prices, this.lastCall.provider, this.lastCall.model)
+    const storedLastCall = this.data.lastCall ?? null
+    if (storedLastCall !== null) {
+      const price = priceFor(this.pricing.prices, storedLastCall.provider, storedLastCall.model)
       let costCNY = 0
       if (price !== undefined) {
-        costCNY = (this.lastCall.inputTokens * price.cacheMiss
-          + this.lastCall.cacheHitTokens * price.cacheHit
-          + this.lastCall.cacheWriteTokens * price.cacheWrite
-          + this.lastCall.outputTokens * price.output) / 1_000_000
-        if (this.lastCall.peak) costCNY *= this.pricing.peakMultiplier
+        costCNY = (storedLastCall.inputTokens * price.cacheMiss
+          + storedLastCall.cacheHitTokens * price.cacheHit
+          + storedLastCall.cacheWriteTokens * price.cacheWrite
+          + storedLastCall.outputTokens * price.output) / 1_000_000
+        if (storedLastCall.peak) costCNY *= this.pricing.peakMultiplier
       }
       lastCall = {
-        ...this.lastCall,
+        ...storedLastCall,
         costCNY: round6(costCNY),
         priced: price !== undefined,
       }
