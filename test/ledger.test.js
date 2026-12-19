@@ -476,6 +476,25 @@ test('builds custom ranges with an equal-length previous comparison', async () =
     assert.equal(clamped.previousPartial, true)
     assert.equal(clamped.previous.calls, 0)
 
+    const oldFrom = beijingDate(dayStart - 60 * DAY_MS)
+    const oldTo = beijingDate(dayStart - 40 * DAY_MS)
+    const oldRange = store.snapshot(now, { from: oldFrom, to: oldTo, allSessions: true }).ranges.custom
+    assert.equal(oldRange.from, oldFrom)
+    assert.equal(oldRange.to, oldTo)
+    assert.equal(oldRange.requestedFrom, oldFrom)
+    assert.equal(oldRange.requestedTo, oldTo)
+    assert.equal(oldRange.outOfRetention, true)
+    assert.equal(oldRange.calls, 0)
+    assert.equal(oldRange.sessions, 0)
+    assert.equal(oldRange.totalCNY, 0)
+    assert.equal(oldRange.totalTokens, 0)
+    assert.deepEqual(oldRange.models, [])
+    assert.deepEqual(oldRange.purposes, [])
+    assert.deepEqual(oldRange.topSessions, [])
+    assert.deepEqual(oldRange.allSessions, [])
+    assert.equal(oldRange.previous, undefined)
+    assert.equal(oldRange.clamped, undefined)
+
     const reversed = store.snapshot(now, { from: today, to: yesterday }).ranges.custom
     assert.equal(reversed, undefined)
     const invalid = store.snapshot(now, { from: '2026-02-30', to: today }).ranges.custom

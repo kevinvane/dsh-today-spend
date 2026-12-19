@@ -67,7 +67,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -197,7 +197,8 @@ test('session exports use the session id and the full session list', () => {
   assert.ok(csv.includes('session-1234567890'), 'session row')
 
   const json = JSON.parse(buildJson(value, 'week', [{ id: 'all-session', calls: 2, tokens: 20, costCNY: 2 }]))
-  assert.equal(json.sessions[0].id, 'all-session')
+  assert.equal(json.sessions, 2)
+  assert.equal(json.sessionDetails[0].id, 'all-session')
 })
 
 test('quick ranges cover yesterday, last week, and last month across boundaries', () => {
@@ -817,4 +818,351 @@ test('legacy callback permission API updates the panel state', () => {
   assert.ok(button !== null, 'enable button rendered')
   button.props.onClick()
   assert.deepEqual(states.at(-1), [7, 'granted'])
+})
+
+function renderTodaySpend(snapshotValue, fixed = {}, { result, language = 'zh' } = {}) {
+  const sandbox = loadClient({ notification: { permission: 'default' } })
+  let stateIndex = 0
+  const updates = []
+  const effects = []
+  const React = {
+    createElement(type, props, ...children) {
+      const flat = children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false)
+      if (typeof type === 'function') return type({ ...(props ?? {}), children: flat })
+      return {
+        type,
+        props: props ?? {},
+        children: flat,
+      }
+    },
+    useState(initial) {
+      const index = stateIndex
+      stateIndex += 1
+      const chosen = Object.hasOwn(fixed, index)
+        ? fixed[index]
+        : typeof initial === 'function' ? initial() : initial
+      return [chosen, next => { updates.push([index, next]) }]
+    },
+    useEffect(fn, deps) {
+      effects.push({ fn, deps })
+    },
+    useRef() { return { current: null } },
+  }
+  const module = sandbox.__definition.factory(name => {
+    if (name === 'react') return React
+    throw new Error(`unexpected require ${name}`)
+  })
+  let component
+  module.apply({
+    effect() {},
+    locale: { register() {} },
+    slots: {
+      inject(_name, callback) { callback() },
+      register(_definition, value) { component = value },
+    },
+  })
+  const { dictionaries } = sandbox.__helpers
+  const t = (key, params = {}) => translated(dictionaries[language], key, params)
+  stateIndex = 0
+  const tree = component({ t })
+  return { tree, updates, effects, t }
+}
+
+function nodeText(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(nodeText).join(' ')
+  return (node.children ?? []).map(nodeText).join(' ')
+}
+
+function findNode(node, predicate) {
+  if (node === null || node === undefined || typeof node !== 'object') return null
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findNode(child, predicate)
+      if (found !== null) return found
+    }
+    return null
+  }
+  if (predicate(node)) return node
+  return findNode(node.children ?? [], predicate)
+}
+
+test('custom range validation rejects ranges before retention but allows partial clamping', () => {
+  const { rangeApplyError, rangeExportable } = helperClient()
+  const value = { retention: { from: '2026-11-19', days: 31 } }
+  assert.equal(rangeApplyError(value, '2026-04-01', '2026-04-30', '2026-12-19'), 'range.outside')
+  assert.equal(rangeApplyError(value, '2026-11-01', '2026-11-30', '2026-12-19'), null)
+  assert.equal(rangeApplyError(value, '2026-11-19', '2026-11-19', '2026-12-19'), null)
+  assert.equal(rangeApplyError(value, '2026-11-20', '2026-11-19', '2026-12-19'), 'range.invalid')
+  assert.equal(rangeApplyError(value, '2026-12-20', '2026-12-20', '2026-12-19'), 'range.invalid')
+  assert.equal(rangeApplyError(value, '2026-02-30', '2026-12-19', '2026-12-19'), 'range.invalid')
+
+  assert.equal(rangeExportable(value, 'custom'), false)
+  const out = { ranges: { custom: { outOfRetention: true } } }
+  assert.equal(rangeExportable(out, 'custom'), false)
+  const ready = { ranges: { custom: { from: '2026-12-01', to: '2026-12-02' } } }
+  assert.equal(rangeExportable(ready, 'custom'), true)
+})
+
+test('out-of-retention custom view keeps its tab, hides today amounts, and explains the empty state', () => {
+  const valueOut = {
+    ...snapshot,
+    retention: { from: '2026-11-19', days: 31 },
+    ranges: {
+      ...snapshot.ranges,
+      custom: {
+        ...snapshot.ranges.today,
+        from: '2026-04-01',
+        to: '2026-04-30',
+        requestedFrom: '2026-04-01',
+        requestedTo: '2026-04-30',
+        outOfRetention: true,
+        totalCNY: 0,
+        totalTokens: 0,
+        calls: 0,
+        sessions: 0,
+        cacheHitRate: 0,
+        cacheSavedCNY: 0,
+        peak: { calls: 0, costCNY: 0, tokens: 0 },
+        offpeak: { calls: 0, costCNY: 0, tokens: 0 },
+        models: [],
+        purposes: [],
+        topSessions: [],
+      },
+    },
+  }
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const { tree } = renderTodaySpend(valueOut, {
+    0: { status: 'ready', value: valueOut },
+    1: true,
+    4: 'custom',
+    19: now,
+  })
+  const dialog = findNode(tree, node => node.props?.role === 'dialog')
+  assert.ok(dialog, 'dialog is rendered')
+  const text = nodeText(dialog)
+  assert.ok(text.includes('所选范围早于保留窗口（最早 2026-11-19）'))
+  assert.ok(text.includes('所选范围内没有可显示的数据'))
+  assert.ok(!text.includes('≈'), 'no amount from today or a fake zero')
+  assert.ok(text.includes('—'))
+  assert.ok(text.includes('范围'), 'custom tab remains available')
+  const csvButton = findNode(dialog, node => node.type === 'button' && nodeText(node) === '导出 CSV')
+  assert.equal(csvButton.props.disabled, true)
+  const copyButton = findNode(dialog, node => node.type === 'button' && nodeText(node) === '复制报告')
+  assert.equal(copyButton.props.disabled, true)
+})
+
+test('a missing custom range resets to today with a notice and never falls back to today silently', () => {
+  const valueMissing = { ...snapshot, ranges: { ...snapshot.ranges } }
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const rendered = renderTodaySpend(valueMissing, {
+    0: { status: 'ready', value: valueMissing },
+    1: true,
+    4: 'custom',
+    10: { from: '2026-04-01', to: '2026-04-30' },
+    19: now,
+  })
+  const dialog = findNode(rendered.tree, node => node.props?.role === 'dialog')
+  const beforeReset = nodeText(dialog)
+  assert.ok(!beforeReset.includes('≈'), 'missing custom view does not show today amount')
+  assert.ok(beforeReset.includes('—'))
+
+  const resetEffect = rendered.effects.find(effect => String(effect.fn).includes('value.ranges?.custom'))
+  assert.ok(resetEffect, 'custom reset effect exists')
+  resetEffect.fn()
+  assert.deepEqual(rendered.updates, [
+    [4, 'today'],
+    [10, null],
+    [20, 'range.expired'],
+  ])
+
+  const afterReset = renderTodaySpend(valueMissing, {
+    0: { status: 'ready', value: valueMissing },
+    1: true,
+    4: 'today',
+    20: 'range.expired',
+    19: now,
+  })
+  const afterDialog = findNode(afterReset.tree, node => node.props?.role === 'dialog')
+  const afterText = nodeText(afterDialog)
+  assert.ok(afterText.includes('所选自定义范围已不在保留窗口内，已切换回今日。'))
+  assert.ok(afterText.includes('≈¥3.00'))
+})
+
+test('JSON exports keep sessions numeric and carry full session details once', () => {
+  const { buildJson } = helperClient()
+  const fullSessions = [
+    { id: 'session-one', calls: 2, totalTokens: 250, totalCNY: 1.25, title: 'First' },
+    { id: 'session-two', calls: 1, totalTokens: 100, totalCNY: 0.5 },
+  ]
+  const value = {
+    ...snapshot,
+    ranges: {
+      ...snapshot.ranges,
+      week: { ...snapshot.ranges.week, sessions: 2, allSessions: fullSessions },
+    },
+  }
+  const json = JSON.parse(buildJson(value, 'week'))
+  assert.equal(json.sessions, 2)
+  assert.equal(typeof json.sessions, 'number')
+  assert.deepEqual(json.sessionDetails, fullSessions)
+  assert.equal(json.allSessions, undefined)
+  assert.equal(JSON.stringify(json).split('"sessionDetails"').length - 1, 1)
+
+  const explicit = JSON.parse(buildJson(value, 'week', fullSessions))
+  assert.equal(explicit.sessions, 2)
+  assert.deepEqual(explicit.sessionDetails, fullSessions)
+  assert.equal(explicit.allSessions, undefined)
+})
+
+test('session CSV rows read Host summary totalTokens and totalCNY fields', () => {
+  const { buildCsv } = helperClient()
+  const sessionRange = {
+    id: 'session-1234567890',
+    from: '2026-12-01',
+    to: '2026-12-15',
+    totalCNY: 4.5,
+    totalTokens: 200,
+    calls: 2,
+    sessions: 1,
+    cacheHitRate: 0,
+    cacheSavedCNY: 0,
+    peak: { calls: 2, costCNY: 4.5, tokens: 200 },
+    offpeak: { calls: 0, costCNY: 0, tokens: 0 },
+    models: [],
+    purposes: [],
+    topSessions: [],
+    daily: [],
+  }
+  const value = {
+    ...snapshot,
+    ranges: { ...snapshot.ranges, session: sessionRange },
+  }
+  const csv = buildCsv(value, 'session', [sessionRange])
+  const sessionLine = csv.split('\n').find(line => line.startsWith('session,'))
+  assert.equal(sessionLine, 'session,,,,,session-1234567890,2,200,4.5')
+
+  const ranking = buildCsv(snapshot, 'today', [
+    { id: 'ranked', calls: 1, tokens: 75, costCNY: 0.75 },
+  ])
+  const rankedLine = ranking.split('\n').find(line => line.startsWith('session,'))
+  assert.equal(rankedLine, 'session,,,,,ranked,1,75,0.75')
+})
+
+test('clipboard report mirrors custom and session views', () => {
+  const { buildReport, dictionaries } = helperClient()
+  const t = (key, params = {}) => translated(dictionaries.zh, key, params)
+  const customValue = {
+    ...snapshot,
+    ranges: {
+      ...snapshot.ranges,
+      custom: {
+        from: '2026-11-01',
+        to: '2026-11-30',
+        requestedFrom: '2026-10-01',
+        requestedTo: '2026-11-30',
+        clamped: true,
+        previousFrom: '2026-10-02',
+        previousTo: '2026-10-31',
+        previousPartial: false,
+        previous: { totalCNY: 1 },
+        totalCNY: 3,
+        totalTokens: 300,
+        calls: 2,
+        sessions: 1,
+        cacheHitRate: 0,
+        cacheSavedCNY: 0,
+        peak: { calls: 2, costCNY: 3, tokens: 300 },
+        offpeak: { calls: 0, costCNY: 0, tokens: 0 },
+        models: [],
+        purposes: [],
+        topSessions: [],
+      },
+      session: {
+        id: 'session-report',
+        title: 'Release checklist',
+        from: '2026-12-01',
+        to: '2026-12-15',
+        totalCNY: 2,
+        totalTokens: 200,
+        calls: 1,
+        sessions: 1,
+        cacheHitRate: 0,
+        cacheSavedCNY: 0,
+        peak: { calls: 1, costCNY: 2, tokens: 200 },
+        offpeak: { calls: 0, costCNY: 0, tokens: 0 },
+        models: [],
+        purposes: [],
+        topSessions: [],
+      },
+    },
+  }
+  const customReport = buildReport(customValue, 'custom', t)
+  assert.ok(customReport.includes('已收缩到保留窗口：2026-11-01 – 2026-11-30。'))
+  assert.ok(customReport.includes('较上期 +¥2.00（+200.0%）'))
+
+  const sessionReport = buildReport(customValue, 'session', t)
+  assert.ok(sessionReport.includes('本会话消耗'))
+  assert.ok(sessionReport.includes('会话 ID: session-report · Release checklist'))
+
+  const withoutTitle = {
+    ...customValue,
+    ranges: { ...customValue.ranges, session: { ...customValue.ranges.session, title: undefined } },
+  }
+  const untitled = buildReport(withoutTitle, 'session', t)
+  assert.ok(untitled.includes('会话 ID: session-report'))
+  assert.ok(!untitled.includes('undefined'))
+
+  const outOfRetention = {
+    ...customValue,
+    ranges: { ...customValue.ranges, custom: { ...customValue.ranges.custom, outOfRetention: true } },
+  }
+  assert.equal(buildReport(outOfRetention, 'custom', t), '')
+})
+
+test('session detail shows a stale warning only when a refresh failed', () => {
+  const detailValue = {
+    ...snapshot,
+    ranges: {
+      detail: {
+        id: 'session-detail',
+        title: 'Detail title',
+        from: '2026-12-01',
+        to: '2026-12-15',
+        totalCNY: 1,
+        totalTokens: 100,
+        calls: 1,
+        sessions: 1,
+        cacheHitRate: 0,
+        cacheSavedCNY: 0,
+        peak: { calls: 0, costCNY: 0, tokens: 0 },
+        offpeak: { calls: 1, costCNY: 1, tokens: 100 },
+        models: [],
+        purposes: [],
+        daily: [],
+        unpricedTokens: 0,
+        share: 0.1,
+      },
+    },
+  }
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const failed = renderTodaySpend(detailValue, {
+    0: { status: 'ready', value: detailValue, error: 'HTTP 500' },
+    1: true,
+    9: 'session-detail',
+    19: now,
+  })
+  const failedDialog = findNode(failed.tree, node => node.props?.role === 'dialog')
+  assert.ok(nodeText(failedDialog).includes('更新失败，显示上次结果'))
+  assert.ok(nodeText(failedDialog).includes('Detail title'))
+
+  const healthy = renderTodaySpend(detailValue, {
+    0: { status: 'ready', value: detailValue },
+    1: true,
+    9: 'session-detail',
+    19: now,
+  })
+  const healthyDialog = findNode(healthy.tree, node => node.props?.role === 'dialog')
+  assert.ok(!nodeText(healthyDialog).includes('更新失败'))
 })

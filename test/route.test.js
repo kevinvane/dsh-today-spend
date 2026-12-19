@@ -56,13 +56,13 @@ function context(home, routes, tools, disposers) {
   }
 }
 
-async function withRoute(fn) {
+async function withRoute(fn, config = {}) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'today-spend-route-'))
   const routes = []
   const tools = {}
   const disposers = []
   try {
-    await apply(context(home, routes, tools, disposers), {})
+    await apply(context(home, routes, tools, disposers), config)
     return await fn(routes[0])
   } finally {
     for (const dispose of disposers.reverse()) await dispose()
@@ -170,6 +170,38 @@ test('snapshot route builds custom ranges and rejects invalid dates', async () =
     )).then(response => response.json())
     assert.equal(ahead.ranges.custom, undefined)
   })
+})
+
+test('snapshot route returns a typed empty range when the whole custom range precedes retention', async () => {
+  await withRoute(async route => {
+    const dayStart = startOfBeijingDay(Date.now())
+    const oldFrom = beijingDate(dayStart - 60 * DAY_MS)
+    const oldTo = beijingDate(dayStart - 40 * DAY_MS)
+
+    const empty = await route.fetch(new Request(
+      `http://localhost/api/today-spend?from=${oldFrom}&to=${oldTo}`,
+    )).then(response => response.json())
+    const custom = empty.ranges.custom
+    assert.equal(custom.from, oldFrom)
+    assert.equal(custom.to, oldTo)
+    assert.equal(custom.requestedFrom, oldFrom)
+    assert.equal(custom.requestedTo, oldTo)
+    assert.equal(custom.outOfRetention, true)
+    assert.equal(custom.calls, 0)
+    assert.equal(custom.sessions, 0)
+    assert.equal(custom.totalCNY, 0)
+    assert.equal(custom.totalTokens, 0)
+    assert.deepEqual(custom.models, [])
+    assert.deepEqual(custom.purposes, [])
+    assert.deepEqual(custom.topSessions, [])
+    assert.equal(custom.previous, undefined)
+    assert.equal(empty.ranges.today.calls, 1)
+
+    const full = await route.fetch(new Request(
+      `http://localhost/api/today-spend?from=${oldFrom}&to=${oldTo}&sessions=all`,
+    )).then(response => response.json())
+    assert.deepEqual(full.ranges.custom.allSessions, [])
+  }, { historyDays: 31 })
 })
 
 test('snapshot route ignores malformed session ids', async () => {

@@ -53,6 +53,9 @@ window.__ModuleLoader__.load({
         'range.lastWeek': 'Last week',
         'range.lastMonth': 'Last month',
         'range.invalid': 'Pick a valid range ending today or earlier.',
+        'range.outside': 'Selected range is earlier than the retention window (earliest {from}).',
+        'range.expired': 'The selected custom range is no longer available; switched back to today.',
+        'range.empty': 'No usage to show in this range.',
         'range.clamped': 'Limited to the retention window: {from} – {to}.',
         'compare.up': 'vs previous: +{amount} (+{percent})',
         'compare.down': 'vs previous: -{amount} (-{percent})',
@@ -62,6 +65,7 @@ window.__ModuleLoader__.load({
         'session.share': '{percent} of total',
         'session.copy': 'Copy session ID',
         'session.copied': 'Session ID copied',
+        'session.id': 'Session ID',
         'session.empty': 'No usage in this session yet.',
         'session.open': 'Open session',
         'session.openFailed': 'Could not open this session; copy its ID instead.',
@@ -195,6 +199,9 @@ window.__ModuleLoader__.load({
         'range.lastWeek': '上周',
         'range.lastMonth': '上月',
         'range.invalid': '请选择不晚于今天的有效区间。',
+        'range.outside': '所选范围早于保留窗口（最早 {from}）。',
+        'range.expired': '所选自定义范围已不在保留窗口内，已切换回今日。',
+        'range.empty': '所选范围内没有可显示的数据。',
         'range.clamped': '已收缩到保留窗口：{from} – {to}。',
         'compare.up': '较上期 +{amount}（+{percent}）',
         'compare.down': '较上期 -{amount}（-{percent}）',
@@ -204,6 +211,7 @@ window.__ModuleLoader__.load({
         'session.share': '占总消耗 {percent}',
         'session.copy': '复制会话 ID',
         'session.copied': '已复制会话 ID',
+        'session.id': '会话 ID',
         'session.empty': '本会话还没有用量。',
         'session.open': '打开会话',
         'session.openFailed': '无法打开该会话，请改用复制 ID。',
@@ -1053,15 +1061,59 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Validate a custom range before applying it. Ranges ending before the
+     * retention window are rejected with a dedicated message; ranges that only
+     * start before it are allowed and clamped by the Host.
+     * @param {object | undefined} value - normalized snapshot.
+     * @param {string} from - requested start day.
+     * @param {string} to - requested end day.
+     * @param {string} today - current Beijing day.
+     * @returns {'range.invalid' | 'range.outside' | null} error key or null.
+     */
+    function rangeApplyError(value, from, to, today) {
+      if (!isDay(from) || !isDay(to) || from > to || to > today) return 'range.invalid'
+      const retentionFrom = typeof value?.retention?.from === 'string' ? value.retention.from : undefined
+      if (retentionFrom !== undefined && to < retentionFrom) return 'range.outside'
+      return null
+    }
+
+    /**
+     * Whether one selected range can be exported or copied without faking data.
+     * @param {object | undefined} value - normalized snapshot.
+     * @param {string} period - selected view.
+     * @returns {boolean} true when the range exists and is not out of retention.
+     */
+    function rangeExportable(value, period) {
+      const selected = value?.ranges?.[period]
+      return selected !== undefined && selected.outOfRetention !== true
+    }
+
+    /**
+     * Format a custom-range comparison with the same wording as the panel.
+     * @param {{ kind: string, diff?: number, percent?: number } | null} comparison - comparison.
+     * @param {Function} t - translator.
+     * @returns {string} comparison text.
+     */
+    function comparisonText(comparison, t) {
+      if (comparison === null) return ''
+      if (comparison.kind === 'unavailable') return t('compare.unavailable')
+      if (comparison.kind === 'same') return t('compare.same')
+      return t(`compare.${comparison.kind}`, {
+        amount: money(Math.abs(comparison.diff)),
+        percent: percent(Math.abs(comparison.percent)),
+      })
+    }
+
+    /**
      * Plain-text report for the clipboard, mirroring the panel's selected view.
      * @param {object} value - normalized snapshot.
-     * @param {string} period - today / week / month.
+     * @param {string} period - today / week / month / session / custom.
      * @param {Function} t - translator.
      * @returns {string} report text.
      */
     function buildReport(value, period, t) {
       const selected = value?.ranges?.[period]
-      if (selected === undefined) return ''
+      if (selected === undefined || selected.outOfRetention === true) return ''
       const purposes = selected.purposes ?? []
       const models = selected.models ?? []
       const topSessions = selected.topSessions ?? []
@@ -1071,6 +1123,19 @@ window.__ModuleLoader__.load({
         + ` · ${t('sessions', { count: String(selected.sessions) })}`
         + ` · ${t('calls', { count: String(selected.calls) })}`,
       ]
+      if (period === 'session' && typeof selected.id === 'string') {
+        lines.push(`${t('session.id')}: ${selected.id}`
+          + (typeof selected.title === 'string' && selected.title.length > 0 ? ` · ${selected.title}` : ''))
+      }
+      if (period === 'custom') {
+        if (selected.clamped === true) {
+          lines.push(t('range.clamped', { from: selected.from, to: selected.to }))
+        }
+        lines.push(comparisonText(
+          compareRanges(selected, selected.previous, selected.previousPartial === true),
+          t,
+        ))
+      }
       if (selected.cacheHitRate > 0) {
         lines.push(t('stats.cache', {
           rate: percent(selected.cacheHitRate),
@@ -1129,7 +1194,7 @@ window.__ModuleLoader__.load({
      */
     function buildCsv(value, period, sessions) {
       const selected = value?.ranges?.[period]
-      if (selected === undefined) return ''
+      if (selected === undefined || selected.outOfRetention === true) return ''
       const rows = [['section', 'date', 'provider', 'model', 'purpose', 'session', 'calls', 'tokens', 'costCNY']]
       rows.push(['summary', `${selected.from}..${selected.to}`, '', '', '', '', selected.calls, selected.totalTokens, selected.totalCNY])
       for (const day of dailyFor(value, selected)) {
@@ -1143,7 +1208,9 @@ window.__ModuleLoader__.load({
       }
       const sessionRows = sessions ?? selected.allSessions ?? selected.topSessions ?? []
       for (const session of sessionRows) {
-        rows.push(['session', '', '', '', '', session.id, session.calls, session.tokens, session.costCNY])
+        const sessionTokens = session.totalTokens ?? session.tokens ?? ''
+        const sessionCost = session.totalCNY ?? session.costCNY ?? ''
+        rows.push(['session', '', '', '', '', session.id, session.calls, sessionTokens, sessionCost])
       }
       return '\uFEFF' + rows.map(row => row.map(csvField).join(',')).join('\n')
     }
@@ -1157,15 +1224,16 @@ window.__ModuleLoader__.load({
      */
     function buildJson(value, period, sessions) {
       const selected = value?.ranges?.[period]
-      if (selected === undefined) return ''
+      if (selected === undefined || selected.outOfRetention === true) return ''
       const sessionRows = sessions ?? selected.allSessions
+      const { allSessions: ignoredSessions, ...selectedData } = selected
       return JSON.stringify({
         exportedAt: new Date().toISOString(),
         view: period,
         currency: value.currency,
-        ...selected,
+        ...selectedData,
         daily: dailyFor(value, selected),
-        ...(sessionRows === undefined ? {} : { sessions: sessionRows }),
+        ...(sessionRows === undefined ? {} : { sessionDetails: sessionRows }),
         budgets: value.budgets,
         forecast: value.forecast,
         lastCall: value.lastCall,
@@ -1626,6 +1694,9 @@ window.__ModuleLoader__.load({
       const empty = !(detail.calls > 0)
       return h('div', null,
         back,
+        failed
+          ? h('div', { style: { ...style.muted, ...style.error, marginTop: '6px' } }, t('stale'))
+          : null,
         h('div', { style: { ...style.modelName, marginTop: '6px', fontSize: '13px' } },
           detail.title !== undefined ? detail.title : detail.id.slice(0, 10)),
         h('div', { style: style.detailId },
@@ -1719,12 +1790,13 @@ window.__ModuleLoader__.load({
       const [rangeOpen, setRangeOpen] = React.useState(false)
       const [rangeFrom, setRangeFrom] = React.useState('')
       const [rangeTo, setRangeTo] = React.useState('')
-      const [rangeError, setRangeError] = React.useState(false)
+      const [rangeError, setRangeError] = React.useState(null)
       const [exportPartial, setExportPartial] = React.useState(false)
       const [sessionError, setSessionError] = React.useState(null)
       const [backupPanel, setBackupPanel] = React.useState(null)
       const [restoringBackup, setRestoringBackup] = React.useState(null)
       const [now, setNow] = React.useState(() => Date.now())
+      const [rangeNotice, setRangeNotice] = React.useState(null)
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
       const cardRef = React.useRef(null)
@@ -1833,7 +1905,9 @@ window.__ModuleLoader__.load({
       const tabs = ['today', 'week', 'month']
       if (value?.ranges?.session !== undefined) tabs.push('session')
       if (value?.ranges?.custom !== undefined) tabs.push('custom')
-      const selected = value?.ranges?.[period] ?? today
+      const selected = value?.ranges?.[period]
+      const outOfRetention = selected?.outOfRetention === true
+      const selectedAvailable = selected !== undefined && !outOfRetention
       const models = Array.isArray(selected?.models) ? selected.models : []
       const purposes = Array.isArray(selected?.purposes) ? selected.purposes : []
       const topSessions = Array.isArray(selected?.topSessions) ? selected.topSessions : []
@@ -1859,10 +1933,10 @@ window.__ModuleLoader__.load({
       const periodBadgeTitle = notice.text === ''
         ? periodBadgeText
         : `${periodBadgeText} · ${notice.text}`
-      const showCache = selected !== undefined && selected.cacheHitRate > 0
-      const showPeak = selected !== undefined
+      const showCache = selectedAvailable && selected.cacheHitRate > 0
+      const showPeak = selectedAvailable
         && ((selected.peak?.calls ?? 0) > 0 || (selected.offpeak?.calls ?? 0) > 0)
-      const customComparison = period === 'custom' && selected !== undefined
+      const customComparison = period === 'custom' && selectedAvailable
         ? compareRanges(selected, selected.previous, selected.previousPartial === true)
         : null
       const todayString = value?.day ?? beijingDate(Date.now())
@@ -1896,6 +1970,15 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (period !== 'session') return
         if (value !== undefined && value.ranges?.session === undefined) setPeriod('today')
+      }, [value, period])
+
+      React.useEffect(() => {
+        if (period !== 'custom' || value === undefined) return
+        if (value.ranges?.custom === undefined) {
+          setPeriod('today')
+          setCustomRange(null)
+          setRangeNotice('range.expired')
+        }
       }, [value, period])
 
       React.useEffect(() => {
@@ -1979,6 +2062,7 @@ window.__ModuleLoader__.load({
 
       const exportValue = async () => {
         if (value === undefined) return undefined
+        if (!rangeExportable(value, period)) return undefined
         if (period === 'session') return value
         if (value.ranges?.[period]?.allSessions !== undefined) return value
         try {
@@ -2000,8 +2084,9 @@ window.__ModuleLoader__.load({
         const exported = await exportValue()
         if (exported === undefined) return
         const selectedExport = exported.ranges?.[period]
+        if (!rangeExportable(exported, period)) return
         const sessions = period === 'session'
-          ? (selectedExport === undefined ? undefined : [selectedExport])
+          ? [selectedExport]
           : selectedExport?.allSessions
         downloadText(
           exportFileName(exported, period, 'csv'),
@@ -2014,8 +2099,9 @@ window.__ModuleLoader__.load({
         const exported = await exportValue()
         if (exported === undefined) return
         const selectedExport = exported.ranges?.[period]
+        if (!rangeExportable(exported, period)) return
         const sessions = period === 'session'
-          ? (selectedExport === undefined ? undefined : [selectedExport])
+          ? [selectedExport]
           : selectedExport?.allSessions
         downloadText(
           exportFileName(exported, period, 'json'),
@@ -2025,7 +2111,7 @@ window.__ModuleLoader__.load({
       }
 
       const copyReport = async () => {
-        if (value === undefined) return
+        if (value === undefined || !rangeExportable(value, period)) return
         try {
           await copyText(buildReport(value, period, t))
           setCopyState('done')
@@ -2106,7 +2192,7 @@ window.__ModuleLoader__.load({
         const current = value?.ranges?.custom
         setRangeFrom(current?.from ?? todayString)
         setRangeTo(current?.to ?? todayString)
-        setRangeError(false)
+        setRangeError(null)
         setRangeOpen(true)
       }
 
@@ -2114,17 +2200,19 @@ window.__ModuleLoader__.load({
         const range = quickRange(kind)
         setRangeFrom(range.from)
         setRangeTo(range.to)
-        setRangeError(false)
+        setRangeError(null)
       }
 
       const applyRange = () => {
-        if (!isDay(rangeFrom) || !isDay(rangeTo) || rangeFrom > rangeTo || rangeTo > todayString) {
-          setRangeError(true)
+        const error = rangeApplyError(value, rangeFrom, rangeTo, todayString)
+        if (error !== null) {
+          setRangeError(error)
           return
         }
-        setRangeError(false)
+        setRangeError(null)
         setRangeOpen(false)
         setDetailSession(null)
+        setRangeNotice(null)
         setCustomRange({ from: rangeFrom, to: rangeTo })
         setPeriod('custom')
         setAttempt(current => current + 1)
@@ -2133,15 +2221,11 @@ window.__ModuleLoader__.load({
       const sessionHint = currentSession?.today !== undefined && currentSession.today.calls > 0
         ? `${t('session.current')} ≈${money(currentSession.today.totalCNY)}`
         : ''
-      const comparisonText = comparison => {
-        if (comparison === null) return ''
-        if (comparison.kind === 'unavailable') return t('compare.unavailable')
-        if (comparison.kind === 'same') return t('compare.same')
-        return t(`compare.${comparison.kind}`, {
-          amount: money(Math.abs(comparison.diff)),
-          percent: percent(Math.abs(comparison.percent)),
-        })
-      }
+      const rangeNoticeText = outOfRetention
+        ? t('range.outside', { from: value?.retention?.from ?? todayString })
+        : rangeNotice !== null
+          ? t(rangeNotice)
+          : null
       const trigger = h('button', {
         ref: triggerRef,
         type: 'button',
@@ -2248,8 +2332,9 @@ window.__ModuleLoader__.load({
                   onClick: () => { selectQuickRange(kind) },
                 }, t(`range.${kind}`))),
               ),
-              rangeError
-                ? h('div', { style: { ...style.muted, ...style.error, marginTop: '2px' } }, t('range.invalid'))
+              rangeError !== null
+                ? h('div', { style: { ...style.muted, ...style.error, marginTop: '2px' } },
+                  t(rangeError, { from: retentionFrom }))
                 : null,
             )
             : null,
@@ -2270,31 +2355,43 @@ window.__ModuleLoader__.load({
               type: 'button',
               'aria-pressed': period === id,
               style: period === id ? { ...style.tab, ...style.tabActive } : style.tab,
-              onClick: () => { setPeriod(id) },
+              onClick: () => {
+                setRangeNotice(null)
+                setPeriod(id)
+              },
             }, t(`tab.${id}`))),
           ),
-          h('div', { style: style.amountBig }, selected === undefined ? summary : `≈${money(selected.totalCNY)}`),
-          selected !== undefined
+          h('div', { style: style.amountBig },
+            selectedAvailable
+              ? `≈${money(selected.totalCNY)}`
+              : value === undefined ? summary : '—'),
+          outOfRetention
+            ? h('div', { style: { ...style.muted, marginTop: '2px' } }, t('range.empty'))
+            : null,
+          rangeNoticeText !== null
+            ? h('div', { role: 'status', style: { ...style.muted, ...style.warn, marginTop: '2px' } }, rangeNoticeText)
+            : null,
+          selectedAvailable
             ? h('div', { style: style.muted },
               `${selected.from === selected.to ? selected.from : `${selected.from} – ${selected.to}`}`
               + ` · ${t('sessions', { count: String(selected.sessions) })}`
               + ` · ${t('calls', { count: String(selected.calls) })}`)
             : null,
-          selected !== undefined && selected.clamped === true
+          selectedAvailable && selected.clamped === true
             ? h('div', { style: { ...style.muted, ...style.warn, marginTop: '2px' } },
               t('range.clamped', { from: selected.from, to: selected.to }))
             : null,
           customComparison !== null
-            ? h('div', { style: { ...style.muted, marginTop: '2px' } }, comparisonText(customComparison))
+            ? h('div', { style: { ...style.muted, marginTop: '2px' } }, comparisonText(customComparison, t))
             : null,
-          selected !== undefined && period === 'session'
+          selectedAvailable && period === 'session'
             ? h('button', {
               type: 'button',
               style: style.linkButton,
               onClick: () => { void copySession(selected.id) },
             }, copiedSession === selected.id ? t('session.copied') : t('session.copy'))
             : null,
-          selected !== undefined && (showCache || showPeak)
+          selectedAvailable && (showCache || showPeak)
             ? h('div', { style: style.stats },
               showCache
                 ? h('span', null, t('stats.cache', {
@@ -2310,7 +2407,7 @@ window.__ModuleLoader__.load({
                 : null,
             )
             : null,
-          selected !== undefined && period !== 'session' && sessionForPeriod?.calls > 0
+          selectedAvailable && period !== 'session' && sessionForPeriod?.calls > 0
             ? h('div', { style: { ...style.muted, marginTop: '2px' } },
               `${t('session.current')} ${money(sessionForPeriod.totalCNY)}`
               + ` · ${t('session.meta', {
@@ -2337,7 +2434,7 @@ window.__ModuleLoader__.load({
               hasMonthlyBudget ? h(BudgetBar, { label: t('budget.monthly'), budget: monthlyBudget, t }) : null,
             )
             : null,
-          forecast?.day !== undefined && forecast?.month !== undefined && selected !== undefined
+          forecast?.day !== undefined && forecast?.month !== undefined && selectedAvailable
             ? h('div', { style: { ...style.stats, marginTop: '6px' } },
               h('span', null, t('forecast.day', { amount: money(forecast.day.projectedCNY) })
                 + (forecast.day.overBudget ? ` · ${t('forecast.over')}` : '')),
@@ -2345,13 +2442,13 @@ window.__ModuleLoader__.load({
                 + (forecast.month.overBudget ? ` · ${t('forecast.over')}` : '')),
             )
             : null,
-          selected !== undefined && period !== 'today'
+          selectedAvailable && period !== 'today'
             ? h(DailyChart, { daily: chartDaily, from: selected.from, to: selected.to, t })
             : null,
           period === 'month'
             ? h(BudgetTrend, { trend, t })
             : null,
-          selected !== undefined && purposes.length > 0
+          selectedAvailable && purposes.length > 0
             ? h('div', null,
               h('div', { style: style.sectionTitle }, t('section.purposes')),
               purposes.map(purpose => h('div', { key: purpose.purpose, style: style.row },
@@ -2360,7 +2457,7 @@ window.__ModuleLoader__.load({
               )),
             )
             : null,
-          selected !== undefined
+          selectedAvailable
             ? h('div', null,
               h('div', { style: style.sectionTitle }, t('section.models')),
               models.length === 0
@@ -2377,7 +2474,7 @@ window.__ModuleLoader__.load({
                 )),
             )
             : null,
-          selected !== undefined && topSessions.length > 0
+          selectedAvailable && topSessions.length > 0
             ? h('div', null,
               h('div', { style: style.sectionTitle }, t('section.sessions')),
               topSessions.map(session => {
@@ -2440,7 +2537,7 @@ window.__ModuleLoader__.load({
               }),
             )
             : null,
-          selected !== undefined && selected.unpricedTokens > 0
+          selectedAvailable && selected.unpricedTokens > 0
             ? h('div', { style: { ...style.muted, marginTop: '4px' } },
               t('unpriced', { tokens: tokens(selected.unpricedTokens) }))
             : null,
@@ -2465,9 +2562,24 @@ window.__ModuleLoader__.load({
           h('div', { style: { ...style.muted, lineHeight: '16px', marginTop: '4px' } }, t('note')),
           value !== undefined
             ? h('div', { style: style.actions },
-              h('button', { type: 'button', style: style.linkButton, onClick: exportCsv }, t('export.csv')),
-              h('button', { type: 'button', style: style.linkButton, onClick: exportJson }, t('export.json')),
-              h('button', { type: 'button', style: style.linkButton, onClick: copyReport },
+              h('button', {
+                type: 'button',
+                style: style.linkButton,
+                disabled: !selectedAvailable,
+                onClick: exportCsv,
+              }, t('export.csv')),
+              h('button', {
+                type: 'button',
+                style: style.linkButton,
+                disabled: !selectedAvailable,
+                onClick: exportJson,
+              }, t('export.json')),
+              h('button', {
+                type: 'button',
+                style: style.linkButton,
+                disabled: !selectedAvailable,
+                onClick: copyReport,
+              },
                 copyState === 'done' ? t('export.copied') : copyState === 'error' ? t('export.failed') : t('export.copy')),
               notifyPermission === 'granted'
                 ? h('span', { style: style.muted }, t('notify.enabled'))

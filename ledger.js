@@ -1494,6 +1494,16 @@ export class LedgerStore {
     const customFrom = parseDay(options.from)
     const customTo = parseDay(options.to)
     if (customFrom !== undefined && customTo !== undefined && customFrom <= customTo) {
+      if (customTo < retentionFrom) {
+        ranges.custom = {
+          from: customFrom,
+          to: customTo,
+          requestedFrom: customFrom,
+          requestedTo: customTo,
+          outOfRetention: true,
+          ...summarize(new Set(), allSessions),
+        }
+      }
       const start = customFrom > retentionFrom ? customFrom : retentionFrom
       const end = customTo < today ? customTo : today
       if (start <= end) {
