@@ -1,5 +1,7 @@
 # 今日消耗（Today's spend）
 
+[![npm](https://img.shields.io/npm/v/dsh-today-spend)](https://www.npmjs.com/package/dsh-today-spend)
+
 在消息输入框下方显示今天（北京时间）在 DeepSeek Harness 中产生的模型调用估算费用。点击条带可展开面板，查看今日 / 7 天 / 本月 / 本会话 / 自定义范围的费用、每日柱状图、预算进度、会话排行、缓存与峰谷拆分及花费预测。
 
 插件同时注册两个 Agent 工具：`today_spend`（今日，兼容旧版返回结构）和 `spend_report`（可按 `today` / `week` / `month` 查询）。
