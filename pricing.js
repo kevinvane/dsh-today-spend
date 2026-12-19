@@ -96,6 +96,17 @@ export function nextPeriodChange(time, calendar = {}) {
 }
 
 /**
+ * Whether a value is a real Beijing calendar day written as `YYYY-MM-DD`.
+ * @param {unknown} value - candidate day.
+ * @returns {boolean} true for an existing day.
+ */
+export function isCalendarDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const time = Date.parse(`${value}T00:00:00+08:00`)
+  return Number.isFinite(time) && beijingDate(time) === value
+}
+
+/**
  * Turn a configured list of `YYYY-MM-DD` days into a Set, ignoring malformed
  * entries so a typo cannot make the whole calendar wrong.
  * @param {unknown} value - configured day list.
@@ -103,11 +114,7 @@ export function nextPeriodChange(time, calendar = {}) {
  */
 function daySet(value) {
   if (!Array.isArray(value)) return new Set()
-  return new Set(value.filter(day => {
-    if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false
-    const time = Date.parse(`${day}T00:00:00+08:00`)
-    return Number.isFinite(time) && beijingDate(time) === day
-  }))
+  return new Set(value.filter(isCalendarDay))
 }
 
 /**

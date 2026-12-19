@@ -1567,6 +1567,183 @@ test('backup list responses are ignored after the panel closes or unmounts', asy
   assert.equal(harness.updates.filter(([index]) => index === 17).length, panelUpdatesBefore, 'late list response after unmount is ignored')
 })
 
+test('applying a custom range ignores the stale snapshot until the matching response arrives', async () => {
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const harness = createPersistentHarness(() => undefined, {
+    0: { status: 'ready', value: snapshot, customKey: null },
+    1: true,
+    4: 'today',
+    11: true,
+    12: '2026-12-01',
+    13: '2026-12-05',
+    19: now,
+  })
+  harness.sandbox.AbortController = AbortController
+  const calls = []
+  const gates = []
+  harness.sandbox.fetch = url => {
+    calls.push(String(url))
+    const gate = deferred()
+    gates.push(gate)
+    return Promise.resolve({ ok: true, status: 200, json: () => gate.promise })
+  }
+  harness.sandbox.setInterval = () => 1
+  harness.sandbox.clearInterval = () => {}
+  harness.sandbox.window.setInterval = () => 1
+  harness.sandbox.window.clearInterval = () => {}
+
+  let tree = harness.render()
+  const applyButton = findNode(tree, node => node.type === 'button' && nodeText(node).includes('应用'))
+  assert.ok(applyButton, 'apply-range button exists')
+  applyButton.props.onClick()
+  assert.equal(harness.states[4], 'custom')
+  assert.equal(harness.states[10].from, '2026-12-01')
+  assert.equal(harness.states[10].to, '2026-12-05')
+
+  tree = harness.render()
+  let resetEffect = harness.effects.find(effect => String(effect.fn).includes('value.ranges?.custom'))
+  assert.ok(resetEffect, 'custom reset effect exists')
+  resetEffect.fn()
+  assert.equal(harness.states[4], 'custom', 'stale snapshot does not reset the just-applied range')
+  assert.equal(harness.states[10].from, '2026-12-01')
+  assert.equal(harness.states[10].to, '2026-12-05')
+
+  const loadEffect = harness.effects.find(effect => String(effect.fn).includes('readSnapshot(controller.signal'))
+  assert.ok(loadEffect, 'snapshot load effect exists')
+  const cleanup = loadEffect.fn()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(calls.length, 1)
+  assert.match(calls[0], /from=2026-12-01/)
+  assert.match(calls[0], /to=2026-12-05/)
+
+  const customValue = {
+    ...snapshot,
+    ranges: {
+      ...snapshot.ranges,
+      custom: {
+        ...snapshot.ranges.today,
+        from: '2026-12-01',
+        to: '2026-12-05',
+        requestedFrom: '2026-12-01',
+        requestedTo: '2026-12-05',
+        clamped: false,
+        totalCNY: 1.5,
+      },
+    },
+  }
+  gates[0].resolve(customValue)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(harness.states[0].status, 'ready')
+  assert.equal(harness.states[0].value.ranges.custom.from, '2026-12-01')
+  tree = harness.render()
+  resetEffect = harness.effects.find(effect => String(effect.fn).includes('value.ranges?.custom'))
+  resetEffect.fn()
+  assert.equal(harness.states[4], 'custom')
+  assert.equal(harness.states[10].from, '2026-12-01')
+  assert.equal(harness.states[10].to, '2026-12-05')
+  cleanup()
+
+  harness.sandbox.fetch = url => {
+    calls.push(String(url))
+    const gate = deferred()
+    gates.push(gate)
+    return Promise.resolve({ ok: true, status: 200, json: () => gate.promise })
+  }
+  tree = harness.render()
+  const nextLoad = harness.effects.find(effect => String(effect.fn).includes('readSnapshot(controller.signal'))
+  const cleanupNext = nextLoad.fn()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  gates[1].resolve(snapshot)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  tree = harness.render()
+  resetEffect = harness.effects.find(effect => String(effect.fn).includes('value.ranges?.custom'))
+  resetEffect.fn()
+  assert.equal(harness.states[4], 'today', 'matching response without a custom range resets the view')
+  assert.equal(harness.states[10], null)
+  assert.equal(harness.states[20], 'range.expired')
+  cleanupNext()
+})
+
+test('closing or unmounting the panel cancels an in-flight restore and ignores late response', async () => {
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const item = { generation: 'bak', at: now - 1000, size: 10, valid: true, days: 1 }
+  const harness = createPersistentHarness(() => undefined, {
+    0: { status: 'ready', value: snapshot },
+    1: true,
+    4: 'today',
+    17: { status: 'ready', items: [item] },
+    18: null,
+    19: now,
+  })
+  harness.sandbox.AbortController = AbortController
+  const postGate = deferred()
+  const listGate = deferred()
+  const calls = []
+  harness.sandbox.fetch = (url, options = {}) => {
+    calls.push({ url: String(url), method: options.method ?? 'GET', signal: options.signal })
+    if (options.method === 'POST') {
+      return Promise.resolve({ ok: true, status: 200, json: () => postGate.promise })
+    }
+    return Promise.resolve({ ok: true, status: 200, json: () => listGate.promise })
+  }
+
+  let tree = harness.render()
+  const restoreButton = findNode(tree, node => node.type === 'button' && nodeText(node) === '恢复')
+  assert.ok(restoreButton, 'restore button exists')
+  restoreButton.props.onClick()
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].method, 'POST')
+  assert.ok(calls[0].signal !== undefined, 'restore POST carries an AbortSignal')
+  assert.equal(harness.states[18], 'bak')
+  const attemptBefore = harness.states[5]
+
+  tree = harness.render()
+  const closeButton = findNode(tree, node => node.type === 'button' && nodeText(node) === '账本备份')
+  assert.ok(closeButton, 'backup toggle exists')
+  closeButton.props.onClick()
+  assert.equal(harness.states[17], null, 'panel closes')
+  assert.equal(calls[0].signal.aborted, true, 'closing aborts the restore POST')
+
+  tree = harness.render()
+  const reopenButton = findNode(tree, node => node.type === 'button' && nodeText(node) === '账本备份')
+  reopenButton.props.onClick()
+  assert.equal(calls.length, 2, 'reopening starts a new backup list request')
+  assert.equal(calls[1].method, 'GET')
+  assert.equal(harness.states[17].status, 'loading')
+
+  postGate.resolve({})
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(harness.states[17].status, 'loading', 'late restore response does not overwrite the reopened panel')
+  assert.equal(calls.length, 2, 'late restore response does not start another list request')
+  assert.equal(calls[1].signal.aborted, false, 'late restore response does not cancel the new list request')
+  assert.equal(harness.states[5], attemptBefore, 'late restore response does not trigger a snapshot refresh')
+
+  listGate.resolve({ backups: [item] })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(harness.states[17].status, 'ready')
+  assert.equal(harness.states[17].items.length, 1)
+  assert.equal(harness.states[18], null)
+
+  const secondPost = deferred()
+  harness.sandbox.fetch = (url, options = {}) => {
+    if (options.method === 'POST') return Promise.resolve({ ok: true, status: 200, json: () => secondPost.promise })
+    return Promise.resolve({ ok: true, status: 200, json: async () => ({ backups: [] }) })
+  }
+  tree = harness.render()
+  const anotherRestore = findNode(tree, node => node.type === 'button' && nodeText(node) === '恢复')
+  anotherRestore.props.onClick()
+  const unmount = harness.effects.find(effect => String(effect.fn).includes('backupSeqRef.current += 1'))
+  assert.ok(unmount, 'unmount cleanup exists')
+  const cleanup = unmount.fn()
+  cleanup()
+  const updatesAfterUnmount = harness.updates.length
+  secondPost.resolve({})
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(harness.updates.length, updatesAfterUnmount, 'late restore response after unmount changes no state')
+})
+
 test('notification history is pruned on load even without pending notifications', () => {
   const storage = fakeStorage({
     'today-spend:notified:2000-01-01': '{"warn":true}',

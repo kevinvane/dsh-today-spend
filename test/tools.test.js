@@ -200,6 +200,48 @@ test('tool descriptions and footer reflect configured prices and calendar', asyn
   assert.match(customCalendar.reportText, /并应用配置的 holidays \/ makeupWorkdays 覆盖。/)
 })
 
+test('tool text reflects configured peak multipliers and ignores invalid overrides', async () => {
+  const events = [assistantEvent({ inputTokens: 1_000_000, outputTokens: 0 })]
+
+  const peak = await withTools({ peakMultiplier: 3 }, events, async tools => {
+    const value = await tools.today_spend.execute()
+    return {
+      todayDescription: tools.today_spend.description,
+      reportDescription: tools.spend_report.description,
+      todayText: tools.today_spend.output.render(undefined, value)[0].text,
+      reportText: tools.spend_report.output.render(undefined, await tools.spend_report.execute({ period: 'week' }))[0].text,
+    }
+  })
+  assert.match(peak.todayDescription, /按当前配置价格（高峰 3 倍）计算/)
+  assert.match(peak.reportDescription, /当前配置价格（高峰 3 倍）估算/)
+  assert.match(peak.todayText, /金额按当前配置价格（高峰 3 倍）估算；/)
+  assert.match(peak.reportText, /金额按当前配置价格（高峰 3 倍）估算；/)
+  assert.doesNotMatch(peak.todayDescription, /官方价格/)
+  assert.doesNotMatch(peak.todayText, /官方价格/)
+
+  const invalid = await withTools({
+    prices: {
+      'deepseek-flash': {},
+      'deepseek-v4-pro': { output: 'not-a-number' },
+    },
+    holidays: ['2026-02-30'],
+    makeupWorkdays: ['2026-00-10'],
+  }, events, async tools => {
+    const value = await tools.today_spend.execute()
+    return {
+      todayDescription: tools.today_spend.description,
+      reportDescription: tools.spend_report.description,
+      todayText: tools.today_spend.output.render(undefined, value)[0].text,
+      reportText: tools.spend_report.output.render(undefined, await tools.spend_report.execute({ period: 'week' }))[0].text,
+    }
+  })
+  assert.match(invalid.todayDescription, /按 DeepSeek 官方价格计算。$/)
+  assert.doesNotMatch(invalid.todayDescription, /应用配置的 holidays/)
+  assert.match(invalid.reportDescription, /金额按 DeepSeek 官方价格估算，使用内置 2025–2027 年法定节假日与调休日历。$/)
+  assert.match(invalid.todayText, /金额按 DeepSeek 官方价格估算；已内置 2025–2027 年法定节假日与调休日历，可用 holidays \/ makeupWorkdays 覆盖。$/)
+  assert.match(invalid.reportText, /金额按 DeepSeek 官方价格估算；已内置 2025–2027 年法定节假日与调休日历，可用 holidays \/ makeupWorkdays 覆盖。$/)
+})
+
 test('read-only ledgers surface the warning in tool values, tool text, and snapshots', async t => {
   if (process.platform === 'win32' || process.getuid?.() === 0) {
     t.skip('needs a non-root POSIX user')

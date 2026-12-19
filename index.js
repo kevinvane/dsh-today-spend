@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { LedgerStore } from './ledger.js'
 import { SessionMetaCache } from './session-meta.js'
-import { beijingDate, resolvePricing } from './pricing.js'
+import { beijingDate, isCalendarDay, resolvePricing } from './pricing.js'
 
 export const name = 'today-spend'
 
@@ -218,32 +218,55 @@ function reportValue(snapshot, range) {
 }
 
 /**
- * Whether the configuration contains at least one valid price override.
- * @param {object} [config] - patch-provided configuration.
- * @returns {boolean} true when custom prices are configured.
+ * Whether resolved prices differ from the built-in defaults.
+ * @param {{ prices: Record<string, object> }} pricing - resolved pricing.
+ * @returns {boolean} true when at least one valid price field overrides defaults.
  */
-function hasPriceOverrides(config) {
-  const prices = config?.prices
-  if (prices === null || typeof prices !== 'object' || Array.isArray(prices)) return false
-  return Object.values(prices).some(price => price !== null && typeof price === 'object' && !Array.isArray(price))
+function hasPriceOverrides(pricing) {
+  const defaults = resolvePricing({}).prices
+  const keys = Object.keys(pricing.prices)
+  if (keys.length !== Object.keys(defaults).length) return true
+  const fields = ['cacheHit', 'cacheMiss', 'cacheWrite', 'output']
+  return keys.some(key => {
+    const resolved = pricing.prices[key]
+    const base = defaults[key]
+    if (resolved === undefined || base === undefined) return true
+    return fields.some(field => resolved[field] !== base[field])
+  })
 }
 
-/** @param {unknown} list - configured day list. @returns {boolean} whether any `YYYY-MM-DD` entry exists. */
+/** @param {unknown} list - configured day list. @returns {boolean} whether any real Beijing day exists. */
 function hasCalendarDays(list) {
-  return Array.isArray(list) && list.some(day => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day))
+  return Array.isArray(list) && list.some(isCalendarDay)
+}
+
+/**
+ * Format a resolved peak multiplier without trailing zeroes.
+ * @param {number} multiplier - finite positive multiplier.
+ * @returns {string} display text.
+ */
+function multiplierLabel(multiplier) {
+  const rounded = Number(multiplier.toFixed(2))
+  return String(rounded > 0 ? rounded : multiplier)
 }
 
 /**
  * Describe the actual pricing and holiday configuration for tool descriptions
  * and rendered footers. The default configuration keeps the original wording.
  * @param {object} [config] - patch-provided configuration.
+ * @param {ReturnType<typeof resolvePricing>} [pricing] - resolved pricing override.
  * @returns {{ footer: string, todayDescription: string, reportDescription: string }} basis text.
  */
-function pricingBasis(config) {
-  const customPrices = hasPriceOverrides(config)
+function pricingBasis(config, pricing = resolvePricing(config)) {
+  const customPrices = hasPriceOverrides(pricing)
+  const customPeak = pricing.peakMultiplier !== 2
+  const configuredPrices = customPrices || customPeak
+  const peakSuffix = customPeak ? `（高峰 ${multiplierLabel(pricing.peakMultiplier)} 倍）` : ''
   const builtin = config?.holidayCalendar !== false
   const customCalendar = hasCalendarDays(config?.holidays) || hasCalendarDays(config?.makeupWorkdays)
-  const pricePart = customPrices ? '金额按当前配置价格估算' : '金额按 DeepSeek 官方价格估算'
+  const pricePart = configuredPrices
+    ? `金额按当前配置价格${peakSuffix}估算`
+    : '金额按 DeepSeek 官方价格估算'
   let calendarPart
   if (!builtin) {
     calendarPart = customCalendar
@@ -255,7 +278,9 @@ function pricingBasis(config) {
     calendarPart = '已内置 2025–2027 年法定节假日与调休日历，可用 holidays / makeupWorkdays 覆盖'
   }
   const footer = `${pricePart}；${calendarPart}。`
-  const priceShort = customPrices ? '按当前配置价格计算' : '按 DeepSeek 官方价格计算'
+  const priceShort = configuredPrices
+    ? `按当前配置价格${peakSuffix}计算`
+    : '按 DeepSeek 官方价格计算'
   let calendarShort = ''
   if (!builtin) {
     calendarShort = customCalendar
@@ -264,11 +289,11 @@ function pricingBasis(config) {
   } else if (customCalendar) {
     calendarShort = '；应用配置的 holidays / makeupWorkdays 覆盖内置日历'
   }
-  const todayDescription = customPrices || !builtin || customCalendar
+  const todayDescription = configuredPrices || !builtin || customCalendar
     ? `读取今日（北京时间）的估算消耗，包含缓存与峰谷拆分、花费预测、最近一次调用、会话排行、预算和覆盖说明，${priceShort}${calendarShort}。`
     : '读取今日（北京时间）的估算消耗，包含缓存与峰谷拆分、花费预测、最近一次调用、会话排行、预算和覆盖说明，按 DeepSeek 官方价格计算。'
   const reportDescription = '读取今日、近 7 天或本月的估算消耗、每日趋势、按模型/用途/会话的拆分、缓存与峰谷拆分、花费预测、预算与覆盖说明。'
-    + (customPrices || !builtin || customCalendar ? `估算口径：${pricePart}；${calendarPart}。` : '金额按 DeepSeek 官方价格估算，使用内置 2025–2027 年法定节假日与调休日历。')
+    + (configuredPrices || !builtin || customCalendar ? `估算口径：${pricePart}；${calendarPart}。` : '金额按 DeepSeek 官方价格估算，使用内置 2025–2027 年法定节假日与调休日历。')
   return { footer, todayDescription, reportDescription }
 }
 
@@ -355,7 +380,7 @@ function renderUsage(value, basisFooter = '金额按 DeepSeek 官方价格估算
  */
 export async function apply(ctx, config) {
   const pricing = resolvePricing(config)
-  const basis = pricingBasis(config)
+  const basis = pricingBasis(config, pricing)
   const historyDays = Math.min(MAX_HISTORY_DAYS, Math.max(MIN_HISTORY_DAYS,
     Math.floor(numberConfig(config?.historyDays, DEFAULT_HISTORY_DAYS))))
   const store = new LedgerStore({

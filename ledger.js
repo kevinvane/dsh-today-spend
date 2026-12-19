@@ -213,6 +213,7 @@ export class LedgerStore {
     this.scanBuffer = []
     this.restoring = false
     this.restoreBuffer = []
+    this.restorePending = 0
     this.restoreChain = Promise.resolve()
     this.dataEpoch = 0
     this.dirty = false
@@ -391,9 +392,40 @@ export class LedgerStore {
     const file = this.backupPath(generation)
     if (file === null) return Promise.reject(new Error('invalid backup generation'))
     if (this.readOnly) return Promise.reject(new Error('ledger is read-only'))
+    this.restorePending += 1
+    if (!this.restoring) {
+      this.restoring = true
+      this.restoreBuffer = []
+    }
+    const settle = async () => {
+      this.restorePending -= 1
+      if (this.restorePending > 0 || !this.restoring) return
+      this.restoring = false
+      const buffered = this.restoreBuffer
+      this.restoreBuffer = []
+      this.replayLive(buffered)
+      if (buffered.length > 0) {
+        this.markDirty()
+        if (!(await this.flush())) {
+          this.markDirty()
+          throw new Error('could not persist live usage after restore')
+        }
+      }
+    }
     const run = this.restoreChain.then(() => this.performRestore(generation, file))
-    this.restoreChain = run.catch(() => {})
-    return run
+    const outcome = run.then(async result => {
+      await settle()
+      return result
+    }, async error => {
+      try {
+        await settle()
+      } catch {
+        // Preserve the original restore failure.
+      }
+      throw error
+    })
+    this.restoreChain = outcome.catch(() => {})
+    return outcome
   }
 
   /**
@@ -405,9 +437,6 @@ export class LedgerStore {
    * @returns {Promise<{ generation: string, preserved: string, days: number }>} restore result.
    */
   async performRestore(generation, file) {
-    this.restoring = true
-    this.restoreBuffer = []
-    let adopted = false
     try {
       let text
       try {
@@ -425,7 +454,10 @@ export class LedgerStore {
           // A failed old scan is discarded by the adopted ledger and rescan.
         }
       }
-      await this.flush()
+      if (!(await this.flush())) {
+        this.markDirty()
+        throw new Error('could not flush ledger before restore')
+      }
       const preserved = this.backupTarget('pre-restore')
       const restoreWrite = this.writeChain.then(async () => {
         try {
@@ -442,22 +474,13 @@ export class LedgerStore {
 
       this.adopt(loaded.data)
       this.restoredFrom = file
-      adopted = true
-      const buffered = this.restoreBuffer
-      this.restoreBuffer = []
-      this.restoring = false
-      this.replayLive(buffered)
       this.markDirty()
-      await this.flush()
+      if (!(await this.flush())) {
+        this.markDirty()
+        throw new Error('could not persist restored ledger')
+      }
       return { generation, preserved, days: Object.keys(this.data.days).length }
     } finally {
-      if (!adopted && this.restoring) {
-        this.restoring = false
-        const buffered = this.restoreBuffer
-        this.restoreBuffer = []
-        this.replayLive(buffered)
-        if (buffered.length > 0) this.markDirty()
-      }
       await this.pruneTimestampedBackups()
     }
   }
@@ -941,19 +964,6 @@ export class LedgerStore {
     }
     let failed = 0
     const list = Array.isArray(records) ? records : []
-    const listedIds = new Set()
-    for (const record of list) {
-      const id = record?.header?.id
-      if (typeof id === 'string' && id.length > 0) listedIds.add(id)
-    }
-    let cursorsPruned = false
-    for (const id of Object.keys(this.data.cursors ?? {})) {
-      if (!listedIds.has(id)) {
-        delete this.data.cursors[id]
-        cursorsPruned = true
-      }
-    }
-    if (cursorsPruned) this.markDirty()
     await mapLimit(list, SCAN_CONCURRENCY, async record => {
       if (stale()) return
       const sessionId = record?.header?.id

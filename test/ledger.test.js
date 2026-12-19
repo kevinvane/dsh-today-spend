@@ -1341,35 +1341,155 @@ test('restore aborts an in-flight scan and a requested rescan runs once', { time
   })
 })
 
-test('scan prunes cursors for sessions that are no longer listed', async () => {
+test('unlisted sessions keep their cursor and do not double count when they return', async () => {
   await withTempDir(async dir => {
     const filePath = path.join(dir, 'ledger.json')
     const dayStart = startOfBeijingDay(Date.now())
-    await writeLedger(filePath, { cursors: { 'session-gone': 7, 'session-kept': 0 } })
     const store = new LedgerStore(storeOptions(filePath))
     await store.load()
-    const result = await store.scan({
+    const event = {
+      seq: 1,
+      time: dayStart + 10 * HOUR_MS,
+      type: 'assistant/message',
+      data: {
+        message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+        usage: { inputTokens: 1_000_000, outputTokens: 0 },
+      },
+    }
+    const query = listed => ({
       async listSessions() {
-        return [{ header: { id: 'session-kept' } }]
+        return listed ? [{ header: { id: 'session-return' } }] : []
       },
       async readSession() {
-        return {
-          inheritedEventCount: 0,
-          events: [{
-            seq: 1,
-            time: dayStart + 10 * HOUR_MS,
-            type: 'assistant/message',
-            data: {
-              message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
-              usage: { inputTokens: 1_000_000, outputTokens: 0 },
-            },
-          }],
-        }
+        return { inheritedEventCount: 0, events: [event] }
       },
     })
-    assert.equal(result.failed, 0)
-    assert.equal(store.data.cursors['session-gone'], undefined)
-    assert.equal(store.data.cursors['session-kept'], 1)
+
+    await store.scan(query(true))
+    let today = store.snapshot(dayStart + 23 * HOUR_MS).ranges.today
+    assert.equal(today.calls, 1)
+    assert.equal(today.totalTokens, 1_000_000)
+
+    await store.scan(query(false))
+    assert.equal(store.data.cursors['session-return'], 1, 'temporarily unlisted cursor is retained')
+
+    await store.scan(query(true))
+    today = store.snapshot(dayStart + 23 * HOUR_MS).ranges.today
+    assert.equal(today.calls, 1, 'returned session does not replay its old event')
+    assert.equal(today.totalTokens, 1_000_000)
+  })
+})
+
+test('restore rejects when the pre-restore flush fails and leaves memory untouched', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const dayStart = startOfBeijingDay(Date.now())
+    const day = beijingDate(dayStart)
+    await writeLedger(filePath, { days: { [day]: { buckets: { current: bucket({ purpose: 'auto-review' }) } } } })
+    const store = new LedgerStore(storeOptions(filePath))
+    await store.load()
+    await writeLedger(`${filePath}.bak`, {
+      days: { [day]: { buckets: { backup: bucket({ purpose: 'auto-review' }) } } },
+    })
+    store.addUsage(usage(dayStart + 11 * HOUR_MS, 'session-pending', {
+      usage: { inputTokens: 5_000_000, outputTokens: 0 },
+    }))
+
+    const realFlush = store.flush.bind(store)
+    let flushes = 0
+    store.flush = async () => {
+      flushes += 1
+      if (flushes === 1) return false
+      return realFlush()
+    }
+    try {
+      await assert.rejects(() => store.restoreBackup('bak'), /flush ledger before restore/)
+      assert.equal(store.restoring, false)
+      assert.equal(store.restorePending, 0)
+      assert.equal(store.snapshot(dayStart + 23 * HOUR_MS).ranges.today.totalTokens, 1_000_000 + 5_000_000)
+      const names = await fs.readdir(dir)
+      assert.equal(names.some(name => name.includes('.pre-restore.')), false)
+    } finally {
+      store.flush = realFlush
+    }
+  })
+})
+
+test('restore rejects when persisting the adopted ledger fails and schedules a retry', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const dayStart = startOfBeijingDay(Date.now())
+    const day = beijingDate(dayStart)
+    await writeLedger(filePath, { days: { [day]: { buckets: { current: bucket({ purpose: 'auto-review' }) } } } })
+    const store = new LedgerStore(storeOptions(filePath))
+    await store.load()
+    await writeLedger(`${filePath}.bak`, {
+      days: { [day]: { buckets: {
+        backupA: bucket({ purpose: 'auto-review' }),
+        backupB: bucket({ purpose: 'auto-review' }),
+      } } },
+    })
+
+    const realFlush = store.flush.bind(store)
+    let flushes = 0
+    store.flush = async () => {
+      flushes += 1
+      if (flushes === 2) return false
+      return realFlush()
+    }
+    try {
+      await assert.rejects(() => store.restoreBackup('bak'), /persist restored ledger/)
+      assert.equal(store.snapshot(dayStart + 23 * HOUR_MS).ranges.today.calls, 2)
+      assert.equal(store.restoring, false)
+      assert.equal(store.persistTimer !== null, true, 'failed post-restore flush schedules a retry')
+    } finally {
+      store.flush = realFlush
+    }
+    await store.flush()
+    const reloaded = new LedgerStore(storeOptions(filePath))
+    await reloaded.load()
+    assert.equal(reloaded.snapshot(dayStart + 23 * HOUR_MS).ranges.today.calls, 2)
+  })
+})
+
+test('queued restores keep buffering live-only usage until the last restore finishes', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const dayStart = startOfBeijingDay(Date.now())
+    const day = beijingDate(dayStart)
+    await writeLedger(filePath, { days: {} })
+    const store = new LedgerStore(storeOptions(filePath))
+    await store.load()
+    await writeLedger(`${filePath}.bak`, {
+      days: { [day]: { buckets: { first: bucket({ purpose: 'auto-review' }) } } },
+    })
+    await writeLedger(`${filePath}.bak.1`, {
+      days: { [day]: { buckets: {
+        a: bucket({ purpose: 'auto-review' }),
+        b: bucket({ purpose: 'auto-review' }),
+      } } },
+    })
+
+    const gate = deferred()
+    store.writeChain = gate.promise
+    const first = store.restoreBackup('bak')
+    await waitFor(() => store.restoring, 'first restore to buffer')
+    store.recordLiveUsage(usage(dayStart + 12 * HOUR_MS, undefined, {
+      purpose: 'auto-review',
+      usage: { inputTokens: 777_000, outputTokens: 0 },
+    }))
+    const second = store.restoreBackup('bak.1')
+    gate.resolve()
+    const [firstResult, secondResult] = await Promise.all([first, second])
+    assert.equal(firstResult.generation, 'bak')
+    assert.equal(secondResult.generation, 'bak.1')
+    assert.equal(store.restoring, false)
+
+    const today = store.snapshot(dayStart + 23 * HOUR_MS).ranges.today
+    assert.equal(today.totalTokens, 2_000_000 + 777_000)
+    const reloaded = new LedgerStore(storeOptions(filePath))
+    await reloaded.load()
+    assert.equal(reloaded.snapshot(dayStart + 23 * HOUR_MS).ranges.today.totalTokens, 2_000_000 + 777_000)
   })
 })
 

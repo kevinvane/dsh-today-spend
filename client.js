@@ -1835,13 +1835,16 @@ window.__ModuleLoader__.load({
       const triggerRef = React.useRef(null)
       const cardRef = React.useRef(null)
       const boundaryReloadRef = React.useRef(null)
+      const pendingCustomKeyRef = React.useRef(null)
       const backupSeqRef = React.useRef(0)
       const backupAbortRef = React.useRef(null)
+      const backupMountedRef = React.useRef(true)
 
       React.useEffect(() => {
         const controller = new AbortController()
         let alive = true
         let latest = 0
+        const customKey = customRange === null ? null : `${customRange.from}\u0000${customRange.to}`
         const load = async () => {
           const seq = ++latest
           try {
@@ -1852,12 +1855,13 @@ window.__ModuleLoader__.load({
               to: customRange?.to,
             })
             if (!alive || seq !== latest) return
+            if (pendingCustomKeyRef.current === customKey) pendingCustomKeyRef.current = null
             setNow(Date.now())
-            setResult({ status: 'ready', value })
+            setResult({ status: 'ready', value, customKey })
           } catch (error) {
             if (!alive || seq !== latest || error?.name === 'AbortError') return
             setResult(previous => previous.status === 'ready'
-              ? { status: 'ready', value: previous.value, error: error?.message ?? String(error) }
+              ? { ...previous, status: 'ready', error: error?.message ?? String(error) }
               : { status: 'error', error: error?.message ?? String(error) })
           } finally {
             if (alive && seq === latest) setRefreshing(false)
@@ -2017,14 +2021,17 @@ window.__ModuleLoader__.load({
         if (value !== undefined && value.ranges?.session === undefined) setPeriod('today')
       }, [value, period])
 
+      const currentCustomKey = customRange === null ? null : `${customRange.from}\u0000${customRange.to}`
       React.useEffect(() => {
         if (period !== 'custom' || value === undefined) return
+        if (pendingCustomKeyRef.current !== null) return
+        if (result.customKey !== undefined && result.customKey !== currentCustomKey) return
         if (value.ranges?.custom === undefined) {
           setPeriod('today')
           setCustomRange(null)
           setRangeNotice('range.expired')
         }
-      }, [value, period])
+      }, [value, period, currentCustomKey, result])
 
       React.useEffect(() => {
         if (value === undefined) return
@@ -2086,14 +2093,18 @@ window.__ModuleLoader__.load({
         }
       }, [value, t, notifyPermission])
 
-      React.useEffect(() => () => {
-        backupSeqRef.current += 1
-        try {
-          backupAbortRef.current?.abort?.()
-        } catch {
-          // Ignore abort failures from stub controllers.
+      React.useEffect(() => {
+        backupMountedRef.current = true
+        return () => {
+          backupMountedRef.current = false
+          backupSeqRef.current += 1
+          try {
+            backupAbortRef.current?.abort?.()
+          } catch {
+            // Ignore abort failures from stub controllers.
+          }
+          backupAbortRef.current = null
         }
-        backupAbortRef.current = null
       }, [])
 
       const requestNotifications = () => {
@@ -2237,30 +2248,32 @@ window.__ModuleLoader__.load({
       const restoreBackup = async generation => {
         if (value?.readOnly === true) return
         if (typeof window.confirm === 'function' && !window.confirm(t('backup.confirm'))) return
-        cancelBackupRequest()
+        const { seq, signal } = startBackupRequest()
         setRestoringBackup(generation)
         try {
-          await restoreLedgerBackup(generation)
+          await restoreLedgerBackup(generation, signal)
+          if (backupSeqRef.current !== seq) return
           setAttempt(current => current + 1)
-          const { seq, signal } = startBackupRequest()
+          const { seq: listSeq, signal: listSignal } = startBackupRequest()
           try {
-            const items = await readBackupList(signal)
-            if (backupSeqRef.current === seq) {
+            const items = await readBackupList(listSignal)
+            if (backupSeqRef.current === listSeq) {
               setBackupPanel({ status: 'ready', items, message: t('backup.done') })
             }
           } catch (error) {
-            if (backupSeqRef.current === seq && error?.name !== 'AbortError') {
+            if (backupSeqRef.current === listSeq && error?.name !== 'AbortError') {
               setBackupPanel({ status: 'ready', items: [], message: t('backup.done') })
             }
           }
         } catch (error) {
+          if (backupSeqRef.current !== seq) return
           cancelBackupRequest()
-          setBackupPanel(previous => ({
-            ...(previous ?? { status: 'ready', items: [] }),
+          setBackupPanel(previous => previous === null ? null : {
+            ...previous,
             message: `${t('backup.failed')} (${error?.message ?? String(error)})`,
-          }))
+          })
         } finally {
-          setRestoringBackup(null)
+          if (backupMountedRef.current) setRestoringBackup(null)
         }
       }
 
@@ -2299,6 +2312,7 @@ window.__ModuleLoader__.load({
         setRangeOpen(false)
         setDetailSession(null)
         setRangeNotice(null)
+        pendingCustomKeyRef.current = `${rangeFrom}\u0000${rangeTo}`
         setCustomRange({ from: rangeFrom, to: rangeTo })
         setPeriod('custom')
         setAttempt(current => current + 1)
