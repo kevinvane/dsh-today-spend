@@ -65,3 +65,131 @@ test('today_spend and spend_report include the v2.0.0 additions', async () => {
     await fs.rm(home, { recursive: true, force: true })
   }
 })
+
+async function withTools(config, sessionEvents, fn) {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'today-spend-tools-'))
+  const tools = {}
+  const disposers = []
+  const ctx = {
+    get(name) {
+      return name === 'profileContext' ? { home, name: 'test' } : undefined
+    },
+    logger: { warn() {} },
+    effect(effect) {
+      const dispose = effect()
+      if (typeof dispose === 'function') disposers.push(dispose)
+    },
+    on() {
+      return () => {}
+    },
+    connection: { fetch: { register() {} } },
+    tools: { register(definition) { tools[definition.name] = definition } },
+    sessionQuery: {
+      async listSessions() {
+        return [{ header: { id: 'session-tools' } }]
+      },
+      async readSession() {
+        return { inheritedEventCount: 0, events: sessionEvents }
+      },
+    },
+  }
+  try {
+    await apply(ctx, config)
+    return await fn(tools)
+  } finally {
+    for (const dispose of disposers.reverse()) await dispose()
+    await fs.rm(home, { recursive: true, force: true })
+  }
+}
+
+function assistantEvent(usage) {
+  return {
+    seq: 1,
+    time: startOfBeijingDay(Date.now()) + 10 * 60 * 60 * 1000,
+    type: 'assistant/message',
+    data: {
+      message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+      usage,
+    },
+  }
+}
+
+test('tool text lists cache-write tokens when present and keeps the default wording when zero', async () => {
+  const withCacheWrite = await withTools({}, [assistantEvent({
+    inputTokens: 200_000,
+    cacheReadTokens: 500_000,
+    cacheWriteTokens: 300_000,
+    outputTokens: 100_000,
+  })], async tools => {
+    const value = await tools.today_spend.execute()
+    const text = tools.today_spend.output.render(undefined, value)[0].text
+    return { value, text }
+  })
+  assert.equal(withCacheWrite.value.cacheHitRate, 0.5)
+  assert.match(withCacheWrite.text, /输入 200\.0K、缓存命中 500\.0K、缓存写入 300\.0K、输出 100\.0K/)
+  assert.match(withCacheWrite.text, /共 1\.10M tokens/)
+
+  const zero = await withTools({}, [assistantEvent({
+    inputTokens: 500_000,
+    cacheReadTokens: 500_000,
+    outputTokens: 100_000,
+  })], async tools => {
+    const value = await tools.today_spend.execute()
+    return tools.today_spend.output.render(undefined, value)[0].text
+  })
+  assert.match(zero, /输入 500\.0K、缓存命中 500\.0K、输出 100\.0K/)
+  assert.doesNotMatch(zero, /缓存写入/)
+  assert.match(zero, /金额按 DeepSeek 官方价格估算；已内置 2025–2027 年法定节假日与调休日历，可用 holidays \/ makeupWorkdays 覆盖。$/)
+})
+
+test('tool descriptions and footer reflect configured prices and calendar', async () => {
+  const events = [assistantEvent({ inputTokens: 1_000_000, outputTokens: 0 })]
+
+  const customPrices = await withTools({
+    prices: { 'deepseek-flash': { output: 5 } },
+  }, events, async tools => {
+    const value = await tools.today_spend.execute()
+    return {
+      todayDescription: tools.today_spend.description,
+      reportDescription: tools.spend_report.description,
+      todayText: tools.today_spend.output.render(undefined, value)[0].text,
+      reportText: tools.spend_report.output.render(undefined, await tools.spend_report.execute({ period: 'today' }))[0].text,
+    }
+  })
+  assert.match(customPrices.todayDescription, /按当前配置价格计算/)
+  assert.doesNotMatch(customPrices.todayDescription, /官方价格/)
+  assert.match(customPrices.reportDescription, /当前配置价格估算/)
+  assert.match(customPrices.todayText, /金额按当前配置价格估算；已内置 2025–2027 年法定节假日与调休日历/)
+  assert.match(customPrices.reportText, /金额按当前配置价格估算；已内置 2025–2027 年法定节假日与调休日历/)
+
+  const noBuiltin = await withTools({ holidayCalendar: false }, events, async tools => {
+    const value = await tools.today_spend.execute()
+    return {
+      todayDescription: tools.today_spend.description,
+      reportDescription: tools.spend_report.description,
+      todayText: tools.today_spend.output.render(undefined, value)[0].text,
+      reportText: tools.spend_report.output.render(undefined, await tools.spend_report.execute({ period: 'week' }))[0].text,
+    }
+  })
+  assert.match(noBuiltin.todayDescription, /未启用内置节假日日历/)
+  assert.match(noBuiltin.reportDescription, /未启用内置节假日日历/)
+  assert.match(noBuiltin.todayText, /未启用内置节假日日历。/)
+  assert.match(noBuiltin.reportText, /未启用内置节假日日历。/)
+
+  const customCalendar = await withTools({
+    holidays: ['2026-01-01'],
+    makeupWorkdays: ['2026-01-04'],
+  }, events, async tools => {
+    const value = await tools.today_spend.execute()
+    return {
+      todayDescription: tools.today_spend.description,
+      reportDescription: tools.spend_report.description,
+      todayText: tools.today_spend.output.render(undefined, value)[0].text,
+      reportText: tools.spend_report.output.render(undefined, await tools.spend_report.execute({ period: 'month' }))[0].text,
+    }
+  })
+  assert.match(customCalendar.todayDescription, /应用配置的 holidays \/ makeupWorkdays 覆盖内置日历/)
+  assert.match(customCalendar.reportDescription, /并应用配置的 holidays \/ makeupWorkdays 覆盖/)
+  assert.match(customCalendar.todayText, /并应用配置的 holidays \/ makeupWorkdays 覆盖。/)
+  assert.match(customCalendar.reportText, /并应用配置的 holidays \/ makeupWorkdays 覆盖。/)
+})

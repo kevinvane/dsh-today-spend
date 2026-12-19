@@ -50,8 +50,8 @@
 默认价格表包含 `deepseek-flash` 和 `deepseek-v4-pro`。旧名称 `deepseek-chat`、`deepseek-v4-flash`、`deepseek-v4-flash-vision-exp`、`deepseek-v4.1-flash`、`deepseek-v4.1-flash-1017` 映射到 `deepseek-flash`，`deepseek-v4-pro-0813` 映射到 `deepseek-v4-pro`。
 
 - 新增模型时可直接写模型 id 或 `provider/model`；`provider/model` 优先于裸模型 id，裸模型 id 优先于别名。
-- 覆盖某项价格时，缺失字段依次回退到同名裸模型、别名或 `0`。
-- 缓存写入价格 `cacheWrite` 默认等于 `cacheMiss`，可按模型单独覆盖。
+- 价格覆盖分两步解析：先应用所有裸模型 id / 别名的覆盖（只从内置默认价或别名默认价派生，不读取同批其他覆盖），再应用 `provider/model` 限定覆盖（基价取已定稿的裸模型价）；同一组配置不受键书写顺序影响。
+- 覆盖某项价格时，缺失字段依次回退到基础价（裸模型 / 别名）或 `0`。缓存写入价格 `cacheWrite` 依次取显式 `cacheWrite` → 显式 `cacheMiss` → 基础价的 `cacheWrite`；只覆盖 `cacheMiss` 时 `cacheWrite` 会随 `cacheMiss` 变化，显式 `cacheWrite` 始终优先。
 - 历史桶保存 tokens 与高峰/空闲标记而非固定金额，因此修改价格配置或 `peakMultiplier` 后会按新配置重新估算历史；修改节假日日历只影响之后写入的桶。
 
 ### 节假日与调休
@@ -81,6 +81,7 @@
   | `deepseek-v4-pro` | ¥0.15 / ¥0.30 | ¥4.5 / ¥9 | ¥13.5 / ¥27 |
 
 - **缓存节省**：按「同样的缓存命中 tokens 若按未命中价计费」与实付金额的差额估算，峰谷倍率同时计入。
+- **缓存命中率**：缓存命中 tokens ÷（输入 tokens + 缓存命中 tokens + 缓存写入 tokens），与 DeepSeek `TokenUsage` 三个输入桶互不重叠的口径一致；工具文本中的分项（输入、缓存命中、缓存写入、输出）之和等于总 tokens。
 - **花费预测**：今日按已过时长（至少按 5% 计）线性外推，本月按已过天数外推；只用于预警，不是账单。
 - **自定义范围**：只统计保留窗口（`historyDays`，默认 35 天）内的日期，超出部分自动收缩并提示；未来日期不能应用。环比使用紧邻的等长上一周期，上期不足时显示「—」。
 - **月度趋势**：按北京时间自然月汇总保留窗口内最多近 6 个月；月初早于保留窗口时标记为部分月份。历史月份统一按当前 `dailyBudgetCNY` 统计超日预算天数，日预算为 0 时不统计；日均 = 月内金额 / 月内可用天数。

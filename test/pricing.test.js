@@ -70,3 +70,87 @@ test('peak boundaries inside a peak window fall back to off-peak', () => {
     period: 'offpeak',
   })
 })
+
+test('price overrides are independent of key order and use two phases', () => {
+  const first = resolvePricing({
+    prices: {
+      'deepseek-official/deepseek-flash': { output: 5 },
+      'deepseek-flash': { cacheMiss: 2 },
+    },
+  }).prices
+  const second = resolvePricing({
+    prices: {
+      'deepseek-flash': { cacheMiss: 2 },
+      'deepseek-official/deepseek-flash': { output: 5 },
+    },
+  }).prices
+  assert.deepEqual(first, second)
+  assert.equal(first['deepseek-flash'].cacheMiss, 2)
+  assert.equal(first['deepseek-flash'].cacheWrite, 2)
+  assert.equal(first['deepseek-flash'].cacheHit, 0.02)
+  assert.equal(first['deepseek-flash'].output, 4)
+  assert.deepEqual(first['deepseek-official/deepseek-flash'], {
+    cacheHit: 0.02,
+    cacheMiss: 2,
+    cacheWrite: 2,
+    output: 5,
+  })
+})
+
+test('cacheMiss-only overrides make cacheWrite follow unless cacheWrite is explicit', () => {
+  const missOnly = resolvePricing({
+    prices: {
+      'deepseek-flash': { cacheMiss: 2 },
+      'deepseek-official/deepseek-flash': { cacheMiss: 3 },
+    },
+  }).prices
+  assert.equal(missOnly['deepseek-flash'].cacheWrite, 2)
+  assert.equal(missOnly['deepseek-official/deepseek-flash'].cacheWrite, 3)
+
+  const explicit = resolvePricing({
+    prices: {
+      'deepseek-flash': { cacheMiss: 2, cacheWrite: 0.5 },
+    },
+  }).prices
+  assert.equal(explicit['deepseek-flash'].cacheWrite, 0.5)
+  assert.equal(explicit['deepseek-flash'].cacheMiss, 2)
+})
+
+test('bare overrides do not derive from other bare overrides in the same batch', () => {
+  const forward = resolvePricing({
+    prices: {
+      'deepseek-flash': { output: 9 },
+      'deepseek-chat': { cacheMiss: 2 },
+    },
+  }).prices
+  const reverse = resolvePricing({
+    prices: {
+      'deepseek-chat': { cacheMiss: 2 },
+      'deepseek-flash': { output: 9 },
+    },
+  }).prices
+  assert.deepEqual(forward, reverse)
+  assert.equal(forward['deepseek-chat'].output, 4)
+  assert.equal(forward['deepseek-chat'].cacheMiss, 2)
+  assert.equal(forward['deepseek-flash'].output, 9)
+})
+
+test('qualified overrides inherit finalized bare prices and alias defaults remain intact', () => {
+  const prices = resolvePricing({
+    prices: {
+      'deepseek-chat': { cacheMiss: 1.5 },
+      'deepseek-official/deepseek-chat': { output: 6 },
+    },
+  }).prices
+  assert.equal(prices['deepseek-chat'].output, 4)
+  assert.equal(prices['deepseek-chat'].cacheWrite, 1.5)
+  assert.deepEqual(prices['deepseek-official/deepseek-chat'], {
+    cacheHit: 0.02,
+    cacheMiss: 1.5,
+    cacheWrite: 1.5,
+    output: 6,
+  })
+  assert.equal(prices['deepseek-flash'].cacheMiss, 1)
+  assert.equal(prices['deepseek-flash'].cacheWrite, 1)
+  assert.equal(prices['deepseek-v4-pro'].output, 13.5)
+})

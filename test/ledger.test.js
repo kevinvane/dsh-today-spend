@@ -1149,3 +1149,37 @@ test('lastCall survives reload, is replaced by restore, and is cleared outside t
     assert.equal(legacy.snapshot(dayStart + 23 * HOUR_MS).lastCall, null)
   })
 })
+
+test('cache hit rate includes cache-write tokens in top-level and model summaries', async () => {
+  await withTempDir(async dir => {
+    const store = new LedgerStore(storeOptions(path.join(dir, 'ledger.json')))
+    const dayStart = startOfBeijingDay(Date.now())
+    store.addUsage(usage(dayStart + 10 * HOUR_MS, 'session-cache-write', {
+      usage: {
+        inputTokens: 200_000,
+        cacheReadTokens: 500_000,
+        cacheWriteTokens: 300_000,
+        outputTokens: 100_000,
+      },
+    }))
+
+    const today = store.snapshot(dayStart + 23 * HOUR_MS).ranges.today
+    assert.equal(today.totalTokens, 1_100_000)
+    assert.equal(today.cacheWriteTokens, 300_000)
+    assert.equal(today.cacheHitRate, 0.5)
+    assert.equal(today.models[0].cacheHitRate, 0.5)
+    const session = store.snapshot(dayStart + 23 * HOUR_MS, { sessionId: 'session-cache-write' }).ranges.session
+    assert.equal(session.cacheWriteTokens, 300_000)
+    assert.equal(session.cacheHitRate, 0.5)
+    assert.equal(session.models[0].cacheHitRate, 0.5)
+    assert.equal(session.totalTokens, 1_100_000)
+
+    const afterZero = new LedgerStore(storeOptions(path.join(dir, 'zero.json')))
+    afterZero.addUsage(usage(dayStart + 10 * HOUR_MS, 'session-zero', {
+      usage: { inputTokens: 500_000, cacheReadTokens: 500_000, outputTokens: 0 },
+    }))
+    const zero = afterZero.snapshot(dayStart + 23 * HOUR_MS).ranges.today
+    assert.equal(zero.cacheWriteTokens, 0)
+    assert.equal(zero.cacheHitRate, 0.5)
+  })
+})

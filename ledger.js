@@ -1284,7 +1284,7 @@ export class LedgerStore {
           summary.purposes.add(record.purpose)
         }
       }
-      const cacheReadTokens = inputTokens + cacheHitTokens
+      const cacheReadTokens = inputTokens + cacheHitTokens + cacheWriteTokens
       const roundedPeriod = period => ({
         costCNY: round6(period.costCNY),
         tokens: period.tokens,
@@ -1320,8 +1320,8 @@ export class LedgerStore {
             ...model,
             costCNY: round6(model.costCNY),
             cacheSavedCNY: round6(model.cacheSavedCNY),
-            cacheHitRate: model.inputTokens + model.cacheHitTokens > 0
-              ? model.cacheHitTokens / (model.inputTokens + model.cacheHitTokens)
+            cacheHitRate: model.inputTokens + model.cacheHitTokens + model.cacheWriteTokens > 0
+              ? model.cacheHitTokens / (model.inputTokens + model.cacheHitTokens + model.cacheWriteTokens)
               : 0,
           }))
           .sort((a, b) => b.costCNY - a.costCNY || b.tokens - a.tokens),
@@ -1421,7 +1421,7 @@ export class LedgerStore {
           if (lastDay === null || record.day > lastDay) lastDay = record.day
         }
       }
-      const cacheReadTokens = inputTokens + cacheHitTokens
+      const cacheReadTokens = inputTokens + cacheHitTokens + cacheWriteTokens
       const roundedPeriod = period => ({
         costCNY: round6(period.costCNY),
         tokens: period.tokens,
@@ -1450,8 +1450,8 @@ export class LedgerStore {
             ...model,
             costCNY: round6(model.costCNY),
             cacheSavedCNY: round6(model.cacheSavedCNY),
-            cacheHitRate: model.inputTokens + model.cacheHitTokens > 0
-              ? model.cacheHitTokens / (model.inputTokens + model.cacheHitTokens)
+            cacheHitRate: model.inputTokens + model.cacheHitTokens + model.cacheWriteTokens > 0
+              ? model.cacheHitTokens / (model.inputTokens + model.cacheHitTokens + model.cacheWriteTokens)
               : 0,
           }))
           .sort((a, b) => b.costCNY - a.costCNY || b.tokens - a.tokens),

@@ -128,24 +128,40 @@ function daySet(value) {
  * }}
  */
 export function resolvePricing(config) {
-  const prices = {}
+  const read = value => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined)
+  const defaults = {}
   for (const [model, price] of Object.entries(DEFAULT_PRICES)) {
-    prices[model] = { ...price, cacheWrite: price.cacheMiss }
+    defaults[model] = { ...price, cacheWrite: price.cacheMiss }
   }
+  const resolveOverride = (price, base) => ({
+    cacheHit: read(price.cacheHit) ?? read(base.cacheHit) ?? 0,
+    cacheMiss: read(price.cacheMiss) ?? read(base.cacheMiss) ?? 0,
+    cacheWrite: read(price.cacheWrite) ?? read(price.cacheMiss) ?? read(base.cacheWrite) ?? read(base.cacheMiss) ?? 0,
+    output: read(price.output) ?? read(base.output) ?? 0,
+  })
+  const prices = {}
+  for (const [model, price] of Object.entries(defaults)) prices[model] = { ...price }
   const overrides = config?.prices
   if (overrides !== null && typeof overrides === 'object' && !Array.isArray(overrides)) {
-    for (const [key, price] of Object.entries(overrides)) {
-      if (price === null || typeof price !== 'object' || Array.isArray(price)) continue
+    const entries = Object.entries(overrides)
+      .filter(([, price]) => price !== null && typeof price === 'object' && !Array.isArray(price))
+    // Phase 1: bare model ids and aliases derive only from the built-in table,
+    // never from another override in the same batch, so key order is irrelevant.
+    for (const [key, price] of entries) {
+      if (key.includes('/')) continue
+      const direct = defaults[key]
+      const alias = MODEL_ALIASES[key]
+      const base = direct ?? (alias !== undefined ? defaults[alias] : undefined) ?? {}
+      prices[key] = resolveOverride(price, base)
+    }
+    // Phase 2: provider-qualified keys inherit the finalized bare model price.
+    for (const [key, price] of entries) {
       const slash = key.indexOf('/')
-      const modelPart = slash >= 0 ? key.slice(slash + 1) : key
-      const base = prices[key] ?? prices[modelPart] ?? prices[MODEL_ALIASES[modelPart] ?? ''] ?? {}
-      const read = value => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined)
-      prices[key] = {
-        cacheHit: read(price.cacheHit) ?? read(base.cacheHit) ?? 0,
-        cacheMiss: read(price.cacheMiss) ?? read(base.cacheMiss) ?? 0,
-        cacheWrite: read(price.cacheWrite) ?? read(base.cacheWrite) ?? read(price.cacheMiss) ?? read(base.cacheMiss) ?? 0,
-        output: read(price.output) ?? read(base.output) ?? 0,
-      }
+      if (slash < 0) continue
+      const modelPart = key.slice(slash + 1)
+      const alias = MODEL_ALIASES[modelPart]
+      const base = prices[modelPart] ?? (alias !== undefined ? prices[alias] : undefined) ?? {}
+      prices[key] = resolveOverride(price, base)
     }
   }
   const builtin = config?.holidayCalendar !== false

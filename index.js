@@ -216,11 +216,67 @@ function reportValue(snapshot, range) {
 }
 
 /**
+ * Whether the configuration contains at least one valid price override.
+ * @param {object} [config] - patch-provided configuration.
+ * @returns {boolean} true when custom prices are configured.
+ */
+function hasPriceOverrides(config) {
+  const prices = config?.prices
+  if (prices === null || typeof prices !== 'object' || Array.isArray(prices)) return false
+  return Object.values(prices).some(price => price !== null && typeof price === 'object' && !Array.isArray(price))
+}
+
+/** @param {unknown} list - configured day list. @returns {boolean} whether any `YYYY-MM-DD` entry exists. */
+function hasCalendarDays(list) {
+  return Array.isArray(list) && list.some(day => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day))
+}
+
+/**
+ * Describe the actual pricing and holiday configuration for tool descriptions
+ * and rendered footers. The default configuration keeps the original wording.
+ * @param {object} [config] - patch-provided configuration.
+ * @returns {{ footer: string, todayDescription: string, reportDescription: string }} basis text.
+ */
+function pricingBasis(config) {
+  const customPrices = hasPriceOverrides(config)
+  const builtin = config?.holidayCalendar !== false
+  const customCalendar = hasCalendarDays(config?.holidays) || hasCalendarDays(config?.makeupWorkdays)
+  const pricePart = customPrices ? '金额按当前配置价格估算' : '金额按 DeepSeek 官方价格估算'
+  let calendarPart
+  if (!builtin) {
+    calendarPart = customCalendar
+      ? '未启用内置节假日日历，按配置的 holidays / makeupWorkdays 判断峰谷'
+      : '未启用内置节假日日历'
+  } else if (customCalendar) {
+    calendarPart = '已内置 2025–2027 年法定节假日与调休日历，并应用配置的 holidays / makeupWorkdays 覆盖'
+  } else {
+    calendarPart = '已内置 2025–2027 年法定节假日与调休日历，可用 holidays / makeupWorkdays 覆盖'
+  }
+  const footer = `${pricePart}；${calendarPart}。`
+  const priceShort = customPrices ? '按当前配置价格计算' : '按 DeepSeek 官方价格计算'
+  let calendarShort = ''
+  if (!builtin) {
+    calendarShort = customCalendar
+      ? '；未启用内置节假日日历，按配置的 holidays / makeupWorkdays 判断峰谷'
+      : '；未启用内置节假日日历'
+  } else if (customCalendar) {
+    calendarShort = '；应用配置的 holidays / makeupWorkdays 覆盖内置日历'
+  }
+  const todayDescription = customPrices || !builtin || customCalendar
+    ? `读取今日（北京时间）的估算消耗，包含缓存与峰谷拆分、花费预测、最近一次调用、会话排行、预算和覆盖说明，${priceShort}${calendarShort}。`
+    : '读取今日（北京时间）的估算消耗，包含缓存与峰谷拆分、花费预测、最近一次调用、会话排行、预算和覆盖说明，按 DeepSeek 官方价格计算。'
+  const reportDescription = '读取今日、近 7 天或本月的估算消耗、每日趋势、按模型/用途/会话的拆分、缓存与峰谷拆分、花费预测、预算与覆盖说明。'
+    + (customPrices || !builtin || customCalendar ? `估算口径：${pricePart}；${calendarPart}。` : '金额按 DeepSeek 官方价格估算，使用内置 2025–2027 年法定节假日与调休日历。')
+  return { footer, todayDescription, reportDescription }
+}
+
+/**
  * Render one usage value as plain text for a model tool result.
  * @param {object} value - today or report tool value.
+ * @param {string} [basisFooter] - configured pricing/calendar footer.
  * @returns {string} summary text.
  */
-function renderUsage(value) {
+function renderUsage(value, basisFooter = '金额按 DeepSeek 官方价格估算；已内置 2025–2027 年法定节假日与调休日历，可用 holidays / makeupWorkdays 覆盖。') {
   const range = value.range ?? 'today'
   const heading = range === 'today'
     ? `今日（${value.to}，北京时间）`
@@ -230,7 +286,9 @@ function renderUsage(value) {
   const lines = [
     `${heading}估算消耗：≈${money(value.totalCNY)}`,
     `模型调用 ${value.calls} 次，共 ${tokens(value.totalTokens)} tokens`
-      + `（输入 ${tokens(value.inputTokens)}、缓存命中 ${tokens(value.cacheHitTokens)}、输出 ${tokens(value.outputTokens)}）。`,
+      + `（输入 ${tokens(value.inputTokens)}、缓存命中 ${tokens(value.cacheHitTokens)}`
+      + `${value.cacheWriteTokens > 0 ? `、缓存写入 ${tokens(value.cacheWriteTokens)}` : ''}`
+      + `、输出 ${tokens(value.outputTokens)}）。`,
   ]
   const purposes = (value.purposes ?? []).filter(purpose => purpose.calls > 0)
   if (purposes.length > 0) {
@@ -281,7 +339,7 @@ function renderUsage(value) {
   if (value.coverage?.liveSince !== undefined) {
     lines.push(`自动审查、标题生成等不入会话日志的调用自 ${beijingDate(value.coverage.liveSince)} 起计入。`)
   }
-  lines.push('金额按 DeepSeek 官方价格估算；已内置 2025–2027 年法定节假日与调休日历，可用 holidays / makeupWorkdays 覆盖。')
+  lines.push(basisFooter)
   return lines.join('\n')
 }
 
@@ -292,6 +350,7 @@ function renderUsage(value) {
  */
 export async function apply(ctx, config) {
   const pricing = resolvePricing(config)
+  const basis = pricingBasis(config)
   const historyDays = Math.min(MAX_HISTORY_DAYS, Math.max(MIN_HISTORY_DAYS,
     Math.floor(numberConfig(config?.historyDays, DEFAULT_HISTORY_DAYS))))
   const store = new LedgerStore({
@@ -382,11 +441,11 @@ export async function apply(ctx, config) {
 
   ctx.effect(() => ctx.tools.register({
     name: 'today_spend',
-    description: '读取今日（北京时间）的估算消耗，包含缓存与峰谷拆分、花费预测、最近一次调用、会话排行、预算和覆盖说明，按 DeepSeek 官方价格计算。',
+    description: basis.todayDescription,
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: {
       schema: { type: 'object', additionalProperties: true },
-      render: (_args, value) => [{ type: 'text', text: renderUsage(value) }],
+      render: (_args, value) => [{ type: 'text', text: renderUsage(value, basis.footer) }],
     },
     async execute() {
       return todayValue(store.snapshot(Date.now()))
@@ -395,7 +454,7 @@ export async function apply(ctx, config) {
 
   ctx.effect(() => ctx.tools.register({
     name: 'spend_report',
-    description: '读取今日、近 7 天或本月的估算消耗、每日趋势、按模型/用途/会话的拆分、缓存与峰谷拆分、花费预测、预算与覆盖说明。',
+    description: basis.reportDescription,
     parameters: {
       type: 'object',
       properties: {
@@ -410,7 +469,7 @@ export async function apply(ctx, config) {
     },
     output: {
       schema: { type: 'object', additionalProperties: true },
-      render: (_args, value) => [{ type: 'text', text: renderUsage(value) }],
+      render: (_args, value) => [{ type: 'text', text: renderUsage(value, basis.footer) }],
     },
     async execute(args) {
       const range = args?.period === 'week' || args?.period === 'month' ? args.period : 'today'
