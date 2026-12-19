@@ -286,7 +286,9 @@ test('backup routes list rolling backups and restore only whitelisted generation
     assert.ok(listRoute !== undefined)
     assert.ok(restoreRoute !== undefined)
     assert.deepEqual(listRoute.methods, ['GET'])
+    assert.equal(listRoute.requestBody, 'buffered')
     assert.deepEqual(restoreRoute.methods, ['POST'])
+    assert.equal(restoreRoute.requestBody, 'buffered')
 
     const listed = await listRoute.fetch(new Request('http://localhost/api/today-spend/backups')).then(response => response.json())
     assert.deepEqual(listed.backups.map(item => item.generation).sort(), ['bak', 'bak.1'])

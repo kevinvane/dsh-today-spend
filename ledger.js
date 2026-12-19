@@ -29,6 +29,7 @@ const SCAN_CONCURRENCY = 4
 const SCAN_CALL_TIMEOUT_MS = 15_000
 const SCAN_INTERVAL_MS = 10 * 60 * 1000
 const BACKUP_GENERATIONS = 5
+const BACKUP_TIMESTAMP_KEEP = 10
 const TOP_SESSIONS = 5
 
 /**
@@ -143,6 +144,34 @@ function parseLastCall(value) {
   return record
 }
 
+/**
+ * Fill the metadata fields v1 buckets did not persist. The token totals stay
+ * untouched; the purpose marks them as session-derived so a later rebuild can
+ * replace them instead of double counting.
+ * @param {object} days - v1 day map.
+ * @returns {boolean} whether any bucket changed.
+ */
+function normalizeLegacyBuckets(days) {
+  let changed = false
+  for (const entry of Object.values(days)) {
+    if (entry === null || typeof entry !== 'object') continue
+    const buckets = entry.buckets
+    if (buckets === null || typeof buckets !== 'object') continue
+    for (const bucket of Object.values(buckets)) {
+      if (bucket === null || typeof bucket !== 'object') continue
+      if (typeof bucket.purpose !== 'string' || bucket.purpose.length === 0) {
+        bucket.purpose = 'assistant'
+        changed = true
+      }
+      if (typeof bucket.peak !== 'boolean') {
+        bucket.peak = false
+        changed = true
+      }
+    }
+  }
+  return changed
+}
+
 /** @param {number} historyDays - configured history length. @param {number} now - current time. */
 function emptyData(historyDays, now) {
   return {
@@ -206,6 +235,7 @@ export class LedgerStore {
   async load() {
     this.readOnly = false
     this.restoredFrom = null
+    await this.pruneTimestampedBackups()
     let text
     try {
       text = await fs.readFile(this.filePath, 'utf8')
@@ -313,7 +343,7 @@ export class LedgerStore {
   backupPath(generation) {
     if (typeof generation !== 'string') return null
     if (generation === 'bak') return `${this.filePath}.bak`
-    const match = /^bak\.(\d+)$/.exec(generation)
+    const match = /^bak\.([1-9]\d*)$/.exec(generation)
     if (match === null) return null
     const index = Number(match[1])
     return index >= 1 && index < BACKUP_GENERATIONS ? `${this.filePath}.bak.${index}` : null
@@ -428,6 +458,7 @@ export class LedgerStore {
         this.replayLive(buffered)
         if (buffered.length > 0) this.markDirty()
       }
+      await this.pruneTimestampedBackups()
     }
   }
 
@@ -502,6 +533,7 @@ export class LedgerStore {
     if (parsed.version === 1
       && parsed.days !== null && typeof parsed.days === 'object'
       && parsed.cursors !== null && typeof parsed.cursors === 'object') {
+      normalizeLegacyBuckets(parsed.days)
       return {
         ...parsed,
         version: LEDGER_VERSION,
@@ -522,6 +554,41 @@ export class LedgerStore {
     const label = String(reason).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 40)
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
     return `${this.filePath}.${label}.${stamp}.bak`
+  }
+
+  /**
+   * Keep the newest timestamped backups produced by this plugin and remove
+   * older ones. Only this ledger's exact basename and known reason labels with
+   * an ISO timestamp are candidates; the live ledger and rolling `.bak` files
+   * can never match.
+   * @returns {Promise<void>}
+   */
+  async pruneTimestampedBackups() {
+    const dir = path.dirname(this.filePath)
+    const base = path.basename(this.filePath).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const stamp = '\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z'
+    const reason = '(?:pre-restore|invalid-json|read-failed|unsupported-[A-Za-z0-9._-]{1,28})'
+    const pattern = new RegExp(`^${base}\\.${reason}\\.(${stamp})\\.bak$`)
+    let entries
+    try {
+      entries = await fs.readdir(dir)
+    } catch {
+      return
+    }
+    const candidates = []
+    for (const name of entries) {
+      const match = pattern.exec(name)
+      if (match !== null) candidates.push({ name, stamp: match[1] })
+    }
+    if (candidates.length <= BACKUP_TIMESTAMP_KEEP) return
+    candidates.sort((a, b) => b.stamp.localeCompare(a.stamp) || b.name.localeCompare(a.name))
+    for (const item of candidates.slice(BACKUP_TIMESTAMP_KEEP)) {
+      try {
+        await fs.rm(path.join(dir, item.name), { force: true })
+      } catch (error) {
+        this.logger?.warn?.(`today-spend: could not prune old backup ${item.name}`, error)
+      }
+    }
   }
 
   /**
@@ -548,7 +615,9 @@ export class LedgerStore {
    * @returns {Promise<string | null>} the backup path, or null when the move failed.
    */
   async preserveFile(reason) {
-    return this.moveAside(this.backupTarget(reason))
+    const moved = await this.moveAside(this.backupTarget(reason))
+    if (moved !== null) await this.pruneTimestampedBackups()
+    return moved
   }
 
   /**
@@ -560,13 +629,15 @@ export class LedgerStore {
    */
   async preserve(text, reason) {
     const target = this.backupTarget(reason)
-    if (await this.moveAside(target) !== null) return
-    try {
-      await fs.writeFile(target, text, { encoding: 'utf8', mode: 0o600 })
-      this.logger?.warn?.(`today-spend: preserved ledger as ${target}`)
-    } catch (error) {
-      this.logger?.warn?.('today-spend: could not preserve ledger', error)
+    if (await this.moveAside(target) === null) {
+      try {
+        await fs.writeFile(target, text, { encoding: 'utf8', mode: 0o600 })
+        this.logger?.warn?.(`today-spend: preserved ledger as ${target}`)
+      } catch (error) {
+        this.logger?.warn?.('today-spend: could not preserve ledger', error)
+      }
     }
+    await this.pruneTimestampedBackups()
   }
 
   /** Remove the session-derived buckets and cursors without touching live-only calls. */

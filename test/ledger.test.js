@@ -1394,3 +1394,197 @@ test('snapshot exposes the read-only state without touching ledger data', async 
     }
   })
 })
+
+
+test('accepts only canonical rolling backup generations', async () => {
+  const store = new LedgerStore(storeOptions('/tmp/today-spend-ledger.json'))
+  assert.equal(store.backupPath('bak'), '/tmp/today-spend-ledger.json.bak')
+  for (let index = 1; index < 5; index += 1) {
+    assert.equal(store.backupPath(`bak.${index}`), `/tmp/today-spend-ledger.json.bak.${index}`)
+  }
+  for (const bad of ['bak.0', 'bak.01', 'bak.5', 'bak.10', 'bak.1.0', 'bak.-1', 'bak. 1', '../ledger.json', 'ledger.json', '']) {
+    assert.equal(store.backupPath(bad), null, `${bad || '<empty>'} is rejected`)
+  }
+  await assert.rejects(() => store.restoreBackup('bak.01'), /invalid backup generation/)
+})
+
+test('prunes only old plugin timestamp backups and keeps the newest ten', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger-a.json')
+    await writeLedger(filePath, {})
+    const reasons = ['pre-restore', 'invalid-json', 'read-failed', 'unsupported-3']
+    const stamps = []
+    for (let index = 0; index < 12; index += 1) {
+      const stamp = `2026-12-19T00-00-${String(index).padStart(2, '0')}-000Z`
+      stamps.push(stamp)
+      const reason = reasons[index % reasons.length]
+      await fs.writeFile(path.join(dir, `ledger-a.json.${reason}.${stamp}.bak`), `copy-${index}`, 'utf8')
+    }
+    const untouched = [
+      `ledger-b.json.pre-restore.${stamps[0]}.bak`,
+      `ledger-a.json.manual.${stamps[0]}.bak`,
+      `ledger-a.json.pre-restore.not-a-timestamp.bak`,
+      `ledger-a.json.pre-restore.${stamps[0]}.bak.extra`,
+    ]
+    for (const name of untouched) {
+      await fs.writeFile(path.join(dir, name), 'keep', 'utf8')
+    }
+    await fs.writeFile(path.join(dir, 'ledger-a.json.bak'), 'rolling', 'utf8')
+    await fs.writeFile(path.join(dir, 'ledger-a.json.bak.1'), 'rolling-1', 'utf8')
+
+    const store = new LedgerStore(storeOptions(filePath))
+    await store.load()
+    const entries = new Set(await fs.readdir(dir))
+    assert.ok(entries.has('ledger-a.json'))
+    assert.ok(entries.has('ledger-a.json.bak'))
+    assert.ok(entries.has('ledger-a.json.bak.1'), 'rotated rolling backup survived')
+    assert.ok(entries.has('ledger-a.json.bak.2'), 'older rolling backup survived')
+    for (const name of untouched) assert.ok(entries.has(name), `${name} was not pruned`)
+    for (let index = 0; index < 2; index += 1) {
+      const reason = reasons[index % reasons.length]
+      assert.equal(entries.has(`ledger-a.json.${reason}.${stamps[index]}.bak`), false, `old copy ${index} removed`)
+    }
+    for (let index = 2; index < 12; index += 1) {
+      const reason = reasons[index % reasons.length]
+      assert.ok(entries.has(`ledger-a.json.${reason}.${stamps[index]}.bak`), `recent copy ${index} kept`)
+    }
+  })
+})
+
+test('a failed restore leaves a readable pre-restore copy beside the ledger', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const dayStart = startOfBeijingDay(Date.now())
+    const day = beijingDate(dayStart)
+    await writeLedger(filePath, {
+      days: { [day]: { buckets: { current: bucket({ purpose: 'auto-review' }) } } },
+    })
+    const store = new LedgerStore(storeOptions(filePath))
+    await store.load()
+    await writeLedger(`${filePath}.bak`, {
+      days: { [day]: { buckets: { backup: bucket({ purpose: 'auto-review' }) } } },
+    })
+    const blocker = `${filePath}.${process.pid}.restore.tmp`
+    await fs.mkdir(blocker)
+    try {
+      await assert.rejects(() => store.restoreBackup('bak'))
+      const entries = await fs.readdir(dir)
+      const name = entries.find(entry => entry.startsWith('ledger.json.pre-restore.') && entry.endsWith('.bak'))
+      assert.ok(name !== undefined, 'pre-restore copy exists')
+      const preserved = JSON.parse(await fs.readFile(path.join(dir, name), 'utf8'))
+      assert.ok(preserved.days[day].buckets.current !== undefined)
+      assert.equal(store.snapshot(dayStart + 23 * HOUR_MS).ranges.today.calls, 1)
+    } finally {
+      await fs.rm(blocker, { recursive: true, force: true })
+    }
+  })
+})
+
+test('migrates the v1 fixture and historyDays rebuild does not double count', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const dayStart = startOfBeijingDay(Date.now())
+    const today = beijingDate(dayStart)
+    const pricing = resolvePricing({ holidays: [today] })
+    const fixture = await fs.readFile(new URL('./fixtures/ledger-v1.json', import.meta.url), 'utf8')
+    await fs.writeFile(filePath, fixture.replaceAll('2026-12-19', today), 'utf8')
+
+    const migrated = new LedgerStore(storeOptions(filePath, { pricing, historyDays: 35 }))
+    await migrated.load()
+    assert.equal(migrated.data.version, 2)
+    assert.equal(migrated.data.cursors['session-v1'], 3)
+    const buckets = Object.values(migrated.data.days[today].buckets)
+    assert.equal(buckets.length, 1)
+    assert.equal(buckets[0].purpose, 'assistant')
+    assert.equal(buckets[0].peak, false)
+    const before = migrated.snapshot(dayStart + 23 * HOUR_MS).ranges.today
+    assert.equal(before.calls, 1)
+    assert.ok(Math.abs(before.totalCNY - 1.4) < 1e-6)
+
+    const rebuilt = new LedgerStore(storeOptions(filePath, { pricing, historyDays: 60 }))
+    await rebuilt.load()
+    assert.equal(rebuilt.data.historyDays, 60)
+    assert.deepEqual(rebuilt.data.cursors, {})
+    assert.deepEqual(rebuilt.data.days, {})
+    rebuilt.addUsage(usage(dayStart + 10 * HOUR_MS, 'session-v1'))
+    const after = rebuilt.snapshot(dayStart + 23 * HOUR_MS).ranges.today
+    assert.equal(after.calls, 1)
+    assert.ok(Math.abs(after.totalCNY - 1.4) < 1e-6)
+    await rebuilt.flush()
+  })
+})
+
+test('preserves an unsupported ledger version without overwriting its data', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const text = JSON.stringify({ version: 3, days: { '2026-12-19': { buckets: {} } }, cursors: {} })
+    await fs.writeFile(filePath, text, 'utf8')
+    const store = new LedgerStore(storeOptions(filePath))
+    await store.load()
+    assert.deepEqual(store.data.days, {})
+    const entries = await fs.readdir(dir)
+    const preserved = entries.find(name => name.startsWith('ledger.json.unsupported-3.') && name.endsWith('.bak'))
+    assert.ok(preserved !== undefined)
+    assert.equal(await fs.readFile(path.join(dir, preserved), 'utf8'), text)
+    assert.equal(entries.includes('ledger.json'), false)
+  })
+})
+
+test('session events classify peak periods by event time', async () => {
+  await withTempDir(async dir => {
+    const dayStart = startOfBeijingDay(Date.now())
+    const today = beijingDate(dayStart)
+    const pricing = resolvePricing({ makeupWorkdays: [today] })
+    const store = new LedgerStore(storeOptions(path.join(dir, 'ledger.json'), { pricing }))
+    const event = (seq, time) => ({
+      seq,
+      time,
+      type: 'assistant/message',
+      data: {
+        message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+        usage: { inputTokens: 1_000_000, outputTokens: 0 },
+      },
+    })
+    store.handleSessionEvent('session-peak', event(1, dayStart + 11 * HOUR_MS + 59_000))
+    store.handleSessionEvent('session-offpeak', event(1, dayStart + 12 * HOUR_MS))
+    const range = store.snapshot(dayStart + 23 * HOUR_MS).ranges.today
+    assert.equal(range.peak.calls, 1)
+    assert.equal(range.offpeak.calls, 1)
+    assert.ok(Math.abs(range.peak.costCNY - 2) < 1e-6)
+    assert.ok(Math.abs(range.offpeak.costCNY - 1) < 1e-6)
+  })
+})
+
+test('live streams classify peak periods by stream start time', async () => {
+  await withTempDir(async dir => {
+    const dayStart = startOfBeijingDay(Date.now())
+    const today = beijingDate(dayStart)
+    const pricing = resolvePricing({ makeupWorkdays: [today] })
+    const store = new LedgerStore(storeOptions(path.join(dir, 'ledger.json'), { pricing }))
+    const realNow = Date.now
+    let fakeNow = dayStart + 11 * HOUR_MS + 59_000 + 900
+    Date.now = () => fakeNow
+    try {
+      const stream = store.wrapLlmStream({
+        purpose: 'auto-review',
+        provider: 'deepseek-official',
+        model: 'deepseek-flash',
+      }, async function* generate() {
+        fakeNow = dayStart + 12 * HOUR_MS + 1_000
+        yield {
+          type: 'usage',
+          usage: { inputTokens: 1_000_000, outputTokens: 0 },
+        }
+      })
+      const chunks = []
+      for await (const chunk of stream) chunks.push(chunk)
+      assert.equal(chunks.length, 1)
+    } finally {
+      Date.now = realNow
+    }
+    const range = store.snapshot(dayStart + 23 * HOUR_MS).ranges.today
+    assert.equal(range.peak.calls, 1)
+    assert.equal(range.offpeak.calls, 0)
+    assert.ok(Math.abs(range.totalCNY - 2) < 1e-6)
+  })
+})

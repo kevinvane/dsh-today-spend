@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "liveSince": 1797542400000,
+  "historyDays": 35,
+  "updatedAt": 1797638400000,
+  "days": {
+    "2026-12-19": {
+      "buckets": {
+        "deepseek-official\u0000deepseek-flash": {
+          "provider": "deepseek-official",
+          "model": "deepseek-flash",
+          "calls": 1,
+          "inputTokens": 1000000,
+          "cacheHitTokens": 0,
+          "outputTokens": 100000
+        }
+      }
+    }
+  },
+  "cursors": {
+    "session-v1": 3
+  }
+}

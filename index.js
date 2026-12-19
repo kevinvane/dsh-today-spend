@@ -405,6 +405,7 @@ export async function apply(ctx, config) {
   ctx.effect(() => ctx.connection.fetch.register({
     path: `${ROUTE_PATH}/backups`,
     methods: ['GET'],
+    requestBody: 'buffered',
     async fetch() {
       try {
         return jsonResponse({ backups: await store.listBackups() })
