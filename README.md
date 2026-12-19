@@ -14,7 +14,7 @@
 - 按用途、模型和会话拆分；会话显示标题与项目名，可查看明细或打开原会话
 - 日 / 月预算进度、花费预测、近几个月预算趋势和超日预算天数
 - 缓存命中率与节省金额、高峰 / 空闲时段费用拆分及峰谷提示
-- CSV / JSON 导出、文字报告复制、5 份滚动账本备份与面板内恢复
+- CSV / JSON 导出、文字报告复制、5 份滚动账本备份、时间戳故障副本上限清理与面板内恢复
 - 日 / 月预算提醒与单日消耗异常升高提醒
 
 ## 安装与启用
@@ -31,7 +31,7 @@
 dsh plugin --profile web add dsh-today-spend
 ```
 
-> npm 刚发布的版本 24 小时内可能被 pnpm 跳过，若装到的不是最新版，可写明确版本号：`dsh-today-spend@2.3.1`。
+> npm 刚发布的版本 24 小时内可能被 pnpm 跳过，若装到的不是最新版，可写明确版本号：`dsh-today-spend@2.3.2`。
 
 ### 从 GitHub 源码安装
 
@@ -54,17 +54,17 @@ dsh plugin --profile web add github:kevinvane/dsh-today-spend
 下载或直接使用 Release 附件地址：
 
 ```text
-https://github.com/kevinvane/dsh-today-spend/releases/download/v2.3.1/local-today-spend-2.3.1.tgz
+https://github.com/kevinvane/dsh-today-spend/releases/download/v2.3.2/local-today-spend-2.3.2.tgz
 ```
 
 在 **插件 → 添加插件** 中粘贴该地址，或执行：
 
 ```bash
 dsh plugin --profile web add -w \
-  "https://github.com/kevinvane/dsh-today-spend/releases/download/v2.3.1/local-today-spend-2.3.1.tgz"
+  "https://github.com/kevinvane/dsh-today-spend/releases/download/v2.3.2/local-today-spend-2.3.2.tgz"
 ```
 
-也可以先下载 `local-today-spend-2.3.1.tgz`，再在「添加插件」中填写该文件的绝对路径。
+也可以先下载 `local-today-spend-2.3.2.tgz`，再在「添加插件」中填写该文件的绝对路径。
 
 ### 启用后的效果
 

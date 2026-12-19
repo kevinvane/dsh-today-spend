@@ -1,6 +1,6 @@
 {
   "name": "dsh-today-spend",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "type": "module",
   "scripts": {
     "check": "node --check index.js && node --check ledger.js && node --check session-meta.js && node --check pricing.js && node --check holidays.js && node --check client.js",

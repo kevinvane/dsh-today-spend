@@ -112,4 +112,8 @@
 
 - `engines.dsh` 声明为 `^0.3.0-rc.2`（当前运行版本）。
 - `today_spend` 保留旧版顶层字段（`totalCNY`、`totalTokens`、`models` 等），旧客户端或脚本可继续读取。
+- 账本 `LEDGER_VERSION` 仍为 2，仅新增可选顶层 `lastCall`（最近一次调用，形状异常或缺失按 `null`，超出保留窗口时清空）；旧版本可忽略该字段并继续读取 `days` / `cursors`。
+- 快照与工具输出新增可选 `readOnly` 布尔值（只读模式为 `true`）。自定义范围完全早于保留窗口时返回零值 `ranges.custom` 并带 `outOfRetention: true`，不带上一周期对比。
+- JSON 导出的 `sessions` 始终是数字计数，全量会话列表只出现一次并放在 `sessionDetails`；旧客户端会忽略该新键。以上新增字段均为增量，不改变历史账目或默认范围。
+- 备份列表与恢复路由声明 `requestBody: 'buffered'`，与 DSH `^0.3.0-rc.2` 的 `ConnectionFetchRoute` 类型一致。
 - 详细使用说明见 [使用说明](USAGE.md)。
