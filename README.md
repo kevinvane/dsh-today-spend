@@ -21,6 +21,16 @@
 
 已收录于 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 插件目录：[kevinvane/dsh-today-spend](https://awesome-dsh-plugin.com/p/kevinvane/dsh-today-spend/)。
 
+### 从 npm 安装（推荐）
+
+在 DSH Desktop 打开 **插件 → 添加插件**，输入包名 `dsh-today-spend` 即可安装；命令行等价于：
+
+```bash
+dsh plugin --profile web add dsh-today-spend
+```
+
+> npm 刚发布的版本 24 小时内可能被 pnpm 跳过，若装到的不是最新版，可写明确版本号：`dsh-today-spend@2.3.1`。
+
 ### 从 GitHub 源码安装
 
 在 DSH Desktop 打开 **插件 → 添加插件**，输入以下地址，点击安装并启用：

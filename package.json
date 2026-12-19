@@ -1,13 +1,20 @@
 {
-  "name": "@local/today-spend",
+  "name": "dsh-today-spend",
   "version": "2.3.1",
-  "private": true,
   "type": "module",
   "scripts": {
     "check": "node --check index.js && node --check ledger.js && node --check session-meta.js && node --check pricing.js && node --check holidays.js && node --check client.js",
     "test": "node --test"
   },
   "description": "Estimates DeepSeek API spend with a persistent ledger, history views, budgets, and full model-call coverage.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kevinvane/dsh-today-spend.git"
+  },
+  "homepage": "https://github.com/kevinvane/dsh-today-spend#readme",
+  "bugs": {
+    "url": "https://github.com/kevinvane/dsh-today-spend/issues"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

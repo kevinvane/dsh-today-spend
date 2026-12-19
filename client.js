@@ -5,7 +5,7 @@
  * per-purpose and per-model breakdowns served by `/api/today-spend`.
  */
 window.__ModuleLoader__.load({
-  id: '@local/today-spend',
+  id: 'dsh-today-spend',
   factory(require) {
     const React = require('react')
     const h = React.createElement
