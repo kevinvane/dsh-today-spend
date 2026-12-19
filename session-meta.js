@@ -61,6 +61,8 @@ export class SessionMetaCache {
     this.listPromise = null
     this.refreshPromise = null
     /** @type {Set<string>} */
+    this.refreshIds = new Set()
+    /** @type {Set<string>} */
     this.listIds = new Set()
     /** @type {Map<string, string | undefined>} */
     this.projects = new Map()
@@ -70,18 +72,40 @@ export class SessionMetaCache {
 
   /**
    * Refresh the session list when stale, then read stale titles for the given
-   * ids. Never throws: every failure only delays the next attempt.
+   * ids. Ids supplied while a refresh is in flight join the running pass and
+   * are covered before the shared promise settles. Never throws: every
+   * failure only delays the next attempt.
    * @param {Iterable<string>} [ids] - session ids currently visible in the ledger.
    * @returns {Promise<boolean>} whether the session list refresh succeeded.
    */
-  async refresh(ids = []) {
-    if (this.refreshPromise !== null) return this.refreshPromise
-    const run = this.performRefresh(ids)
-    this.refreshPromise = run
+  refresh(ids = []) {
+    for (const id of ids) {
+      if (typeof id === 'string' && id.length > 0) this.refreshIds.add(id)
+    }
+    if (this.refreshPromise === null) this.refreshPromise = this.drainRefresh()
+    return this.refreshPromise
+  }
+
+  /**
+   * Run pending refresh passes until every id queued during the active pass
+   * has been covered. Keeps one shared promise for all concurrent callers.
+   * @returns {Promise<boolean>} whether the last session list refresh succeeded.
+   */
+  async drainRefresh() {
+    const allIds = new Set()
+    let listed = false
+    let first = true
     try {
-      return await run
+      while (first || this.refreshIds.size > 0) {
+        first = false
+        const batch = [...this.refreshIds]
+        this.refreshIds.clear()
+        for (const id of batch) allIds.add(id)
+        listed = await this.performRefresh([...allIds])
+      }
+      return listed
     } finally {
-      if (this.refreshPromise === run) this.refreshPromise = null
+      this.refreshPromise = null
     }
   }
 

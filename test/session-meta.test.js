@@ -254,6 +254,42 @@ test('concurrent refreshes share one single-flight promise', async () => {
   assert.equal(cache.metaFor('session-a').title, 'Title session-a')
 })
 
+test('refresh covers session ids added while the shared refresh is in flight', async () => {
+  const started = deferred()
+  const release = deferred()
+  let listCalls = 0
+  const titleCalls = []
+  const cache = new SessionMetaCache({
+    sessionQuery: {
+      async listSessions() {
+        listCalls += 1
+        return [{ header: { id: 'session-a' } }, { header: { id: 'session-b' } }]
+      },
+      async readTitle(id) {
+        titleCalls.push(id)
+        if (id === 'session-a') {
+          started.resolve()
+          await release.promise
+        }
+        return { title: `Title ${id}` }
+      },
+    },
+  })
+
+  const first = cache.refresh(['session-a'])
+  await started.promise
+  const second = cache.refresh(['session-a', 'session-b'])
+  assert.equal(second, first, 'concurrent refreshes share one promise')
+  release.resolve()
+  const [firstResult, secondResult] = await Promise.all([first, second])
+  assert.equal(firstResult, true)
+  assert.equal(secondResult, true)
+  assert.equal(listCalls, 1)
+  assert.deepEqual(titleCalls, ['session-a', 'session-b'])
+  assert.equal(cache.metaFor('session-a').title, 'Title session-a')
+  assert.equal(cache.metaFor('session-b').title, 'Title session-b')
+})
+
 test('metadata caches shrink when sessions leave the ledger and host list', async () => {
   let now = Date.parse('2026-12-16T10:00:00+08:00')
   let records = [
