@@ -19,6 +19,8 @@
 
 要求 DeepSeek Harness `^0.3.0-rc.2`。本包通过根目录 `cordis.patch.yml` 自动注册插件行 `today-spend`，安装并启用后无需手动添加插件行。
 
+已收录于 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 插件目录：[kevinvane/dsh-today-spend](https://awesome-dsh-plugin.com/p/kevinvane/dsh-today-spend/)。
+
 ### 从 GitHub 源码安装
 
 在 DSH Desktop 打开 **插件 → 添加插件**，输入以下地址，点击安装并启用：
