@@ -6,7 +6,7 @@ import path from 'node:path'
 import { apply } from '../index.js'
 import { DAY_MS, beijingDate, startOfBeijingDay } from '../pricing.js'
 
-function context(home, routes, tools, disposers) {
+function context(home, routes, tools, disposers, query) {
   return {
     get(name) {
       return name === 'profileContext' ? { home, name: 'test' } : undefined
@@ -32,7 +32,7 @@ function context(home, routes, tools, disposers) {
         tools[definition.name] = definition
       },
     },
-    sessionQuery: {
+    sessionQuery: query ?? {
       async listSessions() {
         return [{ header: { id: 'session-route' } }]
       },
@@ -63,6 +63,9 @@ async function withRoute(fn, config = {}) {
   const disposers = []
   try {
     await apply(context(home, routes, tools, disposers), config)
+    // The initial scan runs in the background; let the fixture's immediate
+    // session reads settle before asserting route output.
+    await new Promise(resolve => setTimeout(resolve, 0))
     return await fn(routes[0])
   } finally {
     for (const dispose of disposers.reverse()) await dispose()
@@ -321,4 +324,65 @@ test('backup routes list rolling backups and restore only whitelisted generation
     const files = await fs.readdir(dir)
     assert.ok(files.some(name => name.includes('.pre-restore.')))
   })
+})
+
+test('apply registers routes and tools before the initial scan completes', { timeout: 2000 }, async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'today-spend-route-bg-'))
+  const routes = []
+  const tools = {}
+  const disposers = []
+  let releaseRead
+  const readGate = new Promise(resolve => { releaseRead = resolve })
+  let readStartedResolve
+  const readStarted = new Promise(resolve => { readStartedResolve = resolve })
+  const query = {
+    async listSessions() {
+      return [{ header: { id: 'session-background' } }]
+    },
+    readSession() {
+      readStartedResolve()
+      return readGate.then(() => ({
+        inheritedEventCount: 0,
+        events: [{
+          seq: 1,
+          time: startOfBeijingDay(Date.now()) + 10 * 60 * 60 * 1000,
+          type: 'assistant/message',
+          data: {
+            message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+            usage: { inputTokens: 1_000_000, outputTokens: 100_000 },
+          },
+        }],
+      }))
+    },
+  }
+  const contextValue = context(home, routes, tools, disposers, query)
+  try {
+    await apply(contextValue, {})
+    await readStarted
+    assert.equal(routes.length, 3, 'all fetch routes are registered')
+    assert.ok(tools.today_spend, 'today tool is registered')
+    assert.ok(tools.spend_report, 'report tool is registered')
+
+    const before = await routes[0].fetch(new Request('http://localhost/api/today-spend'))
+      .then(response => response.json())
+    assert.equal(before.ranges.today.calls, 0, 'route responds with the loaded ledger while scanning')
+    const beforeTool = await tools.today_spend.execute()
+    assert.equal(beforeTool.calls, 0)
+
+    releaseRead()
+    let after
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      after = await routes[0].fetch(new Request('http://localhost/api/today-spend'))
+        .then(response => response.json())
+      if (after.ranges.today.calls === 1) break
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    assert.equal(after.ranges.today.calls, 1, 'background scan result reaches the snapshot')
+    const afterTool = await tools.today_spend.execute()
+    assert.equal(afterTool.calls, 1)
+  } finally {
+    releaseRead()
+    for (const dispose of disposers.reverse()) await dispose()
+    await fs.rm(home, { recursive: true, force: true })
+  }
 })

@@ -1166,3 +1166,97 @@ test('session detail shows a stale warning only when a refresh failed', () => {
   const healthyDialog = findNode(healthy.tree, node => node.props?.role === 'dialog')
   assert.ok(!nodeText(healthyDialog).includes('更新失败'))
 })
+
+function createTodaySpendHarness(getService, fixed = {}) {
+  const sandbox = loadClient({ notification: { permission: 'default' } })
+  let stateIndex = 0
+  const React = {
+    createElement(type, props, ...children) {
+      const flat = children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false)
+      if (typeof type === 'function') return type({ ...(props ?? {}), children: flat })
+      return { type, props: props ?? {}, children: flat }
+    },
+    useState(initial) {
+      const index = stateIndex
+      stateIndex += 1
+      const value = Object.hasOwn(fixed, index)
+        ? fixed[index]
+        : typeof initial === 'function' ? initial() : initial
+      return [value, () => {}]
+    },
+    useEffect() {},
+    useRef() { return { current: null } },
+  }
+  const module = sandbox.__definition.factory(name => {
+    if (name === 'react') return React
+    throw new Error(`unexpected require ${name}`)
+  })
+  let component
+  module.apply({
+    get: getService,
+    effect() {},
+    locale: { register() {} },
+    slots: {
+      inject(_name, callback) { callback() },
+      register(_definition, value) { component = value },
+    },
+  })
+  const { dictionaries } = sandbox.__helpers
+  const t = (key, params = {}) => translated(dictionaries.zh, key, params)
+  return () => {
+    stateIndex = 0
+    return component({ t })
+  }
+}
+
+test('open-session button follows uiWorkspace appearing, being replaced, and disappearing', () => {
+  let workspace
+  const opened = []
+  const getService = name => (name === 'uiWorkspace' ? workspace : undefined)
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const value = {
+    ...snapshot,
+    ranges: {
+      ...snapshot.ranges,
+      today: {
+        ...snapshot.ranges.today,
+        topSessions: [{
+          id: 'session-1234567890',
+          costCNY: 3,
+          calls: 1,
+          tokens: 100,
+          lastTime: Date.parse('2026-12-15T20:00:00+08:00'),
+        }],
+      },
+    },
+  }
+  const render = createTodaySpendHarness(getService, {
+    0: { status: 'ready', value },
+    1: true,
+    4: 'today',
+    19: now,
+  })
+  const findOpen = () => findNode(render(), node => (
+    node.type === 'button' && node.props?.title === '打开会话'
+  ))
+
+  assert.equal(findOpen(), null, 'no button when the service is not available at apply time')
+
+  workspace = { openSession(id) { opened.push(['first', id]) } }
+  let button = findOpen()
+  assert.ok(button, 'button appears after the service becomes available')
+  button.props.onClick({ stopPropagation() {} })
+  assert.deepEqual(opened, [['first', 'session-1234567890']])
+
+  workspace = { openSession(id) { opened.push(['second', id]) } }
+  button = findOpen()
+  assert.ok(button, 'button stays available after service replacement')
+  button.props.onClick({ stopPropagation() {} })
+  assert.deepEqual(opened, [
+    ['first', 'session-1234567890'],
+    ['second', 'session-1234567890'],
+  ])
+
+  workspace = undefined
+  assert.equal(findOpen(), null, 'button hides when the service disappears')
+})

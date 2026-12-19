@@ -1202,3 +1202,173 @@ test('cache hit rate includes cache-write tokens in top-level and model summarie
     assert.equal(zero.cacheHitRate, 0.5)
   })
 })
+
+test('scan calls time out, release scanInFlight, and ignore late results', { timeout: 2000 }, async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const dayStart = startOfBeijingDay(Date.now())
+    const late = deferred()
+    let mode = 'hang'
+    const query = {
+      async listSessions() {
+        return [{ header: { id: 'session-timeout' } }]
+      },
+      async readSession() {
+        if (mode === 'hang') return late.promise
+        return {
+          inheritedEventCount: 0,
+          events: [{
+            seq: 1,
+            time: dayStart + 10 * HOUR_MS,
+            type: 'assistant/message',
+            data: {
+              message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+              usage: { inputTokens: 1_000_000, outputTokens: 0 },
+            },
+          }],
+        }
+      },
+    }
+    const store = new LedgerStore({ ...storeOptions(filePath), scanTimeoutMs: 20 })
+
+    const timedOut = await store.scan(query)
+    assert.equal(timedOut.scanned, 1)
+    assert.equal(timedOut.failed, 1)
+    assert.equal(store.scanInFlight, false)
+    assert.equal(store.scanPromise, null)
+    assert.equal(store.scanAbort, null)
+    assert.equal(store.scanning, false)
+    assert.equal(store.data.cursors['session-timeout'], undefined)
+
+    mode = 'ok'
+    const retried = await store.scan(query)
+    assert.equal(retried.failed, 0)
+    assert.equal(store.data.cursors['session-timeout'], 1)
+    let snapshot = store.snapshot(dayStart + 23 * HOUR_MS)
+    assert.equal(snapshot.ranges.today.calls, 1)
+    assert.equal(snapshot.ranges.today.totalTokens, 1_000_000)
+
+    late.resolve({
+      inheritedEventCount: 0,
+      events: [{
+        seq: 2,
+        time: dayStart + 11 * HOUR_MS,
+        type: 'assistant/message',
+        data: {
+          message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+          usage: { inputTokens: 9_000_000, outputTokens: 0 },
+        },
+      }],
+    })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    snapshot = store.snapshot(dayStart + 23 * HOUR_MS)
+    assert.equal(snapshot.ranges.today.calls, 1)
+    assert.equal(snapshot.ranges.today.totalTokens, 1_000_000)
+    assert.equal(store.data.cursors['session-timeout'], 1)
+
+    const listStore = new LedgerStore({ ...storeOptions(filePath), scanTimeoutMs: 20 })
+    const listTimedOut = await listStore.scan({
+      listSessions() {
+        return new Promise(() => {})
+      },
+      async readSession() {
+        throw new Error('must not be called')
+      },
+    })
+    assert.equal(listTimedOut.scanned, 0)
+    assert.equal(listStore.scanInFlight, false)
+    assert.equal(listStore.scanPromise, null)
+  })
+})
+
+test('restore aborts an in-flight scan and a requested rescan runs once', { timeout: 2000 }, async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const dayStart = startOfBeijingDay(Date.now())
+    const day = beijingDate(dayStart)
+    await writeLedger(filePath, { days: {} })
+    const store = new LedgerStore({ ...storeOptions(filePath), scanTimeoutMs: 10_000 })
+    await store.load()
+    await writeLedger(`${filePath}.bak`, {
+      days: { [day]: { buckets: { backup: bucket({ purpose: 'auto-review' }) } } },
+      cursors: {},
+    })
+
+    const readStarted = deferred()
+    const scanning = store.scan({
+      async listSessions() {
+        return [{ header: { id: 'session-hung' } }]
+      },
+      readSession() {
+        readStarted.resolve()
+        return new Promise(() => {})
+      },
+    })
+    await readStarted.promise
+    const result = await store.restoreBackup('bak')
+    assert.equal(result.generation, 'bak')
+    const scanResult = await scanning
+    assert.equal(scanResult.skipped, true)
+    assert.equal(store.scanInFlight, false)
+    assert.equal(store.scanPromise, null)
+    assert.equal(store.snapshot(dayStart + 23 * HOUR_MS).ranges.today.calls, 1)
+
+    const query = {
+      async listSessions() {
+        return [{ header: { id: 'session-after' } }]
+      },
+      async readSession() {
+        return {
+          inheritedEventCount: 0,
+          events: [{
+            seq: 1,
+            time: dayStart + 10 * HOUR_MS,
+            type: 'assistant/message',
+            data: {
+              message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+              usage: { inputTokens: 1_000_000, outputTokens: 0 },
+            },
+          }],
+        }
+      },
+    }
+    store.requestScan(query)
+    await waitFor(() => !store.scanInFlight && store.data.cursors['session-after'] === 1, 'post-restore scan')
+    const snapshot = store.snapshot(dayStart + 23 * HOUR_MS)
+    assert.equal(snapshot.ranges.today.calls, 2)
+    assert.equal(store.data.cursors['session-hung'], undefined)
+    store.stopScanLoop()
+  })
+})
+
+test('scan prunes cursors for sessions that are no longer listed', async () => {
+  await withTempDir(async dir => {
+    const filePath = path.join(dir, 'ledger.json')
+    const dayStart = startOfBeijingDay(Date.now())
+    await writeLedger(filePath, { cursors: { 'session-gone': 7, 'session-kept': 0 } })
+    const store = new LedgerStore(storeOptions(filePath))
+    await store.load()
+    const result = await store.scan({
+      async listSessions() {
+        return [{ header: { id: 'session-kept' } }]
+      },
+      async readSession() {
+        return {
+          inheritedEventCount: 0,
+          events: [{
+            seq: 1,
+            time: dayStart + 10 * HOUR_MS,
+            type: 'assistant/message',
+            data: {
+              message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+              usage: { inputTokens: 1_000_000, outputTokens: 0 },
+            },
+          }],
+        }
+      },
+    })
+    assert.equal(result.failed, 0)
+    assert.equal(store.data.cursors['session-gone'], undefined)
+    assert.equal(store.data.cursors['session-kept'], 1)
+  })
+})

@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const NOTIFY_MONTH_RETENTION_MONTHS = 13
     const EXPORT_REVOKE_MS = 30_000
     const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/
-    let uiWorkspace = null
+    let readWorkspace = () => null
 
     const dictionaries = {
       en: {
@@ -1914,7 +1914,8 @@ window.__ModuleLoader__.load({
       const daily = Array.isArray(value?.daily) ? value.daily : []
       const currentSession = value?.currentSession
       const trend = value?.trend
-      const canOpenSession = uiWorkspace !== null && typeof uiWorkspace.openSession === 'function'
+      const workspace = readWorkspace()
+      const canOpenSession = workspace !== null && typeof workspace.openSession === 'function'
       const sessionForPeriod = period === 'session' ? undefined : currentSession?.[period]
       const sessionShare = sessionForPeriod !== undefined && (selected?.totalCNY ?? 0) > 0
         ? sessionForPeriod.totalCNY / selected.totalCNY
@@ -2134,7 +2135,7 @@ window.__ModuleLoader__.load({
       }
 
       const openSession = id => {
-        const opened = openSessionSafely(uiWorkspace, id)
+        const opened = openSessionSafely(readWorkspace(), id)
         setSessionError(opened.ok ? null : id)
       }
 
@@ -2641,10 +2642,14 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
-        try {
-          uiWorkspace = typeof ctx.get === 'function' ? ctx.get('uiWorkspace') ?? null : null
-        } catch {
-          uiWorkspace = null
+        // Read the optional workspace service at render/click time: it may be
+        // provided after this plugin activates, be replaced, or disappear.
+        readWorkspace = () => {
+          try {
+            return typeof ctx?.get === 'function' ? ctx.get('uiWorkspace') ?? null : null
+          } catch {
+            return null
+          }
         }
         ctx.effect(
           () => ctx.locale.register(NS, dictionaries),

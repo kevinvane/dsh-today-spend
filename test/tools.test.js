@@ -49,6 +49,8 @@ test('today_spend and spend_report include the v2.0.0 additions', async () => {
 
   try {
     await apply(ctx, {})
+    // The initial scan runs in the background; let the immediate fixture reads settle.
+    await new Promise(resolve => setTimeout(resolve, 0))
 
     const today = await tools.today_spend.execute()
     const todayText = tools.today_spend.output.render(undefined, today)[0].text
@@ -95,6 +97,8 @@ async function withTools(config, sessionEvents, fn) {
   }
   try {
     await apply(ctx, config)
+    // The initial scan runs in the background; let the immediate fixture reads settle.
+    await new Promise(resolve => setTimeout(resolve, 0))
     return await fn(tools)
   } finally {
     for (const dispose of disposers.reverse()) await dispose()

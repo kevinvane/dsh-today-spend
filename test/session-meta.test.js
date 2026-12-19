@@ -171,3 +171,136 @@ test('missing session query capabilities degrade to empty metadata', async () =>
   assert.equal(cache.decorateSession(null), null)
   assert.deepEqual({ ...cache.decorateSnapshot({ ranges: {} }) }, { ranges: {} })
 })
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+test('failed title reads keep the previous title and retry after a minute', async () => {
+  let now = Date.parse('2026-12-16T10:00:00+08:00')
+  let calls = 0
+  let fail = false
+  const cache = new SessionMetaCache({
+    sessionQuery: {
+      async listSessions() {
+        return [{ header: { id: 'session-title' } }]
+      },
+      async readTitle() {
+        calls += 1
+        if (fail) throw new Error('transient failure')
+        return { title: calls === 1 ? 'Original title' : 'Updated title' }
+      },
+    },
+    now: () => now,
+  })
+
+  await cache.refresh(['session-title'])
+  assert.equal(cache.metaFor('session-title').title, 'Original title')
+
+  now += 10 * 60_000 + 1
+  fail = true
+  await cache.refresh(['session-title'])
+  assert.equal(calls, 2)
+  assert.equal(cache.metaFor('session-title').title, 'Original title', 'failure must not erase the cached title')
+  assert.equal(cache.titles.get('session-title').failedAt, now)
+
+  now += 30_000
+  await cache.refresh(['session-title'])
+  assert.equal(calls, 2, 'retry waits for the failure window')
+  assert.equal(cache.metaFor('session-title').title, 'Original title')
+
+  now += 31_000
+  fail = false
+  await cache.refresh(['session-title'])
+  assert.equal(calls, 3)
+  assert.equal(cache.metaFor('session-title').title, 'Updated title')
+})
+
+test('concurrent refreshes share one single-flight promise', async () => {
+  const gate = deferred()
+  let listCalls = 0
+  let titleCalls = 0
+  const cache = new SessionMetaCache({
+    sessionQuery: {
+      async listSessions() {
+        listCalls += 1
+        return [{ header: { id: 'session-a' } }]
+      },
+      async readTitle(id) {
+        titleCalls += 1
+        await gate.promise
+        return { title: `Title ${id}` }
+      },
+    },
+  })
+
+  const first = cache.refresh(['session-a'])
+  const second = cache.refresh(['session-a'])
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(listCalls, 1)
+  assert.equal(titleCalls, 1)
+  gate.resolve()
+  const [firstResult, secondResult] = await Promise.all([first, second])
+  assert.equal(firstResult, true)
+  assert.equal(secondResult, true)
+  assert.equal(listCalls, 1)
+  assert.equal(titleCalls, 1)
+  assert.equal(cache.metaFor('session-a').title, 'Title session-a')
+})
+
+test('metadata caches shrink when sessions leave the ledger and host list', async () => {
+  let now = Date.parse('2026-12-16T10:00:00+08:00')
+  let records = [
+    { header: { id: 'session-a', cwd: '/work/one' } },
+    { header: { id: 'session-b', cwd: '/work/two' } },
+  ]
+  const cache = new SessionMetaCache({
+    sessionQuery: {
+      async listSessions() {
+        return records
+      },
+      async readTitle(id) {
+        return { title: `Title ${id}` }
+      },
+    },
+    now: () => now,
+  })
+
+  await cache.refresh(['session-a', 'session-b'])
+  assert.equal(cache.metaFor('session-b').title, 'Title session-b')
+  assert.equal(cache.metaFor('session-b').project, 'two')
+
+  records = [{ header: { id: 'session-a', cwd: '/work/one' } }]
+  now += 61_000
+  await cache.refresh(['session-a'])
+  assert.equal(cache.metaFor('session-b').title, undefined)
+  assert.equal(cache.metaFor('session-b').project, undefined)
+  assert.equal(cache.titles.has('session-b'), false)
+  assert.equal(cache.projects.has('session-b'), false)
+  assert.equal(cache.metaFor('session-a').title, 'Title session-a')
+  assert.equal(cache.metaFor('session-a').project, 'one')
+})
+
+test('metadata maps stay bounded by maxEntries', async () => {
+  const records = ['a', 'b', 'c', 'd', 'e'].map(id => ({ header: { id, cwd: `/work/${id}` } }))
+  const cache = new SessionMetaCache({
+    sessionQuery: {
+      async listSessions() {
+        return records
+      },
+      async readTitle(id) {
+        return { title: `Title ${id}` }
+      },
+    },
+    maxEntries: 2,
+  })
+  await cache.refresh(['a', 'b', 'c', 'd', 'e'])
+  assert.equal(cache.titles.size, 2)
+  assert.equal(cache.projects.size, 2)
+})

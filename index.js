@@ -368,11 +368,6 @@ export async function apply(ctx, config) {
   }), 'today-spend: session usage')
   ctx.effect(() => ctx.on('llm/stream', (options, next) => store.wrapLlmStream(options, next)),
     'today-spend: live usage')
-  try {
-    await store.runScan(ctx.sessionQuery)
-  } catch (error) {
-    ctx.logger?.warn?.('today-spend: initial scan failed', error)
-  }
   store.startScanLoop(ctx.sessionQuery)
   const meta = new SessionMetaCache({ sessionQuery: ctx.sessionQuery, logger: ctx.logger })
   const refreshMeta = () => {
@@ -476,4 +471,15 @@ export async function apply(ctx, config) {
       return reportValue(store.snapshot(Date.now()), range)
     },
   }), 'today-spend: report tool')
+
+  // Backfill in the background after routes and tools are available, so a
+  // large or slow session log never blocks plugin activation.
+  void Promise.resolve()
+    .then(() => store.runScan(ctx.sessionQuery))
+    .catch(error => {
+      ctx.logger?.warn?.('today-spend: initial scan failed', error)
+    })
+    .then(() => {
+      if (ctx.sessionQuery !== undefined) refreshMeta()
+    })
 }

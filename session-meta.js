@@ -11,6 +11,7 @@ const TITLE_TTL_MS = 10 * 60 * 1000
 const FAILURE_TTL_MS = 60_000
 const TITLE_TIMEOUT_MS = 1_500
 const TITLE_CONCURRENCY = 4
+const MAX_METADATA_ENTRIES = 500
 
 /**
  * Run one async mapper over items with bounded concurrency.
@@ -53,8 +54,14 @@ export class SessionMetaCache {
     this.logger = options.logger
     this.now = typeof options.now === 'function' ? options.now : Date.now
     this.titleTimeoutMs = Number.isFinite(options.titleTimeoutMs) ? options.titleTimeoutMs : TITLE_TIMEOUT_MS
+    this.maxEntries = Number.isFinite(options.maxEntries) && options.maxEntries > 0
+      ? Math.floor(options.maxEntries)
+      : MAX_METADATA_ENTRIES
     this.listAt = Number.NEGATIVE_INFINITY
     this.listPromise = null
+    this.refreshPromise = null
+    /** @type {Set<string>} */
+    this.listIds = new Set()
     /** @type {Map<string, string | undefined>} */
     this.projects = new Map()
     /** @type {Map<string, { title?: string, at?: number, failedAt?: number }>} */
@@ -68,6 +75,23 @@ export class SessionMetaCache {
    * @returns {Promise<boolean>} whether the session list refresh succeeded.
    */
   async refresh(ids = []) {
+    if (this.refreshPromise !== null) return this.refreshPromise
+    const run = this.performRefresh(ids)
+    this.refreshPromise = run
+    try {
+      return await run
+    } finally {
+      if (this.refreshPromise === run) this.refreshPromise = null
+    }
+  }
+
+  /**
+   * Perform one metadata refresh and prune entries that no longer belong to
+   * the ledger or the Host's session list.
+   * @param {Iterable<string>} ids - session ids currently visible in the ledger.
+   * @returns {Promise<boolean>} whether the session list refresh succeeded.
+   */
+  async performRefresh(ids) {
     const listed = await this.refreshList()
     const wanted = [...new Set(Array.from(ids).filter(id => typeof id === 'string' && id.length > 0))]
     const now = this.now()
@@ -80,7 +104,57 @@ export class SessionMetaCache {
     await mapLimit(stale, TITLE_CONCURRENCY, async id => {
       await this.readTitle(id)
     })
+    this.prune(wanted)
     return listed
+  }
+
+  /**
+   * Drop metadata for sessions that appear in neither the ledger nor the last
+   * known Host session list. Entries whose last failure is still inside the
+   * retry window are kept briefly so a flickering list does not cause an
+   * immediate reread; every map is capped to `maxEntries`.
+   * @param {readonly string[]} wanted - ledger session ids.
+   */
+  prune(wanted) {
+    const now = this.now()
+    const keep = new Set(wanted)
+    for (const id of this.listIds) keep.add(id)
+    for (const [id, entry] of this.titles) {
+      if (keep.has(id)) continue
+      const retrying = Number.isFinite(entry.failedAt) && now - entry.failedAt < FAILURE_TTL_MS
+      if (!retrying) this.titles.delete(id)
+    }
+    for (const id of this.projects.keys()) {
+      if (!keep.has(id)) this.projects.delete(id)
+    }
+    this.trimTitles()
+    this.trimProjects()
+  }
+
+  /** @param {Map<string, object>} map - titles map to cap. */
+  trimTitles() {
+    if (this.titles.size <= this.maxEntries) return
+    const oldest = [...this.titles.entries()].sort((a, b) => {
+      const left = Math.max(a[1].at ?? 0, a[1].failedAt ?? 0)
+      const right = Math.max(b[1].at ?? 0, b[1].failedAt ?? 0)
+      return left - right
+    })
+    const removeCount = this.titles.size - this.maxEntries
+    for (let index = 0; index < removeCount; index += 1) {
+      this.titles.delete(oldest[index][0])
+    }
+  }
+
+  /** Cap the project map, keeping the most recently listed entries. */
+  trimProjects() {
+    if (this.projects.size <= this.maxEntries) return
+    const removeCount = this.projects.size - this.maxEntries
+    let removed = 0
+    for (const id of this.projects.keys()) {
+      if (removed >= removeCount) break
+      this.projects.delete(id)
+      removed += 1
+    }
   }
 
   /**
@@ -95,11 +169,16 @@ export class SessionMetaCache {
     this.listPromise = (async () => {
       try {
         const records = await this.sessionQuery.listSessions()
+        const projects = new Map()
+        const listIds = new Set()
         for (const record of Array.isArray(records) ? records : []) {
           const id = record?.header?.id
           if (typeof id !== 'string' || id.length === 0) continue
-          this.projects.set(id, projectName(record.header.cwd))
+          listIds.add(id)
+          if (!projects.has(id)) projects.set(id, projectName(record.header.cwd))
         }
+        this.projects = projects
+        this.listIds = listIds
         return true
       } catch (error) {
         this.logger?.warn?.('today-spend: session list metadata failed', error)
@@ -141,7 +220,11 @@ export class SessionMetaCache {
         : undefined
       this.titles.set(id, { title, at: this.now() })
     } catch (error) {
-      this.titles.set(id, { failedAt: this.now() })
+      const previous = this.titles.get(id)
+      const entry = { failedAt: this.now() }
+      if (typeof previous?.title === 'string' && previous.title.length > 0) entry.title = previous.title
+      if (Number.isFinite(previous?.at)) entry.at = previous.at
+      this.titles.set(id, entry)
       this.logger?.warn?.('today-spend: session title read failed', error)
     } finally {
       if (timer !== undefined) clearTimeout(timer)

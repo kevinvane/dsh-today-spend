@@ -26,6 +26,7 @@ const LEDGER_VERSION = 2
 export const LOGGED_PURPOSES = new Set(['assistant', 'compaction'])
 const PERSIST_DEBOUNCE_MS = 400
 const SCAN_CONCURRENCY = 4
+const SCAN_CALL_TIMEOUT_MS = 15_000
 const SCAN_INTERVAL_MS = 10 * 60 * 1000
 const BACKUP_GENERATIONS = 5
 const TOP_SESSIONS = 5
@@ -51,6 +52,36 @@ async function mapLimit(items, limit, mapper) {
   })
   await Promise.all(workers)
   return results
+}
+
+/**
+ * Wait for one session-query call with a timeout and an optional scan abort
+ * signal. The Host's `readSession()` has no cancellation parameter, so the
+ * guard must settle the wait even when the underlying promise never settles.
+ * @template T
+ * @param {() => T | Promise<T>} start - starts the host call.
+ * @param {AbortSignal | undefined} signal - scan cancellation signal.
+ * @param {number} timeoutMs - per-call timeout; 0 disables the timeout.
+ * @returns {Promise<T>} the host result, or rejects on timeout/abort/failure.
+ */
+function callWithScanGuard(start, signal, timeoutMs) {
+  if (signal?.aborted) return Promise.reject(new Error('session scan aborted'))
+  let timer
+  let onAbort
+  const guard = new Promise((_, reject) => {
+    if (signal !== undefined) {
+      onAbort = () => reject(new Error('session scan aborted'))
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => reject(new Error('session query timed out')), timeoutMs)
+    }
+  })
+  const call = Promise.resolve().then(start)
+  return Promise.race([call, guard]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer)
+    if (signal !== undefined && onAbort !== undefined) signal.removeEventListener('abort', onAbort)
+  })
 }
 
 /** @param {unknown} value - candidate count. @returns {number} non-negative finite count. */
@@ -127,7 +158,7 @@ function emptyData(historyDays, now) {
 
 export class LedgerStore {
   /**
-   * @param {{ ctx: object, pricing: { prices: Record<string, object>, peakMultiplier: number }, historyDays: number, dailyBudgetCNY: number, monthlyBudgetCNY: number, filePath: string }} options - ledger dependencies.
+   * @param {{ ctx: object, pricing: { prices: Record<string, object>, peakMultiplier: number }, historyDays: number, dailyBudgetCNY: number, monthlyBudgetCNY: number, filePath: string, scanTimeoutMs?: number }} options - ledger dependencies.
    */
   constructor(options) {
     this.ctx = options.ctx
@@ -142,8 +173,12 @@ export class LedgerStore {
     this.lastScanAt = 0
     this.scanInFlight = false
     this.scanPromise = null
+    this.scanAbort = null
     this.scanPending = false
     this.scanTimer = null
+    this.scanTimeoutMs = Number.isFinite(options.scanTimeoutMs) && options.scanTimeoutMs > 0
+      ? options.scanTimeoutMs
+      : SCAN_CALL_TIMEOUT_MS
     this.restoredFrom = null
     this.scanning = false
     this.scanBuffer = []
@@ -353,6 +388,7 @@ export class LedgerStore {
       const loaded = this.parseLedger(text)
       if (loaded.data === undefined) throw new Error('backup is not usable')
       if (this.scanPromise !== null) {
+        this.abortScan()
         try {
           await this.scanPromise
         } catch {
@@ -756,7 +792,18 @@ export class LedgerStore {
     this.scanning = false
     const buffered = this.scanBuffer
     this.scanBuffer = []
-    for (const [sessionId, event] of buffered) this.applySessionEvent(sessionId, event)
+    for (const [sessionId, event] of buffered) this.handleSessionEvent(sessionId, event)
+  }
+
+  /** Abort the in-flight scan's waits; late host results are discarded. */
+  abortScan() {
+    const controller = this.scanAbort
+    if (controller === undefined || controller.signal.aborted) return
+    try {
+      controller.abort()
+    } catch {
+      // An environment without abort support falls back to the timeout guard.
+    }
   }
 
   /**
@@ -769,12 +816,15 @@ export class LedgerStore {
       return { scanned: 0, failed: this.lastScanFailed, skipped: true }
     }
     this.scanInFlight = true
+    this.scanPending = false
     this.beginScan()
     const epoch = this.dataEpoch
     const now = Date.now()
     this.lastScanAt = now
     const cutoff = startOfBeijingDay(now) - (this.historyDays - 1) * DAY_MS
-    const run = this.performScan(sessionQuery, epoch, now, cutoff)
+    const controller = typeof AbortController === 'function' ? new AbortController() : undefined
+    this.scanAbort = controller ?? null
+    const run = this.performScan(sessionQuery, epoch, now, cutoff, controller?.signal)
     this.scanPromise = run
     let result
     try {
@@ -782,9 +832,10 @@ export class LedgerStore {
     } finally {
       this.endScan()
       this.scanInFlight = false
+      if (this.scanAbort === (controller ?? null)) this.scanAbort = null
       if (this.scanPromise === run) this.scanPromise = null
     }
-    if (this.scanPending && !this.disposed) {
+    if (this.scanPending && !this.disposed && !this.restoring) {
       this.scanPending = false
       void this.runScan(sessionQuery).catch(error => {
         this.logger?.warn?.('today-spend: queued scan failed', error)
@@ -795,35 +846,59 @@ export class LedgerStore {
 
   /**
    * Walk every session log and fold events newer than each cursor. Results from
-   * a scan started before a ledger adopt (restore) are discarded.
+   * a scan started before a ledger adopt (restore) or aborted by a restore are
+   * discarded. Every host call is bounded by a timeout guard.
    * @param {object} sessionQuery - Host session-query service.
    * @param {number} epoch - data epoch at scan start.
    * @param {number} now - scan start time.
    * @param {number} cutoff - oldest instant inside the configured window.
+   * @param {AbortSignal | undefined} signal - scan cancellation signal.
    * @returns {Promise<{ scanned: number, failed: number, skipped?: boolean }>} scan outcome.
    */
-  async performScan(sessionQuery, epoch, now, cutoff) {
+  async performScan(sessionQuery, epoch, now, cutoff, signal) {
+    const stale = () => this.disposed || this.dataEpoch !== epoch || signal?.aborted === true
     let records
     try {
-      records = await sessionQuery.listSessions()
+      records = await callWithScanGuard(() => sessionQuery.listSessions(signal), signal, this.scanTimeoutMs)
     } catch (error) {
-      this.logger?.warn?.('today-spend: session list failed', error)
+      if (!stale()) this.logger?.warn?.('today-spend: session list failed', error)
+      if (stale()) return { scanned: 0, failed: this.lastScanFailed, skipped: true }
       return { scanned: 0, failed: this.lastScanFailed }
     }
-    if (this.disposed || this.dataEpoch !== epoch) {
+    if (stale()) {
       return { scanned: 0, failed: this.lastScanFailed, skipped: true }
     }
     let failed = 0
-    await mapLimit(records, SCAN_CONCURRENCY, async record => {
-      if (this.disposed || this.dataEpoch !== epoch) return
-      const sessionId = record.header.id
+    const list = Array.isArray(records) ? records : []
+    const listedIds = new Set()
+    for (const record of list) {
+      const id = record?.header?.id
+      if (typeof id === 'string' && id.length > 0) listedIds.add(id)
+    }
+    let cursorsPruned = false
+    for (const id of Object.keys(this.data.cursors ?? {})) {
+      if (!listedIds.has(id)) {
+        delete this.data.cursors[id]
+        cursorsPruned = true
+      }
+    }
+    if (cursorsPruned) this.markDirty()
+    await mapLimit(list, SCAN_CONCURRENCY, async record => {
+      if (stale()) return
+      const sessionId = record?.header?.id
+      if (typeof sessionId !== 'string' || sessionId.length === 0) return
       try {
-        const snapshot = await sessionQuery.readSession(sessionId)
-        if (this.disposed || this.dataEpoch !== epoch) return
-        const inherited = typeof snapshot.inheritedEventCount === 'number' ? snapshot.inheritedEventCount : 0
+        const snapshot = await callWithScanGuard(
+          () => sessionQuery.readSession(sessionId),
+          signal,
+          this.scanTimeoutMs,
+        )
+        if (stale()) return
+        const inherited = typeof snapshot?.inheritedEventCount === 'number' ? snapshot.inheritedEventCount : 0
+        const events = Array.isArray(snapshot?.events) ? snapshot.events : []
         const cursor = typeof this.data.cursors[sessionId] === 'number' ? this.data.cursors[sessionId] : -1
         let maxSeq = cursor
-        for (const event of snapshot.events) {
+        for (const event of events) {
           const seq = typeof event.seq === 'number' ? event.seq : undefined
           if (seq !== undefined && seq > maxSeq) maxSeq = seq
           if (seq !== undefined && seq <= cursor) continue
@@ -836,18 +911,19 @@ export class LedgerStore {
           this.markDirty()
         }
       } catch (error) {
+        if (stale()) return
         failed += 1
         this.logger?.warn?.('today-spend: session scan failed', error)
       }
     })
-    if (this.disposed || this.dataEpoch !== epoch) {
+    if (stale()) {
       return { scanned: 0, failed: this.lastScanFailed, skipped: true }
     }
     this.lastScanFailed = failed
     this.lastScanAt = Date.now()
     if (this.trim(now)) this.markDirty()
     this.markDirty()
-    return { scanned: records.length, failed }
+    return { scanned: list.length, failed }
   }
 
   /**
