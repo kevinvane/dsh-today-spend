@@ -11,7 +11,7 @@
 - `persist()` 使用写入版本号，只清理已落盘版本对应的 dirty；`flush()` 清除防抖并等待在途写入，循环到无未落盘改动，写入失败保留 dirty 并返回失败。
 - `dispose()` 停止扫描定时器、中止或等待在途扫描后再 `flush()`，之后忽略实时事件与写入调度；恢复与并发扫描通过数据代次、`AbortSignal` 和超时守卫隔离，旧扫描迟到结果丢弃。
 - 备份恢复串行排队；恢复期间缓冲 `session/event` 与 `llm/stream` 实时用量并顺序重放；恢复后的补扫请求保证在当前扫描结束后执行一次。
-- `lastCall` 持久化到可选顶层字段并在重新加载、恢复、裁剪时正确保留/清空；v1 迁移补齐旧桶缺失的 `purpose` / `peak` 元数据，增大 `historyDays` 重建历史不会重复计数；补充真实 v1 fixture、无 bucket v1 迁移与不支持版本保留测试。
+- `lastCall` 持久化到可选顶层字段并在重新加载、恢复、裁剪时正确保留/清空；v1 迁移补齐旧桶缺失的 `purpose` / `peak` 元数据，增大 `historyDays` 后经实际会话日志 `scan()` 重扫不会重复计数；补充按风险构造的 v1 fixture（非实机样本）、无 bucket v1 迁移与不支持版本保留测试。
 
 ### 价格与口径
 
@@ -49,7 +49,7 @@
 ### 测试
 
 - `npm test` 覆盖 118 个用例（原有 69 个全部保留，新增 49 个），`TZ=UTC npm test` 118 个通过，`npm run check` 通过。
-- 新增 fixture：`test/fixtures/ledger-v1.json`。
+- 新增按风险构造的 v1 fixture：`test/fixtures/ledger-v1.json`（仓库历史无 v1 写入端或实机样本，字段形状按迁移契约与风险构造）。
 
 ### 升级说明
 

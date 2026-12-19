@@ -1643,7 +1643,7 @@ test('a failed restore leaves a readable pre-restore copy beside the ledger', as
   })
 })
 
-test('migrates the v1 fixture and historyDays rebuild does not double count', async () => {
+test('migrates the constructed v1 fixture and historyDays rebuild rescans without double counting', async () => {
   await withTempDir(async dir => {
     const filePath = path.join(dir, 'ledger.json')
     const dayStart = startOfBeijingDay(Date.now())
@@ -1669,11 +1669,47 @@ test('migrates the v1 fixture and historyDays rebuild does not double count', as
     assert.equal(rebuilt.data.historyDays, 60)
     assert.deepEqual(rebuilt.data.cursors, {})
     assert.deepEqual(rebuilt.data.days, {})
-    rebuilt.addUsage(usage(dayStart + 10 * HOUR_MS, 'session-v1'))
+
+    const event = {
+      seq: 3,
+      time: dayStart + 10 * HOUR_MS,
+      type: 'assistant/message',
+      data: {
+        message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+        usage: { inputTokens: 1_000_000, outputTokens: 100_000 },
+      },
+    }
+    const query = {
+      async listSessions() {
+        return [{ header: { id: 'session-v1' } }]
+      },
+      async readSession() {
+        return { inheritedEventCount: 0, events: [event] }
+      },
+    }
+    const firstScan = await rebuilt.scan(query)
+    assert.equal(firstScan.scanned, 1)
+    assert.equal(firstScan.failed, 0)
+    assert.equal(rebuilt.data.cursors['session-v1'], 3)
     const after = rebuilt.snapshot(dayStart + 23 * HOUR_MS).ranges.today
     assert.equal(after.calls, 1)
+    assert.equal(after.totalTokens, 1_100_000)
     assert.ok(Math.abs(after.totalCNY - 1.4) < 1e-6)
+
+    await rebuilt.scan(query)
+    const repeated = rebuilt.snapshot(dayStart + 23 * HOUR_MS).ranges.today
+    assert.equal(repeated.calls, 1, 'rescan uses the advanced cursor')
+    assert.equal(repeated.totalTokens, 1_100_000)
+    assert.ok(Math.abs(repeated.totalCNY - 1.4) < 1e-6)
     await rebuilt.flush()
+
+    const reloaded = new LedgerStore(storeOptions(filePath, { pricing, historyDays: 60 }))
+    await reloaded.load()
+    assert.equal(reloaded.data.version, 2)
+    const persisted = reloaded.snapshot(dayStart + 23 * HOUR_MS).ranges.today
+    assert.equal(persisted.calls, 1)
+    assert.equal(persisted.totalTokens, 1_100_000)
+    assert.ok(Math.abs(persisted.totalCNY - 1.4) < 1e-6)
   })
 })
 
