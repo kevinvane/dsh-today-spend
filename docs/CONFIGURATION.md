@@ -77,6 +77,13 @@
 
 每个字段显示当前来源（`default` / `patch` / `settings`），来源值来自配置接口的 `sources`。字段有面板覆盖时可「恢复继承值」：保存时该项发送 `null`，只删除 `overrides` 中对应键。若 `cordis.patch.yml` 仍显式配置该项，恢复后显示并使用 patch 值（来源变为 `patch`），否则使用默认值（来源变为 `default`）。面板保存的 `overrides` 始终覆盖 `cordis.patch.yml` 的同名字段；`prices`、`holidays`、`makeupWorkdays` 按整字段替换，不做层内合并。面板不会修改 `cordis.patch.yml`。
 
+### 高级字段校验与诊断
+
+- 面板高级字段与 patch 字段按顶层键整字段替换：面板的 `holidays` 会完全替换 patch 的 `holidays`，不会合并两个列表；`prices`、`makeupWorkdays` 同理。清除面板覆盖后才重新看到 patch 的整份值。
+- `prices` 覆盖对象的校验规则：纯对象、最多 100 个模型键；键为非空字符串、长度 ≤ 128、不含控制字符；值必须为纯对象，且只允许 `cacheHit` / `cacheMiss` / `cacheWrite` / `output` 四个字段（未知字段返回 `unknown-field`）；每个价格字段为有限数字且 `>= 0`。只保存显式写出的字段，缺失字段在解析生效价格时按 `provider/model` → 裸模型 / 别名 → 默认基础价回退，不回填进覆盖对象。保存成功后历史金额按新价格重新估算。
+- 节假日 / 调休列表变更只影响之后写入事件的峰谷归属，不会重写历史桶中已有的 `peak` 标记；同一天同时出现在假日与调休列表时以调休上班日为准。`holidayCalendar: false` 时只使用配置列表。
+- 设置页顶部 `warnings` 仅包含 `{ key, code, source }`（`source` 为 `patch` 或 `file`），表示该字段因非法被忽略并回退；不包含文件系统路径或原始非法值。配置文件的损坏副本与账本备份、滚动账本备份相互独立，互不恢复。
+
 ### 配置文件与优先级
 
 - 面板设置文件位于 `$DSH_HOME/storages/today-spend/config-<profile>.json`，与账本同目录、同 profile 隔离规则，文件权限 `0600`，目录按需创建。路径由 Host 推导，不接受客户端传入。

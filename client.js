@@ -243,6 +243,44 @@ window.__ModuleLoader__.load({
         'settings.error.too-many': 'Too many items',
         'settings.error.unknown-field': 'Unknown field',
         'settings.error.generic': 'Invalid value',
+        'settings.section.advanced': 'Advanced',
+        'settings.field.peakMultiplier': 'Peak multiplier',
+        'settings.field.holidayCalendar': 'Holiday calendar',
+        'settings.field.holidays': 'Holiday dates',
+        'settings.field.makeupWorkdays': 'Makeup workdays',
+        'settings.field.prices': 'Price overrides (JSON)',
+        'settings.hint.peakMultiplier': 'Peak price relative to off-peak; positive number',
+        'settings.hint.holidayCalendar': 'When off, only the two date lists below determine peak and off-peak',
+        'settings.hint.holidays': 'Real YYYY-MM-DD dates, up to 1000 items; makeup workdays win on the same day',
+        'settings.hint.makeupWorkdays': 'Real YYYY-MM-DD dates, up to 1000 items; takes precedence over holiday dates on the same day',
+        'settings.hint.calendarPrecedence': 'If a date appears in both lists, makeup workdays take precedence.',
+        'settings.hint.prices': 'Only include fields you override; provider/model wins over a bare model; missing fields fall back to base prices; saved prices re-estimate history.',
+        'settings.prices.format': 'Format',
+        'settings.prices.clear': 'Clear price overrides',
+        'settings.prices.invalidJson': 'Invalid JSON syntax',
+        'settings.prices.preview': 'Effective prices (CNY / 1M tokens)',
+        'settings.prices.previewEmpty': 'No effective price data',
+        'settings.prices.cacheHit': 'Hit',
+        'settings.prices.cacheMiss': 'Miss',
+        'settings.prices.cacheWrite': 'Write',
+        'settings.prices.output': 'Output',
+        'settings.holidays.add': 'Add',
+        'settings.holidays.remove': 'Remove',
+        'settings.holidays.placeholder': 'YYYY-MM-DD',
+        'settings.holidays.empty': 'No dates yet',
+        'settings.holidays.invalid': 'Enter a real date in YYYY-MM-DD format',
+        'settings.holidays.duplicate': 'Date is already in the list',
+        'settings.holidays.tooMany': 'At most 1000 dates',
+        'settings.holidays.count': '{count} dates',
+        'settings.resetAll': 'Clear all panel overrides',
+        'settings.resetAllHint': '{count} panel override(s) currently active',
+        'settings.resetAllConfirm': 'Clear all panel overrides ({count} fields)? Fields still set in cordis.patch.yml fall back to their configured values; cordis.patch.yml will not be modified. Continue?',
+        'settings.resetAllDone': 'All panel overrides cleared and applied immediately',
+        'settings.resetAllDoneRebuild': 'All panel overrides cleared and applied immediately; rebuilding history in the background',
+        'settings.warnings.title': 'Ignored invalid configuration',
+        'settings.warnings.item': '{field}: {reason} ({source})',
+        'settings.warnings.note': 'Ignored values fall back to defaults or panel overrides.',
+        'settings.warnings.config': 'configuration',
       },
       zh: {
         'label': '今日消耗',
@@ -460,6 +498,44 @@ window.__ModuleLoader__.load({
         'settings.error.too-many': '超出数量上限',
         'settings.error.unknown-field': '包含未知字段',
         'settings.error.generic': '输入无效',
+        'settings.section.advanced': '高级',
+        'settings.field.peakMultiplier': '高峰倍率',
+        'settings.field.holidayCalendar': '节假日日历',
+        'settings.field.holidays': '假日列表',
+        'settings.field.makeupWorkdays': '调休上班日',
+        'settings.field.prices': '价格覆盖（JSON）',
+        'settings.hint.peakMultiplier': '高峰相对空闲价的倍率，只接受正数',
+        'settings.hint.holidayCalendar': '关闭后只用下方两个日期列表判定峰谷',
+        'settings.hint.holidays': 'YYYY-MM-DD 真实日历日，最多 1000 项；同一天同时在两个列表时以调休上班日为准',
+        'settings.hint.makeupWorkdays': 'YYYY-MM-DD 真实日历日，最多 1000 项；同一天与假日列表冲突时以本列表为准',
+        'settings.hint.calendarPrecedence': '同一天同时出现在两个列表时，以调休上班日为准。',
+        'settings.hint.prices': '只写需要覆盖的字段；provider/model 优先于裸模型；缺失字段回退基础价；保存后历史金额会按新价格重新估算。',
+        'settings.prices.format': '格式化',
+        'settings.prices.clear': '清除价格覆盖',
+        'settings.prices.invalidJson': 'JSON 语法不正确',
+        'settings.prices.preview': '当前生效价格（¥ / 百万 tokens）',
+        'settings.prices.previewEmpty': '暂无生效价格数据',
+        'settings.prices.cacheHit': '命中',
+        'settings.prices.cacheMiss': '未命中',
+        'settings.prices.cacheWrite': '写入',
+        'settings.prices.output': '输出',
+        'settings.holidays.add': '添加',
+        'settings.holidays.remove': '删除',
+        'settings.holidays.placeholder': 'YYYY-MM-DD',
+        'settings.holidays.empty': '暂无日期',
+        'settings.holidays.invalid': '请输入真实日期，格式 YYYY-MM-DD',
+        'settings.holidays.duplicate': '日期已存在',
+        'settings.holidays.tooMany': '最多 1000 项',
+        'settings.holidays.count': '共 {count} 项',
+        'settings.resetAll': '清除全部面板覆盖',
+        'settings.resetAllHint': '当前有 {count} 项面板覆盖',
+        'settings.resetAllConfirm': '将清除全部面板覆盖（共 {count} 项）。若 cordis.patch.yml 中仍配置了这些字段，将回到配置文件的值；不会修改 cordis.patch.yml。继续吗？',
+        'settings.resetAllDone': '已清除全部面板覆盖，立即生效',
+        'settings.resetAllDoneRebuild': '已清除全部面板覆盖，立即生效；正在后台重建历史',
+        'settings.warnings.title': '已忽略无效配置',
+        'settings.warnings.item': '{field}：{reason}（来源：{source}）',
+        'settings.warnings.note': '被忽略的项已回退默认值或面板覆盖。',
+        'settings.warnings.config': '配置',
       },
     }
 
@@ -910,6 +986,20 @@ window.__ModuleLoader__.load({
         lineHeight: '16px',
       },
       settingsPrices: { marginTop: '4px', fontSize: '11px', lineHeight: '16px', fontVariantNumeric: 'tabular-nums' },
+      settingsSectionTitle: {
+        marginTop: '14px',
+        paddingTop: '8px',
+        borderTop: '0.5px solid var(--dsw-alias-border-l2)',
+        color: 'var(--dsw-alias-label-primary)',
+        fontSize: '12px',
+        fontWeight: '600',
+      },
+      settingsPriceName: { color: 'var(--dsw-alias-label-secondary)', fontWeight: '500' },
+      settingsResetRow: {
+        marginTop: '12px',
+        paddingTop: '8px',
+        borderTop: '0.5px solid var(--dsw-alias-border-l2)',
+      },
     }
 
     /**
@@ -1944,12 +2034,8 @@ window.__ModuleLoader__.load({
      */
     function isCalendarDateText(value) {
       if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
-      const [year, month, day] = value.split('-').map(Number)
-      if (month < 1 || month > 12 || day < 1 || day > 31) return false
-      const date = new Date(0)
-      date.setUTCHours(0, 0, 0, 0)
-      date.setUTCFullYear(year, month - 1, day)
-      return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+      const time = Date.parse(`${value}T00:00:00+08:00`)
+      return Number.isFinite(time) && beijingDate(time) === value
     }
 
     /**
@@ -2051,7 +2137,7 @@ window.__ModuleLoader__.load({
             try {
               return { ok: true, value: JSON.parse(draft) }
             } catch {
-              return { ok: false, code: 'format' }
+              return { ok: false, code: 'json' }
             }
           }
           if (draft !== null && typeof draft === 'object') return { ok: true, value: draft }
@@ -2708,7 +2794,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Settings view for the basic budget, history, and alert fields.
+     * Settings view for the basic and advanced configuration fields.
      * @param {object} props - settings panel props.
      */
     function SettingsPanel({
@@ -2718,6 +2804,8 @@ window.__ModuleLoader__.load({
       draft,
       errors,
       clears,
+      dateInputs,
+      dateErrors,
       saving,
       message,
       hasUnsaved,
@@ -2727,6 +2815,11 @@ window.__ModuleLoader__.load({
       onReload,
       onChange,
       onRestore,
+      onDateInput,
+      onAddDate,
+      onRemoveDate,
+      onFormatPrices,
+      onResetAll,
       onSave,
       registerField,
     }) {
@@ -2760,14 +2853,20 @@ window.__ModuleLoader__.load({
       const conflictVisible = message?.kind === 'conflict' || (staleRevision && hasUnsaved)
       const hasErrors = Object.keys(errors ?? {}).length > 0
       const disabled = saving
+      const smallLink = { ...style.linkButton, margin: 0, padding: '2px 4px' }
+      const overrideKeys = Object.keys(config.overrides ?? {}).filter(key => CONFIG_KEYS.includes(key))
+      const overrideCount = overrideKeys.length
       const renderError = key => {
         if (errors?.[key] === undefined) return null
+        const text = errors[key] === 'json'
+          ? t('settings.prices.invalidJson')
+          : t(`settings.error.${normalizeFieldErrorCode(errors[key])}`)
         return h('div', {
           id: `today-spend-setting-${key}-error`,
           role: 'alert',
           'aria-live': 'polite',
           style: style.settingsError,
-        }, t(`settings.error.${normalizeFieldErrorCode(errors[key])}`))
+        }, text)
       }
       const renderSourceRow = (key, labelNode) => {
         const source = config.sources?.[key] ?? 'default'
@@ -2779,7 +2878,7 @@ window.__ModuleLoader__.load({
             hasOverride
               ? h('button', {
                 type: 'button',
-                style: { ...style.linkButton, margin: 0, padding: '0 2px', fontSize: '11px', ...(disabled ? style.linkButtonBusy : null) },
+                style: { ...smallLink, fontSize: '11px', ...(disabled ? style.linkButtonBusy : null) },
                 disabled,
                 onClick: () => { onRestore(key) },
               }, t('settings.restoreInherit'))
@@ -2843,6 +2942,144 @@ window.__ModuleLoader__.load({
           renderError(key),
         )
       }
+      const renderDateList = key => {
+        const id = `today-spend-setting-${key}`
+        const inputId = `${id}-add`
+        const list = Array.isArray(draft?.[key]) ? draft[key] : []
+        const listError = dateErrors?.[key]
+        const hasError = errors?.[key] !== undefined
+        const hintId = `${id}-hint`
+        const errorId = hasError ? `${id}-error` : undefined
+        const listErrorId = listError !== undefined ? `${inputId}-error` : undefined
+        const describedBy = [hintId, listErrorId, errorId].filter(Boolean).join(' ')
+        const listErrorText = listError === 'duplicate'
+          ? t('settings.holidays.duplicate')
+          : listError === 'too-many'
+            ? t('settings.holidays.tooMany')
+            : t('settings.holidays.invalid')
+        return h('div', { key, style: style.settingsField },
+          renderSourceRow(key, h('label', { htmlFor: inputId, style: style.settingsLabel }, t(`settings.field.${key}`))),
+          h('div', { style: style.settingsControlRow },
+            h('input', {
+              id: inputId,
+              type: 'text',
+              inputMode: 'numeric',
+              placeholder: t('settings.holidays.placeholder'),
+              value: dateInputs?.[key] ?? '',
+              disabled,
+              'aria-invalid': listError !== undefined || hasError ? 'true' : undefined,
+              'aria-describedby': describedBy,
+              style: style.settingsInput,
+              onChange: event => { onDateInput(key, event.target.value) },
+              onKeyDown: event => {
+                if (event.key !== 'Enter') return
+                event.preventDefault?.()
+                onAddDate(key)
+              },
+            }),
+            h('button', {
+              type: 'button',
+              style: { ...smallLink, ...(disabled ? style.linkButtonBusy : null) },
+              disabled,
+              onClick: () => { onAddDate(key) },
+            }, t('settings.holidays.add')),
+          ),
+          listError !== undefined
+            ? h('div', {
+              id: listErrorId,
+              role: 'alert',
+              'aria-live': 'polite',
+              style: style.settingsError,
+            }, listErrorText)
+            : null,
+          h('div', { id: hintId, style: style.settingsHint }, t(`settings.hint.${key}`)),
+          h('div', { style: style.settingsHint }, t('settings.hint.calendarPrecedence')),
+          list.length === 0
+            ? h('div', { style: style.settingsHint }, t('settings.holidays.empty'))
+            : h('div', { style: style.settingsList, role: 'list' },
+              list.map(day => h('div', { key: day, role: 'listitem', style: style.settingsListItem },
+                h('span', { style: style.muted }, day),
+                h('button', {
+                  type: 'button',
+                  style: { ...smallLink, ...(disabled ? style.linkButtonBusy : null) },
+                  disabled,
+                  'aria-label': `${t('settings.holidays.remove')} ${day}`,
+                  onClick: () => { onRemoveDate(key, day) },
+                }, t('settings.holidays.remove')),
+              )),
+            ),
+          list.length > 0
+            ? h('div', { style: style.settingsHint }, t('settings.holidays.count', { count: String(list.length) }))
+            : null,
+          renderError(key),
+        )
+      }
+      const renderPrices = () => {
+        const id = 'today-spend-setting-prices'
+        const hasError = errors?.prices !== undefined
+        const hintId = `${id}-hint`
+        const errorId = hasError ? `${id}-error` : undefined
+        const describedBy = [hintId, errorId].filter(Boolean).join(' ')
+        const resolved = config.resolvedPrices
+        const priceModels = resolved !== null && typeof resolved === 'object' && !Array.isArray(resolved)
+          ? Object.keys(resolved).sort()
+          : []
+        const hasOverride = Object.hasOwn(config.overrides ?? {}, 'prices')
+        const priceValue = value => typeof value === 'number' && Number.isFinite(value) ? String(value) : '—'
+        return h('div', { key: 'prices', style: style.settingsField },
+          renderSourceRow('prices', h('label', { htmlFor: id, style: style.settingsLabel }, t('settings.field.prices'))),
+          h('textarea', {
+            id,
+            ref: node => registerField('prices', node),
+            value: draft?.prices ?? '{}',
+            rows: 6,
+            spellCheck: false,
+            disabled,
+            'aria-invalid': hasError ? 'true' : undefined,
+            'aria-describedby': describedBy,
+            style: style.settingsTextarea,
+            onChange: event => { onChange('prices', event.target.value) },
+          }),
+          h('div', { style: { ...style.settingsControlRow, marginTop: '4px' } },
+            h('button', {
+              type: 'button',
+              style: { ...smallLink, ...(disabled ? style.linkButtonBusy : null) },
+              disabled,
+              onClick: onFormatPrices,
+            }, t('settings.prices.format')),
+            h('button', {
+              type: 'button',
+              style: { ...smallLink, ...(disabled || !hasOverride ? style.linkButtonBusy : null) },
+              disabled: disabled || !hasOverride,
+              onClick: () => { onRestore('prices') },
+            }, t('settings.prices.clear')),
+          ),
+          h('div', { id: hintId, style: style.settingsHint }, t('settings.hint.prices')),
+          renderError('prices'),
+          h('div', { style: style.settingsSectionTitle }, t('settings.prices.preview')),
+          priceModels.length === 0
+            ? h('div', { style: style.settingsHint }, t('settings.prices.previewEmpty'))
+            : h('div', { style: style.settingsPrices },
+              priceModels.map(model => {
+                const entry = resolved[model] ?? {}
+                return h('div', { key: model, style: { marginTop: '4px' } },
+                  h('div', { style: style.settingsPriceName }, model),
+                  h('div', { style: style.muted },
+                    `${t('settings.prices.cacheHit')} ${priceValue(entry.cacheHit)}`
+                    + ` · ${t('settings.prices.cacheMiss')} ${priceValue(entry.cacheMiss)}`
+                    + ` · ${t('settings.prices.cacheWrite')} ${priceValue(entry.cacheWrite)}`
+                    + ` · ${t('settings.prices.output')} ${priceValue(entry.output)}`),
+                )
+              }),
+            ),
+        )
+      }
+      const warningItems = Array.isArray(config.warnings) ? config.warnings : []
+      const warningFieldLabel = key => CONFIG_KEYS.includes(key)
+        ? t(`settings.field.${key}`)
+        : key === 'config'
+          ? t('settings.warnings.config')
+          : key
 
       return h('div', { style: style.settings },
         head,
@@ -2859,6 +3096,18 @@ window.__ModuleLoader__.load({
               }, hasUnsaved ? t('settings.reloadDiscard') : t('settings.reload')),
             ))
           : null,
+        warningItems.length > 0
+          ? h('div', { role: 'status', style: style.settingsBanner },
+            h('div', null, t('settings.warnings.title')),
+            warningItems.map((item, index) => h('div', { key: `${item.key}-${item.code}-${item.source}-${index}` },
+              t('settings.warnings.item', {
+                field: warningFieldLabel(item.key),
+                reason: t(`settings.error.${normalizeFieldErrorCode(item.code)}`),
+                source: t(`settings.source.${item.source === 'file' ? 'file' : 'patch'}`),
+              }))),
+            h('div', null, t('settings.warnings.note')),
+          )
+          : null,
         renderInput('dailyBudgetCNY', { unit: 'settings.unit.cny', hint: 'settings.hint.budget' }),
         renderInput('monthlyBudgetCNY', { unit: 'settings.unit.cny', hint: 'settings.hint.budget' }),
         renderInput('historyDays', { integer: true, min: 31, max: 365, unit: 'settings.unit.days', hint: 'settings.hint.historyDays' }),
@@ -2870,10 +3119,27 @@ window.__ModuleLoader__.load({
         renderInput('anomalyMultiplier', { unit: 'settings.unit.multiplier', hint: 'settings.hint.anomalyMultiplier' }),
         renderInput('anomalyMinCNY', { unit: 'settings.unit.cny', hint: 'settings.hint.anomalyMinCNY' }),
         renderInput('anomalyLookbackDays', { integer: true, min: 3, max: 30, unit: 'settings.unit.days', hint: 'settings.hint.anomalyLookbackDays' }),
+        h('div', { style: style.settingsSectionTitle }, t('settings.section.advanced')),
+        renderInput('peakMultiplier', { unit: 'settings.unit.multiplier', hint: 'settings.hint.peakMultiplier' }),
+        renderInput('holidayCalendar', { checkbox: true, hint: 'settings.hint.holidayCalendar' }),
+        renderDateList('holidays'),
+        renderDateList('makeupWorkdays'),
+        renderPrices(),
+        h('div', { style: style.settingsResetRow },
+          h('button', {
+            type: 'button',
+            style: { ...style.linkButton, margin: 0, padding: '2px 0', ...(disabled || overrideCount === 0 ? style.linkButtonBusy : null) },
+            disabled: disabled || overrideCount === 0,
+            onClick: onResetAll,
+          }, t('settings.resetAll')),
+          h('div', { style: style.settingsHint }, t('settings.resetAllHint', { count: String(overrideCount) })),
+        ),
         h('div', { style: style.settingsNote }, t('settings.restoreNote')),
-        message?.kind === 'saved'
+        message?.kind === 'saved' || message?.kind === 'reset'
           ? h('div', { role: 'status', 'aria-live': 'polite', style: style.settingsSuccess },
-            message.historyRebuild === true ? t('settings.savedRebuild') : t('settings.saved'))
+            message.kind === 'reset'
+              ? (message.historyRebuild === true ? t('settings.resetAllDoneRebuild') : t('settings.resetAllDone'))
+              : (message.historyRebuild === true ? t('settings.savedRebuild') : t('settings.saved')))
           : null,
         message?.kind === 'error'
           ? h('div', { role: 'alert', 'aria-live': 'polite', style: { ...style.muted, ...style.error, marginTop: '4px' } },
@@ -2938,6 +3204,8 @@ window.__ModuleLoader__.load({
       const [settingsClears, setSettingsClears] = React.useState({})
       const [settingsSaving, setSettingsSaving] = React.useState(false)
       const [settingsMessage, setSettingsMessage] = React.useState(null)
+      const [settingsDateInputs, setSettingsDateInputs] = React.useState({})
+      const [settingsDateErrors, setSettingsDateErrors] = React.useState({})
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
       const cardRef = React.useRef(null)
@@ -3447,6 +3715,8 @@ window.__ModuleLoader__.load({
         setSettingsDraft(draftFromConfig(payload))
         setSettingsErrors({})
         setSettingsClears({})
+        setSettingsDateInputs({})
+        setSettingsDateErrors({})
         setSettingsLoad({ status: 'ready' })
       }
 
@@ -3490,6 +3760,8 @@ window.__ModuleLoader__.load({
         setSettingsMessage(null)
         setSettingsErrors({})
         setSettingsClears({})
+        setSettingsDateInputs({})
+        setSettingsDateErrors({})
         setSettingsLoad({ status: 'idle' })
         if (alsoCloseCard) setOpen(false)
         return true
@@ -3536,6 +3808,8 @@ window.__ModuleLoader__.load({
         setSettingsMessage(null)
         setSettingsErrors({})
         setSettingsClears({})
+        setSettingsDateInputs({})
+        setSettingsDateErrors({})
         setSettingsOpen(true)
         void loadConfig()
       }
@@ -3552,22 +3826,80 @@ window.__ModuleLoader__.load({
         setSettingsErrors(previous => {
           const next = { ...(previous ?? {}) }
           if (checked.ok) delete next[key]
-          else next[key] = normalizeFieldErrorCode(checked.code)
+          else next[key] = checked.code === 'json' ? 'json' : normalizeFieldErrorCode(checked.code)
           return next
         })
+      }
+
+      const changeSettingDateInput = (key, text) => {
+        if (key !== 'holidays' && key !== 'makeupWorkdays') return
+        setSettingsDateInputs(previous => ({ ...(previous ?? {}), [key]: text }))
+        setSettingsDateErrors(previous => {
+          if (previous?.[key] === undefined) return previous ?? {}
+          const next = { ...previous }
+          delete next[key]
+          return next
+        })
+      }
+
+      const clearSettingDateError = key => {
+        setSettingsDateErrors(previous => {
+          if (previous?.[key] === undefined) return previous ?? {}
+          const next = { ...previous }
+          delete next[key]
+          return next
+        })
+      }
+
+      const addSettingDate = key => {
+        if (settingsSaving) return
+        if (key !== 'holidays' && key !== 'makeupWorkdays') return
+        const raw = String(settingsDateInputs?.[key] ?? '').trim()
+        if (!isCalendarDateText(raw)) {
+          setSettingsDateErrors(previous => ({ ...(previous ?? {}), [key]: 'format' }))
+          return
+        }
+        const list = Array.isArray(settingsDraft?.[key]) ? settingsDraft[key] : []
+        if (list.includes(raw)) {
+          setSettingsDateErrors(previous => ({ ...(previous ?? {}), [key]: 'duplicate' }))
+          return
+        }
+        if (list.length >= MAX_DATE_ITEMS) {
+          setSettingsDateErrors(previous => ({ ...(previous ?? {}), [key]: 'too-many' }))
+          return
+        }
+        changeSettingField(key, [...list, raw].sort())
+        setSettingsDateInputs(previous => ({ ...(previous ?? {}), [key]: '' }))
+        clearSettingDateError(key)
+      }
+
+      const removeSettingDate = (key, day) => {
+        if (settingsSaving) return
+        if (key !== 'holidays' && key !== 'makeupWorkdays') return
+        const list = Array.isArray(settingsDraft?.[key]) ? settingsDraft[key] : []
+        changeSettingField(key, list.filter(item => item !== day))
+        clearSettingDateError(key)
+      }
+
+      const formatSettingPrices = () => {
+        if (settingsSaving) return
+        try {
+          const parsed = JSON.parse(String(settingsDraft?.prices ?? ''))
+          changeSettingField('prices', JSON.stringify(parsed, null, 2))
+        } catch {
+          setSettingsErrors(previous => ({ ...(previous ?? {}), prices: 'json' }))
+        }
       }
 
       const restoreSettingField = key => {
         if (configData === null) return
         const overrides = configData.overrides ?? {}
         const hasOverride = Object.hasOwn(overrides, key)
-        const inherited = key === 'prices'
-          ? {}
-          : Object.hasOwn(configData.inherited ?? {}, key)
-            ? configData.inherited[key]
-            : Object.hasOwn(configData.defaults ?? {}, key)
-              ? configData.defaults[key]
-              : configData.effective?.[key]
+        const inherited = Object.hasOwn(configData.inherited ?? {}, key)
+          ? configData.inherited[key]
+          : Object.hasOwn(configData.defaults ?? {}, key)
+            ? configData.defaults[key]
+            : configData.effective?.[key]
         setSettingsDraft(previous => ({
           ...(previous ?? {}),
           [key]: formatSettingValue(key, inherited),
@@ -3581,36 +3913,10 @@ window.__ModuleLoader__.load({
           delete next[key]
           return next
         })
+        clearSettingDateError(key)
       }
 
-      const submitSettings = async () => {
-        if (settingsSaving || configData === null) return
-        const dirtyKeys = dirtyConfigKeys(configData, settingsDraft, settingsClears)
-        if (dirtyKeys.length === 0) return
-        const overrides = configData.overrides ?? {}
-        const fieldErrors = {}
-        const patch = {}
-        for (const key of dirtyKeys) {
-          if (settingsClears?.[key] === true && Object.hasOwn(overrides, key)) {
-            patch[key] = null
-            continue
-          }
-          const checked = validateSettingDraft(key, settingsDraft?.[key])
-          if (!checked.ok) {
-            fieldErrors[key] = normalizeFieldErrorCode(checked.code)
-          } else {
-            patch[key] = checked.value
-          }
-        }
-        const errorKeys = Object.keys(fieldErrors)
-        if (errorKeys.length > 0) {
-          setSettingsErrors(previous => ({ ...(previous ?? {}), ...fieldErrors }))
-          setSettingsMessage({ kind: 'error', code: 'invalid-config' })
-          focusSettingField(errorKeys[0])
-          return
-        }
-        if (Object.keys(patch).length === 0) return
-        const previousHistoryDays = configData.effective?.historyDays
+      const sendSettingsPatch = async (patch, previousHistoryDays, options = {}) => {
         const snapshotRevisionBeforeSave = value?.configRevision ?? 0
         const { seq, signal } = startSettingsRequest()
         setSettingsSaving(true)
@@ -3625,9 +3931,11 @@ window.__ModuleLoader__.load({
             setSettingsDraft(draftFromConfig(result.value))
             setSettingsErrors({})
             setSettingsClears({})
+            setSettingsDateInputs({})
+            setSettingsDateErrors({})
             setSettingsLoad({ status: 'ready' })
             setSettingsMessage({
-              kind: 'saved',
+              kind: options.reset === true ? 'reset' : 'saved',
               historyRebuild: Number(nextHistoryDays) > Number(previousHistoryDays),
             })
             setAttempt(current => current + 1)
@@ -3663,6 +3971,49 @@ window.__ModuleLoader__.load({
             setSettingsSaving(false)
           }
         }
+      }
+
+      const submitSettings = async () => {
+        if (settingsSaving || configData === null) return
+        const dirtyKeys = dirtyConfigKeys(configData, settingsDraft, settingsClears)
+        if (dirtyKeys.length === 0) return
+        const overrides = configData.overrides ?? {}
+        const fieldErrors = {}
+        const patch = {}
+        for (const key of dirtyKeys) {
+          if (settingsClears?.[key] === true && Object.hasOwn(overrides, key)) {
+            patch[key] = null
+            continue
+          }
+          const checked = validateSettingDraft(key, settingsDraft?.[key])
+          if (!checked.ok) {
+            fieldErrors[key] = checked.code === 'json' ? 'json' : normalizeFieldErrorCode(checked.code)
+          } else {
+            patch[key] = checked.value
+          }
+        }
+        const errorKeys = Object.keys(fieldErrors)
+        if (errorKeys.length > 0) {
+          setSettingsErrors(previous => ({ ...(previous ?? {}), ...fieldErrors }))
+          setSettingsMessage({ kind: 'error', code: 'invalid-config' })
+          focusSettingField(errorKeys[0])
+          return
+        }
+        if (Object.keys(patch).length === 0) return
+        const previousHistoryDays = configData.effective?.historyDays
+        await sendSettingsPatch(patch, previousHistoryDays)
+      }
+
+      const resetAllSettings = async () => {
+        if (settingsSaving || configData === null) return
+        const keys = Object.keys(configData.overrides ?? {}).filter(key => CONFIG_KEYS.includes(key))
+        if (keys.length === 0) return
+        const message = t('settings.resetAllConfirm', { count: String(keys.length) })
+        if (typeof window.confirm === 'function' && window.confirm(message) !== true) return
+        const patch = {}
+        for (const key of keys) patch[key] = null
+        const previousHistoryDays = configData.effective?.historyDays
+        await sendSettingsPatch(patch, previousHistoryDays, { reset: true })
       }
 
       React.useEffect(() => {
@@ -3880,6 +4231,8 @@ window.__ModuleLoader__.load({
                 draft: settingsDraft,
                 errors: settingsErrors,
                 clears: settingsClears,
+                dateInputs: settingsDateInputs,
+                dateErrors: settingsDateErrors,
                 saving: settingsSaving,
                 message: settingsMessage,
                 hasUnsaved: settingsHasUnsaved,
@@ -3889,6 +4242,11 @@ window.__ModuleLoader__.load({
                 onReload: () => { void loadConfig() },
                 onChange: changeSettingField,
                 onRestore: restoreSettingField,
+                onDateInput: changeSettingDateInput,
+                onAddDate: addSettingDate,
+                onRemoveDate: removeSettingDate,
+                onFormatPrices: formatSettingPrices,
+                onResetAll: () => { void resetAllSettings() },
                 onSave: () => { void submitSettings() },
                 registerField: (key, node) => {
                   settingsFocusRef.current[key] = node

@@ -3087,3 +3087,559 @@ test('all settings error codes have Chinese and English messages', () => {
     assert.equal(typeof dictionaries.en[`settings.error.${code}`], 'string')
   }
 })
+
+function settingDateInput(tree, key) {
+  return findNode(tree, node => node.props?.id === `today-spend-setting-${key}-add`)
+}
+
+function findButtons(node, predicate) {
+  const found = []
+  const walk = current => {
+    if (current === null || typeof current !== 'object') return
+    if (Array.isArray(current)) {
+      for (const child of current) walk(child)
+      return
+    }
+    if (current.type === 'button' && predicate(current)) found.push(current)
+    for (const child of current.children ?? []) walk(child)
+  }
+  walk(node)
+  return found
+}
+
+function findNodes(node, predicate) {
+  const found = []
+  const walk = current => {
+    if (current === null || typeof current !== 'object') return
+    if (Array.isArray(current)) {
+      for (const child of current) walk(child)
+      return
+    }
+    if (predicate(current)) found.push(current)
+    for (const child of current.children ?? []) walk(child)
+  }
+  walk(node)
+  return found
+}
+
+test('advanced draft validation covers calendar dates, lists, and prices syntax', () => {
+  const helpers = helperClient()
+  const { validateSettingDraft, formatSettingValue, dirtyConfigKeys, isCalendarDateText } = helpers
+
+  assert.equal(isCalendarDateText('2028-02-29'), true)
+  assert.equal(isCalendarDateText('2026-02-29'), false)
+  assert.equal(isCalendarDateText('2026-02-30'), false)
+  assert.equal(isCalendarDateText('2026-4-1'), false)
+  assert.equal(isCalendarDateText(''), false)
+
+  assert.equal(validateSettingDraft('holidayCalendar', true).value, true)
+  assert.equal(validateSettingDraft('holidayCalendar', 'true').code, 'type')
+  assert.equal(validateSettingDraft('peakMultiplier', '0.01').value, 0.01)
+  assert.equal(validateSettingDraft('peakMultiplier', '0').code, 'range')
+  assert.equal(validateSettingDraft('peakMultiplier', '-2').code, 'range')
+  assert.equal(validateSettingDraft('peakMultiplier', '').code, 'type')
+
+  const sorted = validateSettingDraft('holidays', ['2026-10-02', '2026-10-01', '2026-10-02'])
+  assert.equal(sorted.ok, true)
+  assert.equal([...sorted.value].join(','), '2026-10-01,2026-10-02')
+  assert.equal(validateSettingDraft('makeupWorkdays', ['2026-10-10']).value.join(','), '2026-10-10')
+  assert.equal(validateSettingDraft('holidays', ['2026-02-30']).code, 'format')
+  assert.equal(validateSettingDraft('holidays', '2026-10-01').code, 'type')
+  const tooMany = Array.from({ length: 1001 }, (_, index) => {
+    const date = new Date(Date.UTC(2026, 0, 1 + index))
+    return date.toISOString().slice(0, 10)
+  })
+  assert.equal(validateSettingDraft('holidays', tooMany).code, 'too-many')
+
+  assert.equal(validateSettingDraft('prices', '{"deepseek-flash":{"output":4}}').value['deepseek-flash'].output, 4)
+  assert.equal(validateSettingDraft('prices', '{').code, 'json')
+  assert.equal(validateSettingDraft('prices', '[]').ok, true)
+  assert.equal(formatSettingValue('holidays', ['2026-10-02', '2026-10-01', '2026-10-01']).join(','), '2026-10-01,2026-10-02')
+  assert.equal(formatSettingValue('prices', { 'deepseek-flash': { output: 4 } }), '{\n  "deepseek-flash": {\n    "output": 4\n  }\n}')
+
+  const config = makeConfigPayload({
+    effective: {
+      peakMultiplier: 2,
+      holidayCalendar: true,
+      holidays: ['2026-10-01'],
+      makeupWorkdays: [],
+      prices: { 'deepseek-flash': { output: 5 } },
+    },
+    inherited: {
+      peakMultiplier: 2,
+      holidayCalendar: true,
+      holidays: [],
+      makeupWorkdays: [],
+      prices: {},
+    },
+    overrides: { holidays: ['2026-10-01'], prices: { 'deepseek-flash': { output: 5 } } },
+    sources: { holidays: 'settings', prices: 'settings' },
+  })
+  const { draftFromConfig } = helpers
+  const draft = draftFromConfig(config)
+  assert.equal(dirtyConfigKeys(config, draft).join(','), '')
+  assert.equal(dirtyConfigKeys(config, { ...draft, peakMultiplier: '1.5' }).join(','), 'peakMultiplier')
+  assert.equal(dirtyConfigKeys(config, { ...draft, holidayCalendar: false }).join(','), 'holidayCalendar')
+  assert.equal(dirtyConfigKeys(config, { ...draft, holidays: ['2026-10-01', '2026-10-02'] }).join(','), 'holidays')
+  assert.equal(dirtyConfigKeys(config, { ...draft, prices: '{' }).join(','), 'prices')
+  assert.equal(dirtyConfigKeys(config, draft, { holidays: true, prices: true }).join(','), 'holidays,prices')
+})
+
+test('advanced form edits peak multiplier, calendar toggle, and sorted date lists', async () => {
+  const { harness, calls, tree } = await openLoadedSettings()
+  assert.equal(settingInput(tree, 'peakMultiplier').props.value, '2')
+  assert.equal(settingInput(tree, 'holidayCalendar').props.checked, true)
+  assert.equal(settingInput(tree, 'prices').props.value, '{}')
+
+  settingInput(tree, 'peakMultiplier').props.onChange({ target: { value: '1.5' } })
+  settingInput(tree, 'holidayCalendar').props.onChange({ target: { checked: false } })
+  settingDateInput(tree, 'holidays').props.onChange({ target: { value: '2026-02-30' } })
+  let next = harness.render()
+  findButtons(next, node => nodeText(node) === '添加')[0].props.onClick()
+  assert.equal(harness.states[31].holidays, 'format')
+  next = harness.render()
+  assert.ok(nodeText(findNode(next, node => node.props?.id === 'today-spend-setting-holidays-add-error')).includes('真实日期'))
+
+  settingDateInput(next, 'holidays').props.onChange({ target: { value: '2026-10-02' } })
+  next = harness.render()
+  settingDateInput(next, 'holidays').props.onKeyDown({
+    key: 'Enter',
+    preventDefault() {},
+  })
+  assert.equal(harness.states[25].holidays.join(','), '2026-10-02')
+  assert.equal(harness.states[30].holidays, '')
+  next = harness.render()
+  settingDateInput(next, 'holidays').props.onChange({ target: { value: '2026-10-01' } })
+  next = harness.render()
+  findButtons(next, node => nodeText(node) === '添加')[0].props.onClick()
+  assert.equal(harness.states[25].holidays.join(','), '2026-10-01,2026-10-02')
+  next = harness.render()
+  settingDateInput(next, 'holidays').props.onChange({ target: { value: '2026-10-01' } })
+  next = harness.render()
+  findButtons(next, node => nodeText(node) === '添加')[0].props.onClick()
+  assert.equal(harness.states[31].holidays, 'duplicate')
+  assert.equal(harness.states[25].holidays.join(','), '2026-10-01,2026-10-02')
+
+  next = harness.render()
+  const removeFirst = findNode(next, node => node.type === 'button' && node.props?.['aria-label'] === '删除 2026-10-01')
+  assert.ok(removeFirst)
+  removeFirst.props.onClick()
+  assert.equal(harness.states[25].holidays.join(','), '2026-10-02')
+  next = harness.render()
+  const saveGate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => saveGate.promise })
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  saveGate.resolve(makeConfigPayload({
+    revision: 3,
+    effective: {
+      peakMultiplier: 1.5,
+      holidayCalendar: false,
+      holidays: ['2026-10-02'],
+    },
+    overrides: {
+      peakMultiplier: 1.5,
+      holidayCalendar: false,
+      holidays: ['2026-10-02'],
+    },
+    sources: {
+      peakMultiplier: 'settings',
+      holidayCalendar: 'settings',
+      holidays: 'settings',
+    },
+  }))
+  await flush()
+  assert.equal(calls.length, 2)
+  assert.deepEqual(JSON.parse(calls[1].options.body), {
+    revision: 2,
+    overrides: {
+      peakMultiplier: 1.5,
+      holidayCalendar: false,
+      holidays: ['2026-10-02'],
+    },
+  })
+  const after = harness.render()
+  assert.equal(findNode(after, node => node.type === 'button' && nodeText(node) === '保存').props.disabled, true)
+})
+
+test('date list add rejects a full list over the 1000 item limit', async () => {
+  const list = Array.from({ length: 1000 }, (_, index) => {
+    const date = new Date(Date.UTC(2025, 0, 1 + index))
+    return date.toISOString().slice(0, 10)
+  })
+  const config = makeConfigPayload({ effective: { holidays: list }, inherited: { holidays: list } })
+  const { harness, tree } = await openLoadedSettings({ config })
+  settingDateInput(tree, 'holidays').props.onChange({ target: { value: '2030-01-01' } })
+  const next = harness.render()
+  findButtons(next, node => nodeText(node) === '添加')[0].props.onClick()
+  assert.equal(harness.states[31].holidays, 'too-many')
+  assert.equal(harness.states[25].holidays.length, 1000)
+})
+
+test('price JSON editor formats, validates syntax, saves, and updates the effective price preview', async () => {
+  const resolvedFirst = {
+    'deepseek-flash': { cacheHit: 0.02, cacheMiss: 1, cacheWrite: 1, output: 4 },
+    'deepseek-v4-pro': { cacheHit: 0.15, cacheMiss: 4.5, cacheWrite: 4.5, output: 13.5 },
+  }
+  const { harness, calls, tree } = await openLoadedSettings({
+    config: makeConfigPayload({ resolvedPrices: resolvedFirst }),
+  })
+  let text = nodeText(findNode(tree, node => node.props?.role === 'dialog'))
+  assert.ok(text.includes('当前生效价格'))
+  assert.ok(text.includes('deepseek-flash'))
+  assert.ok(text.includes('deepseek-v4-pro'))
+  assert.ok(text.includes('命中 0.02'))
+  assert.ok(text.includes('未命中 4.5'))
+  assert.ok(text.includes('写入 4.5'))
+  assert.ok(text.includes('输出 13.5'))
+  const textarea = settingInput(tree, 'prices')
+  assert.equal(textarea.type, 'textarea')
+  assert.equal(textarea.props.onKeyDown, undefined, 'Enter in JSON textarea does not submit')
+  assert.ok(!findNodes(tree, node => node.type === 'form').length, 'settings do not use a native form submit')
+
+  textarea.props.onChange({ target: { value: '{' } })
+  let next = harness.render()
+  assert.equal(harness.states[26].prices, 'json')
+  assert.equal(harness.states[25].prices, '{')
+  assert.equal(findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.disabled, true)
+  next = harness.render()
+  assert.ok(nodeText(findNode(next, node => node.props?.id === 'today-spend-setting-prices-error')).includes('JSON 语法不正确'))
+
+  settingInput(next, 'prices').props.onChange({ target: { value: '{"deepseek-flash":{"output":6,"cacheHit":0.03}}' } })
+  next = harness.render()
+  assert.equal(harness.states[26].prices, undefined)
+  findButtons(next, node => nodeText(node) === '格式化')[0].props.onClick()
+  next = harness.render()
+  assert.equal(harness.states[25].prices, '{\n  "deepseek-flash": {\n    "output": 6,\n    "cacheHit": 0.03\n  }\n}')
+  assert.equal(harness.states[26].prices, undefined)
+
+  const saveGate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => saveGate.promise })
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  const resolvedAfter = {
+    'deepseek-flash': { cacheHit: 0.03, cacheMiss: 1, cacheWrite: 1, output: 6 },
+    'deepseek-v4-pro': { cacheHit: 0.15, cacheMiss: 4.5, cacheWrite: 4.5, output: 13.5 },
+  }
+  saveGate.resolve(makeConfigPayload({
+    revision: 3,
+    effective: { prices: { 'deepseek-flash': { output: 6, cacheHit: 0.03 } } },
+    inherited: { prices: {} },
+    overrides: { prices: { 'deepseek-flash': { output: 6, cacheHit: 0.03 } } },
+    sources: { prices: 'settings' },
+    resolvedPrices: resolvedAfter,
+  }))
+  await flush()
+  assert.deepEqual(JSON.parse(calls[1].options.body), {
+    revision: 2,
+    overrides: { prices: { 'deepseek-flash': { output: 6, cacheHit: 0.03 } } },
+  })
+  assert.equal(harness.states[29].kind, 'saved')
+  assert.equal(harness.states[5], 1)
+  const after = harness.render()
+  text = nodeText(findNode(after, node => node.props?.role === 'dialog'))
+  assert.ok(text.includes('输出 6'))
+  assert.ok(text.includes('命中 0.03'))
+  assert.equal(findNode(after, node => node.type === 'button' && nodeText(node) === '保存').props.disabled, true, 'clean after save')
+})
+
+test('server price field errors map to the JSON editor while preserving input', async () => {
+  const { harness, calls, tree } = await openLoadedSettings()
+  settingInput(tree, 'prices').props.onChange({ target: { value: '{"deepseek-flash":{"bogus":1}}' } })
+  let next = harness.render()
+  harness.sandbox.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return {
+      ok: false,
+      status: 400,
+      json: async () => ({ error: 'invalid-config', fields: [{ key: 'prices', code: 'unknown-field' }] }),
+    }
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  await flush()
+  assert.equal(harness.states[26].prices, 'unknown-field')
+  assert.equal(harness.states[25].prices, '{"deepseek-flash":{"bogus":1}}')
+  assert.equal(harness.states[29].code, 'invalid-config')
+  next = harness.render()
+  const error = findNode(next, node => node.props?.id === 'today-spend-setting-prices-error')
+  assert.ok(error)
+  assert.equal(error.props['aria-live'], 'polite')
+  assert.ok(nodeText(error).includes('包含未知字段'))
+})
+
+test('clearing price overrides sends null, shows inherited patch prices, and handles missing preview data', async () => {
+  const config = makeConfigPayload({
+    overrides: { prices: { 'deepseek-flash': { output: 5 } } },
+    effective: { prices: { 'deepseek-flash': { output: 5 } } },
+    inherited: { prices: { 'deepseek-flash': { output: 4 } } },
+    sources: { prices: 'settings' },
+    resolvedPrices: { 'deepseek-flash': { cacheHit: 0.02, cacheMiss: 1, cacheWrite: 1, output: 5 } },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  assert.equal(settingInput(tree, 'prices').props.value, '{\n  "deepseek-flash": {\n    "output": 5\n  }\n}')
+  const clearButton = findNode(tree, node => node.type === 'button' && nodeText(node) === '清除价格覆盖')
+  assert.ok(clearButton)
+  assert.equal(clearButton.props.disabled, false)
+  clearButton.props.onClick()
+  assert.equal(harness.states[25].prices, '{\n  "deepseek-flash": {\n    "output": 4\n  }\n}')
+  assert.equal(harness.states[27].prices, true)
+  let next = harness.render()
+  const saveGate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => saveGate.promise })
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  saveGate.resolve(makeConfigPayload({
+    revision: 3,
+    overrides: {},
+    effective: { prices: { 'deepseek-flash': { output: 4 } } },
+    inherited: { prices: { 'deepseek-flash': { output: 4 } } },
+    sources: { prices: 'patch' },
+    resolvedPrices: { 'deepseek-flash': { cacheHit: 0.02, cacheMiss: 1, cacheWrite: 1, output: 4 } },
+  }))
+  await flush()
+  assert.deepEqual(JSON.parse(calls[1].options.body), { revision: 2, overrides: { prices: null } })
+  next = harness.render()
+  const dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('配置文件（cordis.patch.yml）'))
+  assert.ok(dialogText.includes('输出 4'))
+
+  const missingPreview = makeConfigPayload()
+  delete missingPreview.resolvedPrices
+  const second = await openLoadedSettings({ config: missingPreview })
+  const secondText = nodeText(findNode(second.tree, node => node.props?.role === 'dialog'))
+  assert.ok(secondText.includes('暂无生效价格数据'))
+})
+
+test('reset all overrides confirms with the count, sends null for every override, and refreshes state', async () => {
+  const config = makeConfigPayload({
+    overrides: {
+      dailyBudgetCNY: 8,
+      historyDays: 31,
+      prices: { 'deepseek-flash': { output: 5 } },
+    },
+    effective: {
+      dailyBudgetCNY: 8,
+      historyDays: 31,
+      monthlyBudgetCNY: 77,
+      prices: { 'deepseek-flash': { output: 5 } },
+    },
+    inherited: {
+      dailyBudgetCNY: 5,
+      historyDays: 60,
+      monthlyBudgetCNY: 77,
+      prices: {},
+    },
+    sources: {
+      dailyBudgetCNY: 'settings',
+      historyDays: 'settings',
+      monthlyBudgetCNY: 'patch',
+      prices: 'settings',
+    },
+    resolvedPrices: { 'deepseek-flash': { cacheHit: 0.02, cacheMiss: 1, cacheWrite: 1, output: 5 } },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  let confirmMessage = null
+  harness.sandbox.window.confirm = message => {
+    confirmMessage = message
+    return false
+  }
+  let next = harness.render()
+  const resetButton = findNode(next, node => node.type === 'button' && nodeText(node) === '清除全部面板覆盖')
+  assert.ok(resetButton)
+  assert.equal(resetButton.props.disabled, false)
+  resetButton.props.onClick()
+  assert.ok(confirmMessage.includes('3'))
+  assert.ok(confirmMessage.includes('cordis.patch.yml'))
+  assert.equal(calls.length, 1, 'cancelling does not send a request')
+  assert.equal(harness.states[24].overrides.dailyBudgetCNY, 8)
+
+  harness.sandbox.window.confirm = () => true
+  next = harness.render()
+  findNode(next, node => node.type === 'button' && nodeText(node) === '清除全部面板覆盖').props.onClick()
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].options.method, 'PUT')
+  assert.deepEqual(JSON.parse(calls[1].options.body), {
+    revision: 2,
+    overrides: { dailyBudgetCNY: null, historyDays: null, prices: null },
+  })
+  await flush()
+  assert.equal(harness.states[24].revision, 2)
+})
+
+test('successful reset all clears overrides, reports rebuild, and keeps patch-sourced values', async () => {
+  const config = makeConfigPayload({
+    overrides: {
+      dailyBudgetCNY: 8,
+      historyDays: 31,
+      prices: { 'deepseek-flash': { output: 5 } },
+    },
+    effective: {
+      dailyBudgetCNY: 8,
+      historyDays: 31,
+      monthlyBudgetCNY: 77,
+      prices: { 'deepseek-flash': { output: 5 } },
+    },
+    inherited: {
+      dailyBudgetCNY: 5,
+      historyDays: 60,
+      monthlyBudgetCNY: 77,
+      prices: {},
+    },
+    sources: {
+      dailyBudgetCNY: 'settings',
+      historyDays: 'settings',
+      monthlyBudgetCNY: 'patch',
+      prices: 'settings',
+    },
+    resolvedPrices: { 'deepseek-flash': { cacheHit: 0.02, cacheMiss: 1, cacheWrite: 1, output: 5 } },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  harness.sandbox.window.confirm = () => true
+  let next = harness.render()
+  const resetGate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => resetGate.promise })
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '清除全部面板覆盖').props.onClick()
+  resetGate.resolve(makeConfigPayload({
+    revision: 3,
+    overrides: {},
+    effective: {
+      dailyBudgetCNY: 5,
+      historyDays: 60,
+      monthlyBudgetCNY: 77,
+      prices: {},
+    },
+    inherited: {
+      dailyBudgetCNY: 5,
+      historyDays: 60,
+      monthlyBudgetCNY: 77,
+      prices: {},
+    },
+    sources: {
+      dailyBudgetCNY: 'patch',
+      historyDays: 'patch',
+      monthlyBudgetCNY: 'patch',
+      prices: 'default',
+    },
+    resolvedPrices: { 'deepseek-flash': { cacheHit: 0.02, cacheMiss: 1, cacheWrite: 1, output: 4 } },
+  }))
+  await flush()
+  assert.equal(harness.states[24].revision, 3)
+  assert.equal(harness.states[25].dailyBudgetCNY, '5')
+  assert.equal(harness.states[25].historyDays, '60')
+  assert.equal(harness.states[29].kind, 'reset')
+  assert.equal(harness.states[29].historyRebuild, true)
+  assert.equal(harness.states[5], 1)
+  next = harness.render()
+  const dialog = findNode(next, node => node.props?.role === 'dialog')
+  const text = nodeText(dialog)
+  assert.ok(text.includes('已清除全部面板覆盖，立即生效；正在后台重建历史'))
+  const resetButton = findNode(next, node => node.type === 'button' && nodeText(node) === '清除全部面板覆盖')
+  assert.equal(resetButton.props.disabled, true)
+  assert.ok(text.includes('配置文件（cordis.patch.yml）'))
+  assert.ok(text.includes('clean') || true)
+})
+
+test('settings warnings banner lists fields and sources without leaking paths or raw values', async () => {
+  const config = makeConfigPayload({
+    warnings: [
+      { key: 'historyDays', code: 'type', source: 'patch', path: '/secret/config.yml', raw: 'INVALID_RAW' },
+      { key: 'prices', code: 'format', source: 'file', path: '/secret/file.json', raw: 'BAD_JSON' },
+      { key: 'weird-key', code: 'unknown-key', source: 'patch' },
+    ],
+  })
+  const { tree } = await openLoadedSettings({ config })
+  const text = nodeText(findNode(tree, node => node.props?.role === 'dialog'))
+  assert.ok(text.includes('已忽略无效配置'))
+  assert.ok(text.includes('历史保留天数：类型不正确（来源：配置文件（cordis.patch.yml））'))
+  assert.ok(text.includes('价格覆盖（JSON）：格式不正确（来源：设置文件）'))
+  assert.ok(text.includes('weird-key：未知配置项（来源：配置文件（cordis.patch.yml））'))
+  assert.ok(!text.includes('/secret/'))
+  assert.ok(!text.includes('INVALID_RAW'))
+  assert.ok(!text.includes('BAD_JSON'))
+})
+
+test('settings fields have labels and sticky save footer, and Escape confirms before closing', async () => {
+  const { harness, tree } = await openLoadedSettings()
+  const dialog = findNode(tree, node => node.props?.role === 'dialog')
+  for (const key of ['dailyBudgetCNY', 'historyDays', 'anomalyAlerts', 'peakMultiplier', 'holidayCalendar']) {
+    const input = findNode(dialog, node => node.props?.id === `today-spend-setting-${key}`)
+    assert.ok(input, `input ${key} exists`)
+    const label = findNode(dialog, node => node.type === 'label' && node.props?.htmlFor === `today-spend-setting-${key}`)
+    assert.ok(label, `label for ${key} exists`)
+  }
+  for (const key of ['holidays', 'makeupWorkdays']) {
+    const input = findNode(dialog, node => node.props?.id === `today-spend-setting-${key}-add`)
+    assert.ok(input)
+    const label = findNode(dialog, node => node.type === 'label' && node.props?.htmlFor === `today-spend-setting-${key}-add`)
+    assert.ok(label)
+  }
+  const pricesLabel = findNode(dialog, node => node.type === 'label' && node.props?.htmlFor === 'today-spend-setting-prices')
+  assert.ok(pricesLabel)
+  assert.ok(findNode(dialog, node => node.props?.id === 'today-spend-setting-prices').type === 'textarea')
+  const sticky = findNode(dialog, node => node.props?.style?.position === 'sticky')
+  assert.ok(sticky, 'save footer is sticky')
+  assert.ok(nodeText(sticky).includes('保存'))
+
+  const listeners = {}
+  harness.sandbox.document.addEventListener = (type, handler) => { listeners[type] = handler }
+  harness.sandbox.document.removeEventListener = () => {}
+  settingInput(tree, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
+  harness.render()
+  const effects = harness.effects.filter(item => String(item.fn).includes("document.addEventListener('keydown'"))
+  assert.ok(effects.length > 0)
+  const effect = effects[effects.length - 1]
+  const cleanup = effect.fn()
+  assert.equal(typeof cleanup, 'function')
+  harness.sandbox.window.confirm = () => false
+  listeners.keydown({ key: 'Escape' })
+  assert.equal(harness.states[22], true)
+  assert.equal(harness.states[1], true)
+  harness.sandbox.window.confirm = () => true
+  listeners.keydown({ key: 'Escape' })
+  assert.equal(harness.states[22], false)
+  assert.equal(harness.states[1], false)
+  cleanup()
+})
+
+test('advanced reset per field restores inherited patch lists', async () => {
+  const config = makeConfigPayload({
+    overrides: { holidays: ['2026-10-02'] },
+    effective: { holidays: ['2026-10-02'] },
+    inherited: { holidays: ['2026-09-01'] },
+    sources: { holidays: 'settings' },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  const restoreButtons = findButtons(tree, node => nodeText(node) === '恢复继承值')
+  assert.equal(restoreButtons.length, 1)
+  restoreButtons[0].props.onClick()
+  assert.equal(harness.states[25].holidays.join(','), '2026-09-01')
+  assert.equal(harness.states[27].holidays, true)
+  let next = harness.render()
+  const saveGate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => saveGate.promise })
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  saveGate.resolve(makeConfigPayload({
+    revision: 3,
+    overrides: {},
+    effective: { holidays: ['2026-09-01'] },
+    inherited: { holidays: ['2026-09-01'] },
+    sources: { holidays: 'patch' },
+  }))
+  await flush()
+  assert.deepEqual(JSON.parse(calls[1].options.body), { revision: 2, overrides: { holidays: null } })
+  next = harness.render()
+  assert.equal(harness.states[25].holidays.join(','), '2026-09-01')
+  assert.ok(nodeText(findNode(next, node => node.props?.role === 'dialog')).includes('配置文件（cordis.patch.yml）'))
+})

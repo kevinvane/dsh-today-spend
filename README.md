@@ -30,6 +30,7 @@
 - 缓存命中率与节省金额、高峰 / 空闲时段费用拆分及峰谷提示
 - CSV / JSON 导出、文字报告复制、5 份滚动账本备份、时间戳故障副本上限清理与面板内恢复
 - 可配置预算警戒线与单日消耗异常提醒（倍数、金额下限、回看有消费日数可调，可关闭）
+- 面板内「设置」可直接编辑全部 13 项配置（预算、历史、提醒、峰谷倍率、节假日、价格覆盖），支持逐项恢复继承与清除全部面板覆盖，保存后立即生效，无需手改 `cordis.patch.yml`
 
 ## 安装与启用
 
@@ -91,7 +92,7 @@ dsh plugin --profile web add -w \
 
 ## 最小配置
 
-在 profile 的 `cordis.patch.yml` 中按行 id 覆盖即可，完整配置项见 [配置与计算口径](docs/CONFIGURATION.md)：
+以下配置也可直接在面板「⚙ 设置」中修改并保存（写入插件自己的配置文件，不会改写 `cordis.patch.yml`）；仍可在 profile 的 `cordis.patch.yml` 中按行 id 声明式覆盖。完整配置项见 [配置与计算口径](docs/CONFIGURATION.md)：
 
 ```yaml
 - id: today-spend
