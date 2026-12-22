@@ -3875,3 +3875,43 @@ test('today summary keeps the main figures visible and moves secondary details i
   })
   assert.ok(nodeText(mixedRendered.tree).replace(/\s+/g, ' ').includes('高峰 ¥0.200 · 空闲 ¥1.32'))
 })
+
+test('footer actions share secondary button styling and reminder status stays a tag', () => {
+  const now = Date.parse('2026-12-22T18:30:00+08:00')
+  const fixed = {
+    0: { status: 'ready', value: snapshot },
+    1: true,
+    4: 'today',
+    19: now,
+  }
+  const rendered = renderTodaySpend(snapshot, fixed)
+  const buttons = ['导出 CSV', '导出 JSON', '复制报告', '开启预算提醒', '账本备份']
+    .map(label => findNode(rendered.tree, node => node.type === 'button' && nodeText(node).trim() === label))
+  for (const button of buttons) {
+    assert.ok(button)
+    assert.equal(button.props.style.minHeight, '26px')
+    assert.ok(button.props.style.border.includes('border-l2'))
+    assert.equal(button.props.style.padding, '0 8px')
+    assert.equal(button.props.style.borderRadius, 'var(--dsw-radius-sm)')
+    assert.equal(button.props.style.fontWeight, '500')
+  }
+  const backup = buttons[4]
+  assert.equal(backup.props['aria-expanded'], false)
+  const refresh = findNode(rendered.tree, node => node.type === 'button' && nodeText(node).trim() === '刷新')
+  assert.ok(refresh)
+  assert.equal(refresh.props.style.minHeight, '26px')
+  assert.ok(findNode(refresh, node => node.type === 'svg'))
+
+  const granted = renderTodaySpend(snapshot, fixed, { notification: { permission: 'granted' } })
+  const status = findNode(granted.tree, node => (
+    node.props?.role === 'status' && nodeText(node).includes('预算提醒已开启')
+  ))
+  assert.ok(status)
+  assert.equal(status.props.style.border, undefined, 'reminder status is not styled as a button')
+  assert.ok(status.props.style.background.includes('bg-layer-2'))
+  assert.ok(findNode(status, node => node.props?.style?.background === 'currentColor'))
+  assert.equal(
+    findNode(granted.tree, node => node.type === 'button' && nodeText(node).trim() === '开启预算提醒'),
+    null,
+  )
+})

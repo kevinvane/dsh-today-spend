@@ -620,7 +620,7 @@ window.__ModuleLoader__.load({
         justifyContent: 'space-between',
         gap: '12px',
       },
-      headActions: { display: 'flex', alignItems: 'center', gap: '4px', flex: 'none' },
+      headActions: { display: 'flex', alignItems: 'center', gap: '6px', flex: 'none' },
       rangeForm: {
         marginTop: '8px',
         padding: '8px',
@@ -888,7 +888,28 @@ window.__ModuleLoader__.load({
         gap: '2px 12px',
         marginTop: '8px',
       },
-      footerRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '6px' },
+      footerActions: {
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: '6px',
+        marginTop: '10px',
+      },
+      footerRow: {
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '6px 8px',
+        marginTop: '6px',
+      },
+      footerButtons: {
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'flex-end',
+        gap: '6px',
+      },
       linkButton: {
         padding: '4px 6px',
         margin: '-4px -6px',
@@ -900,7 +921,7 @@ window.__ModuleLoader__.load({
         fontSize: '12px',
         cursor: 'pointer',
       },
-      headerButton: {
+      secondaryButton: {
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -908,7 +929,7 @@ window.__ModuleLoader__.load({
         boxSizing: 'border-box',
         minHeight: '26px',
         padding: '0 8px',
-        margin: '0 0 0 2px',
+        margin: '0',
         border: '0.5px solid var(--dsw-alias-border-l2)',
         borderRadius: 'var(--dsw-radius-sm)',
         background: 'transparent',
@@ -921,13 +942,13 @@ window.__ModuleLoader__.load({
         cursor: 'pointer',
         transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
       },
-      headerButtonActive: {
+      secondaryButtonActive: {
         background: 'var(--dsw-alias-interactive-bg-hover)',
         borderColor: 'var(--dsw-alias-brand-primary)',
         color: 'var(--dsw-alias-brand-primary)',
         fontWeight: '600',
       },
-      headerButtonBusy: { opacity: 0.55, cursor: 'default' },
+      secondaryButtonBusy: { opacity: 0.55, cursor: 'default' },
       linkButtonBusy: { opacity: 0.55, cursor: 'default' },
       error: { color: 'var(--dsw-alias-state-error-primary)' },
       warn: { color: 'var(--dsw-alias-state-warn-primary)' },
@@ -4180,7 +4201,7 @@ window.__ModuleLoader__.load({
       const sessionHint = currentSession?.today !== undefined && currentSession.today.calls > 0
         ? `${t('session.current')} ≈${money(currentSession.today.totalCNY)}`
         : ''
-      const setHeaderButtonHover = (event, active, selected) => {
+      const setSecondaryButtonHover = (event, active, selected) => {
         const node = event?.currentTarget
         if (node?.style === undefined || node.style === null) return
         const highlighted = active || selected
@@ -4188,6 +4209,17 @@ window.__ModuleLoader__.load({
         node.style.borderColor = highlighted ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l2)'
         node.style.color = highlighted ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-secondary)'
       }
+      const secondaryButtonProps = (selected = false, disabled = false) => ({
+        style: {
+          ...style.secondaryButton,
+          ...(selected ? style.secondaryButtonActive : null),
+          ...(disabled ? style.secondaryButtonBusy : null),
+        },
+        onMouseEnter: event => { setSecondaryButtonHover(event, true, selected) },
+        onMouseLeave: event => { setSecondaryButtonHover(event, false, selected) },
+        onFocus: event => { setSecondaryButtonHover(event, true, selected) },
+        onBlur: event => { setSecondaryButtonHover(event, false, selected) },
+      })
       const rangeNoticeText = outOfRetention
         ? t('range.outside', { from: value?.retention?.from ?? todayString })
         : rangeNotice !== null
@@ -4270,32 +4302,32 @@ window.__ModuleLoader__.load({
                 ? h('button', {
                   type: 'button',
                   style: {
-                    ...style.headerButton,
-                    ...(rangeOpen ? style.headerButtonActive : null),
+                    ...style.secondaryButton,
+                    ...(rangeOpen ? style.secondaryButtonActive : null),
                   },
                   'aria-expanded': rangeOpen,
-                  onMouseEnter: event => { setHeaderButtonHover(event, true, rangeOpen) },
-                  onMouseLeave: event => { setHeaderButtonHover(event, false, rangeOpen) },
-                  onFocus: event => { setHeaderButtonHover(event, true, rangeOpen) },
-                  onBlur: event => { setHeaderButtonHover(event, false, rangeOpen) },
+                  onMouseEnter: event => { setSecondaryButtonHover(event, true, rangeOpen) },
+                  onMouseLeave: event => { setSecondaryButtonHover(event, false, rangeOpen) },
+                  onFocus: event => { setSecondaryButtonHover(event, true, rangeOpen) },
+                  onBlur: event => { setSecondaryButtonHover(event, false, rangeOpen) },
                   onClick: openRange,
                 }, t('range.title'))
                 : null,
               h('button', {
                 type: 'button',
                 style: {
-                  ...style.headerButton,
-                  ...(settingsOpen ? style.headerButtonActive : null),
-                  ...(settingsOpen && settingsSaving ? style.headerButtonBusy : null),
+                  ...style.secondaryButton,
+                  ...(settingsOpen ? style.secondaryButtonActive : null),
+                  ...(settingsOpen && settingsSaving ? style.secondaryButtonBusy : null),
                 },
                 'aria-label': t('settings.open'),
                 'aria-expanded': settingsOpen,
                 title: t('settings.open'),
                 disabled: settingsOpen && settingsSaving,
-                onMouseEnter: event => { setHeaderButtonHover(event, true, settingsOpen) },
-                onMouseLeave: event => { setHeaderButtonHover(event, false, settingsOpen) },
-                onFocus: event => { setHeaderButtonHover(event, true, settingsOpen) },
-                onBlur: event => { setHeaderButtonHover(event, false, settingsOpen) },
+                onMouseEnter: event => { setSecondaryButtonHover(event, true, settingsOpen) },
+                onMouseLeave: event => { setSecondaryButtonHover(event, false, settingsOpen) },
+                onFocus: event => { setSecondaryButtonHover(event, true, settingsOpen) },
+                onBlur: event => { setSecondaryButtonHover(event, false, settingsOpen) },
                 onClick: openSettings,
               },
               h('svg', {
@@ -4731,32 +4763,37 @@ window.__ModuleLoader__.load({
             : null,
           h('div', { style: { ...style.muted, lineHeight: '16px', marginTop: '4px' } }, t('note')),
           value !== undefined
-            ? h('div', { style: style.actions },
+            ? h('div', { style: style.footerActions },
               h('button', {
                 type: 'button',
-                style: style.linkButton,
+                ...secondaryButtonProps(false, !selectedAvailable || detailProject !== null),
                 disabled: !selectedAvailable || detailProject !== null,
                 onClick: exportCsv,
               }, t('export.csv')),
               h('button', {
                 type: 'button',
-                style: style.linkButton,
+                ...secondaryButtonProps(false, !selectedAvailable || detailProject !== null),
                 disabled: !selectedAvailable || detailProject !== null,
                 onClick: exportJson,
               }, t('export.json')),
               h('button', {
                 type: 'button',
-                style: style.linkButton,
+                ...secondaryButtonProps(false, !selectedAvailable || detailProject !== null),
                 disabled: !selectedAvailable || detailProject !== null,
                 onClick: copyReport,
               },
                 copyState === 'done' ? t('export.copied') : copyState === 'error' ? t('export.failed') : t('export.copy')),
               notifyPermission === 'granted'
-                ? h('span', { style: style.muted }, t('notify.enabled'))
+                ? h('span', {
+                  role: 'status',
+                  style: { ...style.badge, color: 'var(--dsw-alias-state-success-primary)' },
+                },
+                h('span', { 'aria-hidden': true, style: style.statusDot }),
+                t('notify.enabled'))
                 : notifyPermission === 'default'
-                  ? h('button', { type: 'button', style: style.linkButton, onClick: requestNotifications }, t('notify.enable'))
+                  ? h('button', { type: 'button', ...secondaryButtonProps(), onClick: requestNotifications },
+                    t('notify.enable'))
                   : null,
-              h('button', { type: 'button', style: style.linkButton, onClick: toggleBackups }, t('backup.open')),
             )
             : null,
           exportPartial
@@ -4800,12 +4837,40 @@ window.__ModuleLoader__.load({
             h('span', { style: style.muted }, value !== undefined
               ? t('updated', { time: new Date(value.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })
               : ''),
-            h('button', {
-              type: 'button',
-              style: refreshing ? { ...style.linkButton, ...style.linkButtonBusy } : style.linkButton,
-              'aria-disabled': refreshing,
-              onClick: requestRefresh,
-            }, refreshing ? t('refreshing') : failed ? t('retry') : t('refresh')),
+            h('div', { style: style.footerButtons },
+              h('button', {
+                type: 'button',
+                ...secondaryButtonProps(backupPanel !== null),
+                'aria-expanded': backupPanel !== null,
+                onClick: toggleBackups,
+              }, t('backup.open')),
+              h('button', {
+                type: 'button',
+                ...secondaryButtonProps(false, refreshing),
+                disabled: refreshing,
+                'aria-busy': refreshing,
+                onClick: requestRefresh,
+              },
+              h('svg', {
+                viewBox: '0 0 24 24',
+                width: 12,
+                height: 12,
+                fill: 'none',
+                stroke: 'currentColor',
+                strokeWidth: 1.8,
+                strokeLinecap: 'round',
+                strokeLinejoin: 'round',
+                'aria-hidden': true,
+                focusable: false,
+                style: { flex: '0 0 auto' },
+              },
+              h('path', { d: 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8' }),
+              h('path', { d: 'M21 3v5h-5' }),
+              h('path', { d: 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16' }),
+              h('path', { d: 'M8 16H3v5' }),
+              ),
+              refreshing ? t('refreshing') : failed ? t('retry') : t('refresh')),
+            ),
           ),
         )
         : null
