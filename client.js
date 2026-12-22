@@ -635,13 +635,23 @@ window.__ModuleLoader__.load({
       rangeQuick: { display: 'flex', flexWrap: 'wrap', gap: '2px 10px', marginTop: '4px' },
       title: { color: 'var(--dsw-alias-label-primary)', fontSize: '13px', fontWeight: '600' },
       badge: {
-        padding: '0 7px',
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '5px',
+        padding: '2px 10px 2px 9px',
         borderRadius: '999px',
-        border: '0.5px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-layer-2)',
         color: 'var(--dsw-alias-label-tertiary)',
         fontSize: '11px',
-        lineHeight: '17px',
+        lineHeight: '18px',
         whiteSpace: 'nowrap',
+      },
+      statusDot: {
+        width: '6px',
+        height: '6px',
+        flex: '0 0 auto',
+        borderRadius: '999px',
+        background: 'currentColor',
       },
       status: {
         flex: '0 0 auto',
@@ -881,7 +891,7 @@ window.__ModuleLoader__.load({
         fontSize: '12px',
         cursor: 'pointer',
       },
-      settingsButton: {
+      headerButton: {
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -902,13 +912,13 @@ window.__ModuleLoader__.load({
         cursor: 'pointer',
         transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
       },
-      settingsButtonActive: {
+      headerButtonActive: {
         background: 'var(--dsw-alias-interactive-bg-hover)',
         borderColor: 'var(--dsw-alias-brand-primary)',
         color: 'var(--dsw-alias-brand-primary)',
         fontWeight: '600',
       },
-      settingsButtonBusy: { opacity: 0.55, cursor: 'default' },
+      headerButtonBusy: { opacity: 0.55, cursor: 'default' },
       linkButtonBusy: { opacity: 0.55, cursor: 'default' },
       error: { color: 'var(--dsw-alias-state-error-primary)' },
       warn: { color: 'var(--dsw-alias-state-warn-primary)' },
@@ -4133,10 +4143,10 @@ window.__ModuleLoader__.load({
       const sessionHint = currentSession?.today !== undefined && currentSession.today.calls > 0
         ? `${t('session.current')} ≈${money(currentSession.today.totalCNY)}`
         : ''
-      const setSettingsButtonHover = (event, active) => {
+      const setHeaderButtonHover = (event, active, selected) => {
         const node = event?.currentTarget
         if (node?.style === undefined || node.style === null) return
-        const highlighted = active || settingsOpen
+        const highlighted = active || selected
         node.style.background = highlighted ? 'var(--dsw-alias-interactive-bg-hover)' : 'transparent'
         node.style.borderColor = highlighted ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l2)'
         node.style.color = highlighted ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-secondary)'
@@ -4213,33 +4223,42 @@ window.__ModuleLoader__.load({
             h('div', { style: style.headActions },
               value !== undefined
                 ? h('span', {
-                  style: { ...style.badge, color: periodColor, borderColor: periodColor },
+                  style: { ...style.badge, color: periodColor },
                   title: periodBadgeTitle,
-                }, periodBadgeText)
+                },
+                h('span', { 'aria-hidden': true, style: style.statusDot }),
+                periodBadgeText)
                 : null,
               value !== undefined && detailSession === null && detailProject === null
                 ? h('button', {
                   type: 'button',
-                  style: style.linkButton,
+                  style: {
+                    ...style.headerButton,
+                    ...(rangeOpen ? style.headerButtonActive : null),
+                  },
                   'aria-expanded': rangeOpen,
+                  onMouseEnter: event => { setHeaderButtonHover(event, true, rangeOpen) },
+                  onMouseLeave: event => { setHeaderButtonHover(event, false, rangeOpen) },
+                  onFocus: event => { setHeaderButtonHover(event, true, rangeOpen) },
+                  onBlur: event => { setHeaderButtonHover(event, false, rangeOpen) },
                   onClick: openRange,
                 }, t('range.title'))
                 : null,
               h('button', {
                 type: 'button',
                 style: {
-                  ...style.settingsButton,
-                  ...(settingsOpen ? style.settingsButtonActive : null),
-                  ...(settingsOpen && settingsSaving ? style.settingsButtonBusy : null),
+                  ...style.headerButton,
+                  ...(settingsOpen ? style.headerButtonActive : null),
+                  ...(settingsOpen && settingsSaving ? style.headerButtonBusy : null),
                 },
                 'aria-label': t('settings.open'),
                 'aria-expanded': settingsOpen,
                 title: t('settings.open'),
                 disabled: settingsOpen && settingsSaving,
-                onMouseEnter: event => { setSettingsButtonHover(event, true) },
-                onMouseLeave: event => { setSettingsButtonHover(event, false) },
-                onFocus: event => { setSettingsButtonHover(event, true) },
-                onBlur: event => { setSettingsButtonHover(event, false) },
+                onMouseEnter: event => { setHeaderButtonHover(event, true, settingsOpen) },
+                onMouseLeave: event => { setHeaderButtonHover(event, false, settingsOpen) },
+                onFocus: event => { setHeaderButtonHover(event, true, settingsOpen) },
+                onBlur: event => { setHeaderButtonHover(event, false, settingsOpen) },
                 onClick: openSettings,
               },
               h('svg', {

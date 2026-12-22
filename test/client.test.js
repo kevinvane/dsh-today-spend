@@ -715,7 +715,7 @@ test('panel badge and hint follow the effective period color', () => {
     stateIndex = 0
     return component({ t })
   }
-  const textOf = node => (typeof node.children?.[0] === 'string' ? node.children.join('') : '')
+  const textOf = node => nodeText(node).trim()
   const walk = (node, visit) => {
     if (node === null || typeof node !== 'object') return
     visit(node)
@@ -725,7 +725,7 @@ test('panel badge and hint follow the effective period color', () => {
     const found = []
     walk(tree, node => {
       const color = node.props?.style?.color
-      if (typeof color === 'string' && node.type === 'span' && node.props?.style?.borderColor === color && typeof node.children?.[0] === 'string') {
+      if (typeof color === 'string' && node.type === 'span' && node.props?.style?.background?.includes('bg-layer-2') && typeof node.props?.title === 'string') {
         found.push({ kind: 'badge', text: textOf(node), title: node.props.title, color })
       }
       if (typeof color === 'string' && node.type === 'div' && node.props?.style?.marginTop === '2px' && typeof node.children?.[0] === 'string') {
@@ -3587,6 +3587,25 @@ test('settings fields have labels and sticky save footer, and Escape confirms be
   assert.equal(settingsButton.props.style.fontWeight, '600', 'open settings entry has a selected state')
   assert.ok(settingsButton.props.style.borderColor.includes('brand-primary'))
   assert.equal(settingsButton.props['aria-expanded'], true)
+  const dateButton = findNode(dialog, node => node.type === 'button' && nodeText(node).trim() === '日期')
+  assert.ok(dateButton)
+  for (const property of ['minHeight', 'padding', 'border', 'borderRadius', 'fontSize', 'lineHeight']) {
+    assert.equal(dateButton.props.style[property], settingsButton.props.style[property], `date and settings share ${property}`)
+  }
+  assert.equal(dateButton.props.style.fontWeight, '500')
+  dateButton.props.onClick()
+  let ranged = harness.render()
+  const activeDate = findNode(ranged, node => node.type === 'button' && nodeText(node).trim() === '日期')
+  assert.equal(activeDate.props.style.fontWeight, '600', 'expanded date range has the same selected treatment')
+  assert.equal(activeDate.props.style.borderColor, settingsButton.props.style.borderColor)
+  activeDate.props.onClick()
+  ranged = harness.render()
+  assert.equal(findNode(ranged, node => node.type === 'button' && nodeText(node).trim() === '日期').props.style.fontWeight, '500')
+  const periodBadge = findNode(dialog, node => node.type === 'span' && nodeText(node).trim() === '当前：空闲时段')
+  assert.ok(periodBadge)
+  assert.equal(periodBadge.props.style.border, undefined, 'status badge is not shaped like a button')
+  assert.ok(periodBadge.props.style.background.includes('bg-layer-2'))
+  assert.ok(findNode(periodBadge, node => node.props?.style?.background === 'currentColor'), 'status badge includes a dot')
   for (const key of ['dailyBudgetCNY', 'historyDays', 'anomalyAlerts', 'peakMultiplier', 'holidayCalendar']) {
     const input = findNode(dialog, node => node.props?.id === `today-spend-setting-${key}`)
     assert.ok(input, `input ${key} exists`)
