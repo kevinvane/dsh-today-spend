@@ -28,11 +28,12 @@
 - 所有输入均有关联 `label`，多行 JSON 文本框内按 Enter 不会提交，错误提示使用 `aria-live`，保存栏在窄屏滚动时固定在底部可达。
 - 设置页状态与校验收尾：价格 JSON 编辑器只接受对象，`null` 不会误触发清除覆盖；清除后再点「格式化」仍发送 `null`；百分比输入限制两位小数并保留四位比例，未改动的高精度继承值不会被误判为脏；日期输入待添加也计入未保存状态并阻止保存；关闭设置会清空旧草稿，保存后的快照刷新窗口不误报外部冲突。
 - 配置已成功写入磁盘后，运行中刷新或工具重建的瞬时失败不再被误报为 `write-failed`；工具重建失败会尝试恢复旧注册，接口仍返回已应用的新配置与递增值。
+- 面板顶部摘要减噪：日期降为更弱的字号；本会话区只保留金额与占比；缓存改为「缓存省金额（命中率）」；高峰与空闲都有非零消费时才显示谷峰拆分，零金额显示 `¥0`。默认倍率与北京时间说明移入 `title`，可见提示压缩为单行含义（如「下次高峰：明天 09:00 · 14 小时」），非默认倍率仍直接显示。
 
 ### 文档与测试
 
 - 更新 `docs/CONFIGURATION.md`（面板字段对应、配置文件与优先级、配置接口、高级字段校验与诊断、兼容性）、`docs/USAGE.md`（面板设置与高级设置）与 `README.md`（面板设置说明与最小配置）。
-- 新增 `test/config.test.js`、`test/config-route.test.js`、`test/reconfigure.test.js`，并扩展客户端、工具与元数据测试；`npm test` 覆盖 211 个用例（全部既有用例保留），`TZ=UTC npm test` 211 个通过，`npm run check` 与 `npm pack --dry-run` 通过。
+- 新增 `test/config.test.js`、`test/config-route.test.js`、`test/reconfigure.test.js`，并扩展客户端、工具与元数据测试；`npm test` 覆盖 212 个用例（全部既有用例保留），`TZ=UTC npm test` 212 个通过，`npm run check` 与 `npm pack --dry-run` 通过。
 
 ### 升级说明与回滚
 

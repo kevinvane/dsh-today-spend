@@ -138,11 +138,15 @@ window.__ModuleLoader__.load({
         'output': 'Output',
         'cache.rate': 'Cache {rate}',
         'stats.cache': 'Cache {rate} · saved {amount}',
+        'stats.cacheBrief': 'Cache saves {amount} ({rate} hit)',
         'stats.peak': 'Peak {peak} · off-peak {offpeak}',
+        'session.compact': 'This session {amount} ({share})',
         'peak.price': 'Peak is {multiplier}× off-peak',
         'peak.samePrice': 'Configured at 1× — same price as off-peak',
         'peak.countdown': 'back to off-peak in {duration} ({time} Beijing time)',
+        'peak.countdownBrief': 'back to off-peak in {duration} ({time})',
         'offpeak.next': 'Next peak: {time} (Beijing time, in {duration})',
+        'offpeak.nextBrief': 'Next peak: {time} · {duration}',
         'period.switching': 'Period changed — updating the hint…',
         'duration.lessThanMinute': '< 1 min',
         'duration.minutes': '{count} min',
@@ -394,11 +398,15 @@ window.__ModuleLoader__.load({
         'output': '输出',
         'cache.rate': '缓存 {rate}',
         'stats.cache': '缓存命中 {rate} · 省 {amount}',
+        'stats.cacheBrief': '缓存省 {amount}（命中 {rate}）',
         'stats.peak': '高峰 {peak} · 空闲 {offpeak}',
+        'session.compact': '本会话 {amount}（{share}）',
         'peak.price': '高峰为空闲价的 {multiplier} 倍',
         'peak.samePrice': '已配置为 1 倍，与空闲同价',
         'peak.countdown': '{duration}后恢复空闲价（{time}，北京时间）',
+        'peak.countdownBrief': '{duration}后恢复空闲价（{time}）',
         'offpeak.next': '下次高峰：{time}（北京时间，{duration}后）',
+        'offpeak.nextBrief': '下次高峰：{time} · {duration}',
         'period.switching': '时段已切换，正在更新提示…',
         'duration.lessThanMinute': '不到 1 分钟',
         'duration.minutes': '{count} 分钟',
@@ -699,6 +707,7 @@ window.__ModuleLoader__.load({
         fontVariantNumeric: 'tabular-nums',
       },
       muted: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '12px' },
+      summaryDate: { fontSize: '11px', fontVariantNumeric: 'tabular-nums' },
       stats: {
         display: 'flex',
         flexWrap: 'wrap',
@@ -1049,6 +1058,7 @@ window.__ModuleLoader__.load({
      */
     function money(amount) {
       if (!Number.isFinite(amount)) return '—'
+      if (amount === 0) return '¥0'
       const digits = amount >= 1 ? 2 : amount >= 0.01 ? 3 : amount >= 0.0001 ? 4 : 6
       return `¥${amount.toFixed(digits)}`
     }
@@ -1230,15 +1240,16 @@ window.__ModuleLoader__.load({
      * @param {object | undefined} value - snapshot.
      * @param {number} now - epoch milliseconds.
      * @param {Function} t - translator.
-     * @returns {{ period: 'peak' | 'offpeak', switched: boolean, text: string }} notice model.
+     * @returns {{ period: 'peak' | 'offpeak', switched: boolean, text: string, brief: string }} notice model; `text` is the complete tooltip, `brief` the condensed visible hint.
      */
     function periodNotice(value, now, t) {
       const effective = effectivePeriod(value, now)
       if (value === undefined || value === null) {
-        return { period: effective.period, switched: false, text: '' }
+        return { period: effective.period, switched: false, text: '', brief: '' }
       }
       if (effective.switched) {
-        return { period: effective.period, switched: true, text: t('period.switching') }
+        const switching = t('period.switching')
+        return { period: effective.period, switched: true, text: switching, brief: switching }
       }
       const rawMultiplier = value.peakMultiplier
       let multiplier = null
@@ -1249,30 +1260,44 @@ window.__ModuleLoader__.load({
       const boundary = effective.boundary
       if (effective.period === 'peak') {
         const parts = []
+        const briefParts = []
         if (multiplier !== null) {
-          parts.push(multiplier === 1
+          const price = multiplier === 1
             ? t('peak.samePrice')
-            : t('peak.price', { multiplier: String(multiplier) }))
+            : t('peak.price', { multiplier: String(multiplier) })
+          parts.push(price)
+          if (multiplier !== 2) briefParts.push(price)
         }
         if (boundary !== null && boundary.period === 'offpeak' && Number.isFinite(now) && boundary.at > now) {
           const duration = formatDuration(boundary.at - now, t)
           const time = formatBeijingBoundary(boundary.at, now, t)
-          if (duration !== '' && time !== '') parts.push(t('peak.countdown', { duration, time }))
+          if (duration !== '' && time !== '') {
+            parts.push(t('peak.countdown', { duration, time }))
+            briefParts.push(t('peak.countdownBrief', { duration, time }))
+          }
         }
-        return { period: 'peak', switched: false, text: parts.join(' · ') }
+        return { period: 'peak', switched: false, text: parts.join(' · '), brief: briefParts.join(' · ') }
       }
       if (boundary !== null && boundary.period === 'peak' && Number.isFinite(now) && boundary.at > now) {
         const duration = formatDuration(boundary.at - now, t)
         const time = formatBeijingBoundary(boundary.at, now, t)
         if (duration !== '' && time !== '') {
           const parts = [t('offpeak.next', { time, duration })]
+          const briefParts = [t('offpeak.nextBrief', { time, duration })]
           if (multiplier !== null && multiplier !== 1) {
-            parts.push(t('peak.price', { multiplier: String(multiplier) }))
+            const price = t('peak.price', { multiplier: String(multiplier) })
+            parts.push(price)
+            if (multiplier !== 2) briefParts.push(price)
           }
-          return { period: 'offpeak', switched: false, text: parts.join(' · ') }
+          return {
+            period: 'offpeak',
+            switched: false,
+            text: parts.join(' · '),
+            brief: briefParts.join(' · '),
+          }
         }
       }
-      return { period: 'offpeak', switched: false, text: '' }
+      return { period: 'offpeak', switched: false, text: '', brief: '' }
     }
 
     /**
@@ -3411,7 +3436,19 @@ window.__ModuleLoader__.load({
         : `${periodBadgeText} · ${notice.text}`
       const showCache = selectedAvailable && selected.cacheHitRate > 0
       const showPeak = selectedAvailable
-        && ((selected.peak?.calls ?? 0) > 0 || (selected.offpeak?.calls ?? 0) > 0)
+        && (selected.peak?.costCNY ?? 0) > 0
+        && (selected.offpeak?.costCNY ?? 0) > 0
+      const showSessionSummary = selectedAvailable && period !== 'session' && sessionForPeriod?.calls > 0
+      const sessionSummaryTitle = showSessionSummary
+        ? [
+            `${t('session.current')} ${money(sessionForPeriod.totalCNY)}`,
+            t('session.meta', {
+              calls: String(sessionForPeriod.calls),
+              tokens: tokens(sessionForPeriod.totalTokens),
+            }),
+            sessionShare > 0 ? t('session.share', { percent: percent(sessionShare) }) : '',
+          ].filter(Boolean).join(' · ')
+        : ''
       const customComparison = period === 'custom' && selectedAvailable
         ? compareRanges(selected, selected.previous, selected.previousPartial === true)
         : null
@@ -4428,8 +4465,9 @@ window.__ModuleLoader__.load({
             : null,
           selectedAvailable
             ? h('div', { style: style.muted },
-              `${selected.from === selected.to ? selected.from : `${selected.from} – ${selected.to}`}`
-              + ` · ${t('sessions', { count: String(selected.sessions) })}`
+              h('span', { style: style.summaryDate },
+                selected.from === selected.to ? selected.from : `${selected.from} – ${selected.to}`),
+              ` · ${t('sessions', { count: String(selected.sessions) })}`
               + ` · ${t('calls', { count: String(selected.calls) })}`)
             : null,
           selectedAvailable && selected.clamped === true
@@ -4446,10 +4484,24 @@ window.__ModuleLoader__.load({
               onClick: () => { void copySession(selected.id) },
             }, copiedSession === selected.id ? t('session.copied') : t('session.copy'))
             : null,
-          selectedAvailable && (showCache || showPeak)
+          selectedAvailable && (showSessionSummary || showCache || showPeak)
             ? h('div', { style: style.stats },
+              showSessionSummary
+                ? h('span', { title: sessionSummaryTitle, 'aria-label': sessionSummaryTitle },
+                  sessionShare > 0
+                    ? t('session.compact', {
+                      amount: money(sessionForPeriod.totalCNY),
+                      share: percent(sessionShare),
+                    })
+                    : `${t('session.current')} ${money(sessionForPeriod.totalCNY)}`)
+                : null,
               showCache
-                ? h('span', null, t('stats.cache', {
+                ? h('span', {
+                  title: t('stats.cache', {
+                    rate: percent(selected.cacheHitRate),
+                    amount: money(selected.cacheSavedCNY),
+                  }),
+                }, t('stats.cacheBrief', {
                   rate: percent(selected.cacheHitRate),
                   amount: money(selected.cacheSavedCNY),
                 }))
@@ -4462,18 +4514,9 @@ window.__ModuleLoader__.load({
                 : null,
             )
             : null,
-          selectedAvailable && period !== 'session' && sessionForPeriod?.calls > 0
-            ? h('div', { style: { ...style.muted, marginTop: '2px' } },
-              `${t('session.current')} ${money(sessionForPeriod.totalCNY)}`
-              + ` · ${t('session.meta', {
-                calls: String(sessionForPeriod.calls),
-                tokens: tokens(sessionForPeriod.totalTokens),
-              })}`
-              + (sessionShare > 0 ? ` · ${t('session.share', { percent: percent(sessionShare) })}` : ''))
-            : null,
-          notice.text !== ''
+          notice.brief !== ''
             ? h('div', { style: { ...style.muted, color: periodColor, marginTop: '2px' } },
-              notice.text)
+              notice.brief)
             : null,
           failed
             ? h('div', { style: { ...style.muted, ...style.error, marginTop: '6px' } },

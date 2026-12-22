@@ -98,7 +98,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage, navigator, document } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, normalizeAlerts, thresholdPercent, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice, normalizeSnapshot, normalizeFieldErrorCode, isCalendarDateText, parseSettingNumber, formatPercentValue, validateSettingDraft, formatSettingValue, draftFromConfig, dirtyConfigKeys, normalizeConfigPayload, readConfig, saveConfig }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, money, notificationFor, notificationsFor, anomalyFor, normalizeAlerts, thresholdPercent, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice, normalizeSnapshot, normalizeFieldErrorCode, isCalendarDateText, parseSettingNumber, formatPercentValue, validateSettingDraft, formatSettingValue, draftFromConfig, dirtyConfigKeys, normalizeConfigPayload, readConfig, saveConfig }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -599,15 +599,19 @@ test('period notices follow peakMultiplier, Beijing boundaries and off-peak next
     period: 'peak',
     switched: false,
     text: '高峰为空闲价的 2 倍 · 1 小时 30 分钟后恢复空闲价（今天 12:00，北京时间）',
+    brief: '1 小时 30 分钟后恢复空闲价（今天 12:00）',
   })
   assert.deepEqual({ ...periodNotice(peakAt('2026-12-15T12:00:00'), now, en) }, {
     period: 'peak',
     switched: false,
     text: 'Peak is 2× off-peak · back to off-peak in 1 h 30 min (today 12:00 Beijing time)',
+    brief: 'back to off-peak in 1 h 30 min (today 12:00)',
   })
   for (const multiplier of [1.5, 3, 0.5]) {
-    const text = periodNotice({ ...peakAt('2026-12-15T12:00:00'), peakMultiplier: multiplier }, now, zh).text
+    const notice = periodNotice({ ...peakAt('2026-12-15T12:00:00'), peakMultiplier: multiplier }, now, zh)
+    const text = notice.text
     assert.ok(text.includes(`高峰为空闲价的 ${multiplier} 倍`), `${multiplier} shown`)
+    assert.ok(notice.brief.includes(`高峰为空闲价的 ${multiplier} 倍`), 'non-default multiplier stays visible')
     assert.ok(!text.includes('减半'), 'no hard-coded half price')
   }
   assert.equal(
@@ -639,6 +643,12 @@ test('period notices follow peakMultiplier, Beijing boundaries and off-peak next
     periodNotice(offpeak, offpeakNow, en).text,
     'Next peak: tomorrow 09:00 (Beijing time, in 14 h) · Peak is 2× off-peak',
   )
+  assert.equal(periodNotice(offpeak, offpeakNow, zh).brief, '下次高峰：明天 09:00 · 14 小时')
+  assert.equal(periodNotice(offpeak, offpeakNow, en).brief, 'Next peak: tomorrow 09:00 · 14 h')
+  assert.equal(
+    periodNotice({ ...offpeak, peakMultiplier: 1.5 }, offpeakNow, zh).brief,
+    '下次高峰：明天 09:00 · 14 小时 · 高峰为空闲价的 1.5 倍',
+  )
   assert.equal(
     periodNotice({ ...offpeak, nextPeriod: { at: at('2026-12-21T09:00:00'), period: 'peak' } }, at('2026-12-18T19:00:00'), zh).text,
     '下次高峰：12月21日 09:00（北京时间，2 天 14 小时后） · 高峰为空闲价的 2 倍',
@@ -656,14 +666,16 @@ test('period notices follow peakMultiplier, Beijing boundaries and off-peak next
     period: 'offpeak',
     switched: true,
     text: '时段已切换，正在更新提示…',
+    brief: '时段已切换，正在更新提示…',
   })
   assert.deepEqual({ ...periodNotice(offpeak, at('2026-12-18T09:00:00'), en) }, {
     period: 'peak',
     switched: true,
     text: 'Period changed — updating the hint…',
+    brief: 'Period changed — updating the hint…',
   })
   assert.deepEqual({ ...periodNotice(undefined, now, zh) }, {
-    period: 'offpeak', switched: false, text: '',
+    period: 'offpeak', switched: false, text: '', brief: '',
   })
 })
 
@@ -747,9 +759,13 @@ test('panel badge and hint follow the effective period color', () => {
   const peakHint = peak.find(item => item.kind === 'hint')
   assert.equal(peakBadge.text, '当前：高峰时段')
   assert.equal(peakBadge.color, 'var(--dsw-alias-state-warn-primary)')
-  assert.ok(peakHint.text.includes('2 倍') && peakHint.text.includes('1 小时 30 分钟'))
+  assert.equal(peakHint.text, '1 小时 30 分钟后恢复空闲价（今天 12:00）')
+  assert.equal(peakHint.title, undefined, 'colored hint detail stays in the badge tooltip')
   assert.equal(peakHint.color, peakBadge.color)
-  assert.equal(peakBadge.title, `${peakBadge.text} · ${peakHint.text}`)
+  assert.equal(
+    peakBadge.title,
+    '当前：高峰时段 · 高峰为空闲价的 2 倍 · 1 小时 30 分钟后恢复空闲价（今天 12:00，北京时间）',
+  )
 
   const offpeakTree = renderPanel({
     ...snapshot,
@@ -762,7 +778,8 @@ test('panel badge and hint follow the effective period color', () => {
   const offpeakHint = offpeak.find(item => item.kind === 'hint')
   assert.equal(offpeakBadge.text, '当前：空闲时段')
   assert.equal(offpeakBadge.color, 'var(--dsw-alias-state-success-primary)')
-  assert.ok(offpeakHint.text.includes('明天 09:00') && offpeakHint.text.includes('14 小时'))
+  assert.equal(offpeakHint.text, '下次高峰：明天 09:00 · 14 小时')
+  assert.ok(offpeakBadge.title.includes('北京时间') && offpeakBadge.title.includes('2 倍'))
   assert.equal(offpeakHint.color, offpeakBadge.color)
 
   const switched = colored(renderPanel({
@@ -3786,4 +3803,75 @@ test('typed dates that were not added yet block save and count as unsaved', asyn
   findNode(next, node => node.type === 'button' && nodeText(node).includes('返回')).props.onClick()
   assert.equal(confirms, 1)
   assert.equal(harness.states[22], true)
+})
+
+test('today summary keeps the main figures visible and moves secondary details into tooltips', () => {
+  const helpers = helperClient()
+  assert.equal(helpers.money(0), '¥0')
+  const now = Date.parse('2026-12-22T18:30:00+08:00')
+  const value = {
+    ...snapshot,
+    day: '2026-12-22',
+    period: 'offpeak',
+    peakMultiplier: 2,
+    nextPeriod: { at: Date.parse('2026-12-23T09:00:00+08:00'), period: 'peak' },
+    currentSession: {
+      today: { id: 'current-session', totalCNY: 1.12, calls: 174, totalTokens: 28_420_000 },
+    },
+    ranges: {
+      ...snapshot.ranges,
+      today: {
+        ...snapshot.ranges.today,
+        from: '2026-12-22',
+        to: '2026-12-22',
+        totalCNY: 1.52,
+        totalTokens: 28_420_000,
+        calls: 235,
+        sessions: 2,
+        cacheHitRate: 0.993,
+        cacheSavedCNY: 32.55,
+        peak: { calls: 0, costCNY: 0, tokens: 0 },
+        offpeak: { calls: 235, costCNY: 1.52, tokens: 28_420_000 },
+      },
+    },
+  }
+  const { tree } = renderTodaySpend(value, {
+    0: { status: 'ready', value },
+    1: true,
+    4: 'today',
+    19: now,
+  })
+  const text = nodeText(tree).replace(/\s+/g, ' ')
+  assert.ok(text.includes('2026-12-22 · 2 个会话 · 235 次调用'))
+  assert.ok(text.includes('本会话 ¥1.12（73.7%）'))
+  assert.ok(text.includes('缓存省 ¥32.55（命中 99.3%）'))
+  assert.ok(text.includes('下次高峰：明天 09:00 · 14 小时 30 分钟'))
+  assert.equal(text.includes('高峰为空闲价的 2 倍'), false, 'default multiplier stays in the tooltip')
+  assert.equal(text.includes('北京时间'), false, 'timezone detail stays in the tooltip')
+  assert.equal(text.includes('高峰 ¥0'), false, 'a one-sided peak split does not repeat the total')
+
+  const sessionSummary = findNode(tree, node => node.type === 'span' && nodeText(node).includes('本会话 ¥1.12'))
+  assert.ok(sessionSummary.props.title.includes('174 次调用'))
+  assert.ok(sessionSummary.props.title.includes('28.42M tokens'))
+  assert.ok(sessionSummary.props['aria-label'].includes('占总消耗 73.7%'))
+  assert.ok(findNode(tree, node => node.type === 'span' && nodeText(node) === '2026-12-22' && node.props?.style?.fontSize === '11px'))
+
+  const mixed = {
+    ...value,
+    ranges: {
+      ...value.ranges,
+      today: {
+        ...value.ranges.today,
+        peak: { calls: 1, costCNY: 0.2, tokens: 10 },
+        offpeak: { calls: 234, costCNY: 1.32, tokens: 28_420_000 },
+      },
+    },
+  }
+  const mixedRendered = renderTodaySpend(mixed, {
+    0: { status: 'ready', value: mixed },
+    1: true,
+    4: 'today',
+    19: now,
+  })
+  assert.ok(nodeText(mixedRendered.tree).replace(/\s+/g, ' ').includes('高峰 ¥0.200 · 空闲 ¥1.32'))
 })
