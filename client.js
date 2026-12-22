@@ -20,6 +20,10 @@ window.__ModuleLoader__.load({
     const EXPORT_REVOKE_MS = 30_000
     const BOUNDARY_TIMER_MAX_MS = 60_000
     const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/
+    const DEFAULT_ALERTS = {
+      budgetWarnRatio: 0.8,
+      anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 },
+    }
     let readWorkspace = () => null
 
     const dictionaries = {
@@ -167,11 +171,11 @@ window.__ModuleLoader__.load({
         'export.failed': 'Copy failed',
         'notify.enable': 'Enable budget alerts',
         'notify.enabled': 'Budget alerts on',
-        'notify.warnTitle': 'Spend reached 80% of today\'s budget',
+        'notify.warnTitle': 'Spend reached {threshold} of today\'s budget',
         'notify.warnBody': '{spent} of {limit} used today ({percent}).',
         'notify.overTitle': 'Today\'s budget exceeded',
         'notify.overBody': '{spent} of {limit} used today ({percent}).',
-        'notify.monthly.warnTitle': 'Spend reached 80% of this month\'s budget',
+        'notify.monthly.warnTitle': 'Spend reached {threshold} of this month\'s budget',
         'notify.monthly.warnBody': '{spent} of {limit} used this month ({percent}).',
         'notify.monthly.overTitle': 'This month\'s budget exceeded',
         'notify.monthly.overBody': '{spent} of {limit} used this month ({percent}).',
@@ -331,11 +335,11 @@ window.__ModuleLoader__.load({
         'export.failed': '复制失败',
         'notify.enable': '开启预算提醒',
         'notify.enabled': '预算提醒已开启',
-        'notify.warnTitle': '今日消耗已达预算的 80%',
+        'notify.warnTitle': '今日消耗已达预算的 {threshold}',
         'notify.warnBody': '今日已用 {spent} / {limit}（{percent}）。',
         'notify.overTitle': '今日预算已用完',
         'notify.overBody': '今日已用 {spent} / {limit}（{percent}）。',
-        'notify.monthly.warnTitle': '本月消耗已达预算的 80%',
+        'notify.monthly.warnTitle': '本月消耗已达预算的 {threshold}',
         'notify.monthly.warnBody': '本月已用 {spent} / {limit}（{percent}）。',
         'notify.monthly.overTitle': '本月预算已用完',
         'notify.monthly.overBody': '本月已用 {spent} / {limit}（{percent}）。',
@@ -742,6 +746,52 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Format an alert threshold ratio without a trailing `.0`.
+     * @param {number} value - threshold ratio.
+     * @returns {string} threshold percentage text.
+     */
+    function thresholdPercent(value) {
+      return Number.isFinite(value) ? `${Math.round(value * 1000) / 10}%` : '—'
+    }
+
+    /**
+     * Normalize alert settings field by field, falling back to defaults for
+     * old snapshots or invalid server values.
+     * @param {unknown} raw - snapshot `alerts` object.
+     * @returns {{ budgetWarnRatio: number, anomaly: { enabled: boolean, multiplier: number, minCNY: number, lookbackDays: number } }} normalized settings.
+     */
+    function normalizeAlerts(raw) {
+      const source = raw !== null && typeof raw === 'object' ? raw : {}
+      const anomaly = source.anomaly !== null && typeof source.anomaly === 'object' ? source.anomaly : {}
+      return {
+        budgetWarnRatio: typeof source.budgetWarnRatio === 'number'
+          && Number.isFinite(source.budgetWarnRatio)
+          && source.budgetWarnRatio > 0
+          && source.budgetWarnRatio < 1
+          ? source.budgetWarnRatio
+          : DEFAULT_ALERTS.budgetWarnRatio,
+        anomaly: {
+          enabled: anomaly.enabled !== false,
+          multiplier: typeof anomaly.multiplier === 'number'
+            && Number.isFinite(anomaly.multiplier)
+            && anomaly.multiplier > 1
+            ? anomaly.multiplier
+            : DEFAULT_ALERTS.anomaly.multiplier,
+          minCNY: typeof anomaly.minCNY === 'number'
+            && Number.isFinite(anomaly.minCNY)
+            && anomaly.minCNY >= 0
+            ? anomaly.minCNY
+            : DEFAULT_ALERTS.anomaly.minCNY,
+          lookbackDays: Number.isInteger(anomaly.lookbackDays)
+            && anomaly.lookbackDays >= 3
+            && anomaly.lookbackDays <= 30
+            ? anomaly.lookbackDays
+            : DEFAULT_ALERTS.anomaly.lookbackDays,
+        },
+      }
+    }
+
+    /**
      * Format a wall-clock time in Beijing time (UTC+8).
      * @param {number} time - epoch milliseconds.
      * @returns {string} HH:MM, or empty string for invalid input.
@@ -1016,12 +1066,16 @@ window.__ModuleLoader__.load({
     /**
      * Pick the notification threshold reached by a budget.
      * @param {{ limitCNY?: number, ratio?: number } | undefined} budget - daily or monthly budget.
+     * @param {number} [warnRatio] - warning threshold ratio; defaults to 0.8.
      * @returns {'warn' | 'over' | null} threshold, if any.
      */
-    function notificationFor(budget) {
+    function notificationFor(budget, warnRatio = DEFAULT_ALERTS.budgetWarnRatio) {
       if (budget === undefined || budget === null || !(budget.limitCNY > 0)) return null
+      const warn = typeof warnRatio === 'number' && Number.isFinite(warnRatio) && warnRatio > 0 && warnRatio < 1
+        ? warnRatio
+        : DEFAULT_ALERTS.budgetWarnRatio
       if (budget.ratio >= 1) return 'over'
-      if (budget.ratio >= 0.8) return 'warn'
+      if (budget.ratio >= warn) return 'warn'
       return null
     }
 
@@ -1029,21 +1083,23 @@ window.__ModuleLoader__.load({
      * Threshold notifications owed by one snapshot. Daily and monthly budgets
      * are evaluated independently, so both can fire in the same refresh.
      * @param {object} value - normalized snapshot.
-     * @returns {Array<{ scope: 'daily'|'monthly', key: string, tag: string, threshold: 'warn'|'over', spentCNY: number, limitCNY: number, ratio: number }>} pending thresholds.
+     * @returns {Array<{ scope: 'daily'|'monthly', key: string, tag: string, threshold: 'warn'|'over', thresholdRatio: number, spentCNY: number, limitCNY: number, ratio: number }>} pending thresholds.
      */
     function notificationsFor(value) {
       if (value === null || typeof value !== 'object') return []
+      const alerts = normalizeAlerts(value.alerts)
       const now = Date.now()
       const day = typeof value.day === 'string' ? value.day : beijingDate(now)
       const month = typeof day === 'string' && day.length >= 7 ? day.slice(0, 7) : beijingDate(now).slice(0, 7)
       const items = []
       for (const scope of ['daily', 'monthly']) {
         const budget = value.budgets?.[scope]
-        const threshold = notificationFor(budget)
+        const threshold = notificationFor(budget, alerts.budgetWarnRatio)
         if (threshold === null) continue
         items.push({
           scope,
           threshold,
+          thresholdRatio: threshold === 'over' ? 1 : alerts.budgetWarnRatio,
           key: `${scope}:${threshold}`,
           tag: `today-spend-${scope}-${threshold}-${scope === 'daily' ? day : month}`,
           spentCNY: budget.spentCNY,
@@ -1067,30 +1123,35 @@ window.__ModuleLoader__.load({
 
     /**
      * Detect an unusual single-day spend against the recent median.
-     * Requires at least three spending baseline days, a 3× jump, and ¥1.
-     * Suppressed once the daily budget reaches 80% so budget alerts win.
+     * Requires at least three spending baseline days, the configured jump and
+     * floor, and is suppressed once the daily budget reaches the warning ratio.
      * @param {object} value - normalized snapshot.
+     * @param {object} [alerts] - normalized alert settings.
      * @returns {{ day: string, todayCNY: number, baselineCNY: number, ratio: number, tag: string } | null} anomaly.
      */
-    function anomalyFor(value) {
+    function anomalyFor(value, alerts = DEFAULT_ALERTS) {
       if (value === null || typeof value !== 'object') return null
+      const settings = normalizeAlerts(alerts)
+      const anomaly = settings.anomaly
+      if (!anomaly.enabled) return null
       const daily = Array.isArray(value.daily) ? value.daily : []
       const day = typeof value.day === 'string' ? value.day : null
       if (day === null) return null
       const todayRow = daily.find(row => row?.day === day)
       const todayCNY = Number(todayRow?.totalCNY) || Number(value.ranges?.today?.totalCNY) || 0
-      if (!(todayCNY >= 1)) return null
+      if (!(todayCNY >= anomaly.minCNY)) return null
       const budget = value.budgets?.daily
-      if (budget !== undefined && budget !== null && budget.limitCNY > 0 && budget.ratio >= 0.8) return null
+      if (budget !== undefined && budget !== null && budget.limitCNY > 0
+        && budget.ratio >= settings.budgetWarnRatio) return null
       const baseline = daily
         .filter(row => typeof row?.day === 'string' && row.day < day && Number(row.totalCNY) > 0)
         .sort((a, b) => a.day.localeCompare(b.day))
-        .slice(-7)
+        .slice(-anomaly.lookbackDays)
         .map(row => Number(row.totalCNY))
         .filter(amount => amount > 0)
       if (baseline.length < 3) return null
       const baselineCNY = median(baseline)
-      if (!(baselineCNY > 0) || todayCNY < baselineCNY * 3) return null
+      if (!(baselineCNY > 0) || todayCNY < baselineCNY * anomaly.multiplier) return null
       return {
         day,
         todayCNY,
@@ -2285,8 +2346,11 @@ window.__ModuleLoader__.load({
         : null
       const todayString = value?.day ?? beijingDate(Date.now())
       const retentionFrom = value?.retention?.from ?? selected?.from ?? todayString
+      const alertSettings = normalizeAlerts(value?.alerts)
+      const warnRatio = alertSettings.budgetWarnRatio
       const dailyOver = dailyBudget !== undefined && dailyBudget.limitCNY > 0 && dailyBudget.ratio >= 1
-      const dailyWarn = dailyBudget !== undefined && dailyBudget.limitCNY > 0 && dailyBudget.ratio >= 0.8 && !dailyOver
+      const dailyWarn = dailyBudget !== undefined && dailyBudget.limitCNY > 0
+        && dailyBudget.ratio >= warnRatio && !dailyOver
       const amountColor = dailyOver
         ? 'var(--dsw-alias-state-error-primary)'
         : dailyWarn
@@ -2339,7 +2403,7 @@ window.__ModuleLoader__.load({
         if (typeof Notification === 'undefined') return
         if (Notification.permission !== 'granted') return
         const items = notificationsFor(value)
-        const spike = anomalyFor(value)
+        const spike = anomalyFor(value, normalizeAlerts(value.alerts))
         if (items.length === 0 && spike === null) return
         const day = typeof value.day === 'string' ? value.day : beijingDate(Date.now())
         const month = day.slice(0, 7)
@@ -2357,7 +2421,9 @@ window.__ModuleLoader__.load({
           })
           try {
             const notification = new Notification(
-              t(`${prefix}.${item.threshold}Title`),
+              t(`${prefix}.${item.threshold}Title`, {
+                threshold: thresholdPercent(item.thresholdRatio),
+              }),
               { body, tag: item.tag },
             )
             notification.onclick = () => {
@@ -2861,6 +2927,7 @@ window.__ModuleLoader__.load({
                   budget: dailyBudget,
                   scope: 'daily',
                   day: value?.day,
+                  warnRatio,
                   t,
                 })
                 : null,
@@ -2871,6 +2938,7 @@ window.__ModuleLoader__.load({
                   scope: 'monthly',
                   monthly: true,
                   day: value?.day,
+                  warnRatio,
                   t,
                 })
                 : null,

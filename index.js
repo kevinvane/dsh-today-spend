@@ -23,6 +23,10 @@ const MIN_HISTORY_DAYS = 31
 const MAX_HISTORY_DAYS = 365
 const DEFAULT_DAILY_BUDGET_CNY = 5
 const DEFAULT_MONTHLY_BUDGET_CNY = 100
+const DEFAULT_BUDGET_WARN_RATIO = 0.8
+const DEFAULT_ANOMALY_MULTIPLIER = 3
+const DEFAULT_ANOMALY_MIN_CNY = 1
+const DEFAULT_ANOMALY_LOOKBACK_DAYS = 7
 
 const PURPOSE_LABELS = {
   assistant: '对话',
@@ -52,6 +56,71 @@ function numberConfig(value, fallback) {
 function budgetConfig(value, fallback) {
   if (value === null || value === 0) return 0
   return numberConfig(value, fallback)
+}
+
+/**
+ * Resolve alert thresholds and anomaly detection settings. Invalid values fall
+ * back silently to the defaults so a typo never prevents plugin activation.
+ * @param {Record<string, unknown>} [config] - patch-provided configuration.
+ * @returns {{ budgetWarnRatio: number, anomaly: { enabled: boolean, multiplier: number, minCNY: number, lookbackDays: number } }} effective alerts.
+ */
+function alertsConfig(config) {
+  const ratio = config?.budgetWarnRatio
+  const multiplier = config?.anomalyMultiplier
+  const minCNY = config?.anomalyMinCNY
+  const lookbackDays = config?.anomalyLookbackDays
+  return {
+    budgetWarnRatio: typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0 && ratio < 1
+      ? ratio
+      : DEFAULT_BUDGET_WARN_RATIO,
+    anomaly: {
+      enabled: config?.anomalyAlerts !== false,
+      multiplier: typeof multiplier === 'number' && Number.isFinite(multiplier) && multiplier > 1
+        ? multiplier
+        : DEFAULT_ANOMALY_MULTIPLIER,
+      minCNY: typeof minCNY === 'number' && Number.isFinite(minCNY) && minCNY >= 0
+        ? minCNY
+        : DEFAULT_ANOMALY_MIN_CNY,
+      lookbackDays: Number.isInteger(lookbackDays) && lookbackDays >= 3 && lookbackDays <= 30
+        ? lookbackDays
+        : DEFAULT_ANOMALY_LOOKBACK_DAYS,
+    },
+  }
+}
+
+/**
+ * Format a ratio as an alert threshold percentage without trailing .0.
+ * @param {number} ratio - threshold ratio.
+ * @returns {string} percentage text.
+ */
+function thresholdPercent(ratio) {
+  return `${Math.round(ratio * 1000) / 10}%`
+}
+
+/**
+ * Describe non-default alert settings for tool footers. Default settings
+ * return an empty string so the historical footer stays byte-identical.
+ * @param {ReturnType<typeof alertsConfig>} alerts - effective alerts.
+ * @returns {string} footer suffix, or empty string for defaults.
+ */
+function alertsFooter(alerts) {
+  const defaults = alertsConfig({})
+  const anomaly = alerts.anomaly
+  const defaultAnomaly = defaults.anomaly
+  const custom = alerts.budgetWarnRatio !== defaults.budgetWarnRatio
+    || anomaly.enabled !== defaultAnomaly.enabled
+    || anomaly.multiplier !== defaultAnomaly.multiplier
+    || anomaly.minCNY !== defaultAnomaly.minCNY
+    || anomaly.lookbackDays !== defaultAnomaly.lookbackDays
+  if (!custom) return ''
+  const parts = [`预算警戒线 ${thresholdPercent(alerts.budgetWarnRatio)}`]
+  if (!anomaly.enabled) {
+    parts.push('异常提醒已关闭')
+  } else {
+    parts.push(`异常提醒 ${multiplierLabel(anomaly.multiplier)} 倍 / 下限 ${money(anomaly.minCNY)}`
+      + ` / 回看 ${anomaly.lookbackDays} 个有消费日`)
+  }
+  return `提醒设置：${parts.join('；')}。`
 }
 
 /**
@@ -340,6 +409,7 @@ function todayValue(snapshot) {
     failedSessions: snapshot.failedSessions,
     readOnly: snapshot.readOnly === true,
     nextPeriod: validNextPeriod(snapshot),
+    alerts: snapshot.alerts,
   }
 }
 
@@ -368,6 +438,7 @@ function reportValue(snapshot, range) {
     failedSessions: snapshot.failedSessions,
     readOnly: snapshot.readOnly === true,
     nextPeriod: validNextPeriod(snapshot),
+    alerts: snapshot.alerts,
   }
 }
 
@@ -544,7 +615,9 @@ function renderUsage(value, basisFooter = '金额按 DeepSeek 官方价格估算
  */
 export async function apply(ctx, config) {
   const pricing = resolvePricing(config)
+  const alerts = alertsConfig(config)
   const basis = pricingBasis(config, pricing)
+  basis.footer += alertsFooter(alerts)
   const historyDays = Math.min(MAX_HISTORY_DAYS, Math.max(MIN_HISTORY_DAYS,
     Math.floor(numberConfig(config?.historyDays, DEFAULT_HISTORY_DAYS))))
   const store = new LedgerStore({
@@ -553,6 +626,7 @@ export async function apply(ctx, config) {
     historyDays,
     dailyBudgetCNY: budgetConfig(config?.dailyBudgetCNY, DEFAULT_DAILY_BUDGET_CNY),
     monthlyBudgetCNY: budgetConfig(config?.monthlyBudgetCNY, DEFAULT_MONTHLY_BUDGET_CNY),
+    alerts,
     filePath: ledgerPath(ctx),
   })
 

@@ -10,6 +10,11 @@
     dailyBudgetCNY: 5       # 0 隐藏今日预算
     monthlyBudgetCNY: 100   # 0 隐藏本月预算
     historyDays: 35         # 最小 31，最大 365
+    budgetWarnRatio: 0.8    # 预算警戒线，0 < ratio < 1；1 始终为超预算阈值
+    anomalyAlerts: true     # 显式 false 关闭异常提醒
+    anomalyMultiplier: 3    # 今日金额 ≥ 倍数 × 近期有消费日中位数
+    anomalyMinCNY: 1        # 异常提醒金额下限；0 表示不设下限
+    anomalyLookbackDays: 7  # 最近 N 个有消费日，整数 3–30
     peakMultiplier: 2
     holidayCalendar: true   # 默认使用内置 2025–2027 节假日日历；false 时只用下面的列表
     holidays:               # 额外假日（高峰时段不生效）；可覆盖内置调休日
@@ -44,6 +49,13 @@
 | `holidays` | `[]` | 额外的空闲日列表，格式 `YYYY-MM-DD`。 |
 | `makeupWorkdays` | `[]` | 额外的调休上班日列表，格式 `YYYY-MM-DD`，按工作日判定高峰。 |
 | `prices` | 内置价格表 | 按模型 id 或 `provider/model` 覆盖单价（人民币/百万 tokens）。 |
+| `budgetWarnRatio` | `0.8` | 预算警戒线；仅接受有限数字且 `0 < ratio < 1`，达到该比例触发预算警戒通知与警告色；`1` 始终为超预算阈值。 |
+| `anomalyAlerts` | `true` | 仅显式 `false` 关闭；关闭后不检测、不发送异常提醒，快照 `alerts.anomaly.enabled = false`。 |
+| `anomalyMultiplier` | `3` | 有限数字且 `> 1`；今日金额 ≥ 倍数 × 最近 N 个有消费日中位数时触发。 |
+| `anomalyMinCNY` | `1` | 有限数字且 `>= 0`；今日金额的绝对下限，`0` 表示不设金额下限。 |
+| `anomalyLookbackDays` | `7` | 整数且 `3–30`；取今日之前**最近 N 个有消费日**（过滤零消费日后从最新往前取 N 天）的中位数，仍要求至少 3 个有消费日。不是「最近 N 个自然日」。 |
+
+非法或缺失的提醒配置会静默回退默认值，不抛出、不中断插件加载。生效口径会写入快照与工具结果的 `alerts` 字段（`{ budgetWarnRatio, anomaly: { enabled, multiplier, minCNY, lookbackDays } }`）；工具页脚只在非默认配置时追加实际提醒口径，默认配置下页脚与既有输出逐字一致。
 
 ### 价格表与模型映射
 
@@ -89,7 +101,7 @@
 - **项目聚合**：每个范围的 `projects` 只按范围内每条会话级用量归集已知项目，累加金额、tokens、调用次数与去重会话数。未归属桶按残差闭合（范围总额减去已知项目之和，金额、tokens、调用次数、会话数四项分别闭合），包含缺失 `cwd` / 元数据尚未加载、旧账本缺少 `sessionUsage`、以及无 `sessionId` 的会话外调用；无会话 ID 的调用只计入金额 / tokens / 调用次数，不虚增会话数。未归属条目的 `key` / `name` 为 `null`，仅在任一数值非 0 时出现并固定排在最后；项目按金额、tokens 降序与 key 升序排列。只统计保留窗口内数据，元数据暂不可用时先归入未归属，下一次刷新自动补全。
 - **峰谷判定时间基准**：DeepSeek 官方价格页（2026-12 核对，<https://api-docs.deepseek.com/zh-cn/quick_start/pricing/>）只规定高峰时段为北京时间周一至周五（不含法定节假日）09:00–12:00、14:00–18:00，未说明跨时段请求按请求开始、完成还是其他时刻判定，也未给出账单级判定说明。本插件按来源时间戳近似：会话内事件使用 `assistant/message` / `compaction/summary` 事件自身的 `time`；会话外 `llm/stream` 调用使用流开始时间（`Date.now()`），而非 usage 返回或流结束时间。跨时段请求可能被整体归入单一时段，面板与工具结果为估算，不是官方账单；在官方明确口径前不切换基准，也不重算历史桶。
 - **月度趋势**：按北京时间自然月汇总保留窗口内最多近 6 个月；月初早于保留窗口时标记为部分月份。历史月份统一按当前 `dailyBudgetCNY` 统计超日预算天数，日预算为 0 时不统计；日均 = 月内金额 / 月内可用天数。
-- **异常提醒**：取今日之前最近 7 天中有消费日的中位数（至少 3 天），今日金额 ≥ 3 倍中位数且 ≥ ¥1 时提醒；日预算已达 80% 时抑制，每天最多一次。仅基于日级总额，不定位到具体调用。
+- **异常提醒**：取今日之前**最近 `anomalyLookbackDays`（默认 7）个有消费日**（`day < 今日` 且 `totalCNY > 0`，零消费日不占额度，按日期升序取最后 N 天）的中位数，至少需要 3 个有消费日；今日金额 ≥ `anomalyMultiplier`（默认 3）× 中位数且 ≥ `anomalyMinCNY`（默认 ¥1；`0` 表示不设下限）时提醒。日预算已达 `budgetWarnRatio`（默认 80%）时抑制，让位给预算提醒；`anomalyAlerts: false` 时完全关闭。每天最多一次，仅基于日级总额，不定位到具体调用。例如 `anomalyLookbackDays: 7` 下，若今日之前 10 天中有 5 天消费、中间夹着零消费日，只取其中最近 5 个有消费日（不足 7 个）；若最近 7 个有消费日为 `[1, 1, 1, 1, 1, 1, 10]`，中位数为 1。
 - **已知限制**：内置节假日日历只覆盖 2025–2027 年，之后需要随版本更新；图片、搜索/抓取等非模型费用不计入；没有价格配置的模型只统计 tokens，金额显示「—」；升级前的历史账本缺少会话级 tokens 或 `sessionUsage` 时，本会话视图、会话明细、项目明细和全量导出只覆盖升级后记录的部分，旧桶用量在项目聚合里全部归入未归属，不猜测项目；不同路径写法（如大小写差异或符号链接）可能成为不同项目，同名目录不会自动合并。
 
 ## 账本存储
@@ -119,6 +131,7 @@
 - 快照与工具输出新增可选 `readOnly` 布尔值（只读模式为 `true`）。自定义范围完全早于保留窗口时返回零值 `ranges.custom` 并带 `outOfRetention: true`，不带上一周期对比。
 - JSON 导出的 `sessions` 始终是数字计数，全量会话列表只出现一次并放在 `sessionDetails`；旧客户端会忽略该新键。
 - v2.4.0 在范围汇总中增量提供 `projects`，并可通过 `detailProject=<12 位 key>` 获取完整保留窗口内的 `ranges.projectDetail`；非法 key 被忽略，未知 key 返回零值明细而非错误。旧客户端忽略新字段；CSV 与历史账目格式不变。
+- v2.4.0 快照顶层与 `today_spend` / `spend_report` 始终包含 `alerts` 生效提醒口径；旧客户端忽略该字段。修改 `budgetWarnRatio` 等配置后只影响之后的阈值判定与尚未触发的级别；已保存在浏览器 `localStorage` 的当天 / 当月已通知级别不会补发或迁移。
 - `today_spend` / `spend_report` 增量返回 `nextPeriod`：形状为 `{ at, period }` 或 `null`，仅当 `at` 为有限数字、`period` 为 `'peak' | 'offpeak'` 且 `at > snapshot.generatedAt` 时有效；它表示快照生成时刻的下一时段边界，与 `week` / `month` 的统计范围无关。工具文字以 `generatedAt` 为基准按北京时间显示「今天 / 明天 / 日期」与切换时段，边界已过期或缺失时省略切换说明而不编造时间。
 - 备份列表与恢复路由声明 `requestBody: 'buffered'`，与 DSH `^0.3.0-rc.2` 的 `ConnectionFetchRoute` 类型一致。
 - 详细使用说明见 [使用说明](USAGE.md)。

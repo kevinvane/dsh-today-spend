@@ -67,7 +67,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage, navigator, document } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, normalizeAlerts, thresholdPercent, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -820,9 +820,9 @@ test('legacy callback permission API updates the panel state', () => {
   assert.deepEqual(states.at(-1), [7, 'granted'])
 })
 
-function renderTodaySpend(snapshotValue, fixed = {}, { result, language = 'zh', storage } = {}) {
+function renderTodaySpend(snapshotValue, fixed = {}, { result, language = 'zh', storage, notification } = {}) {
   const sandbox = loadClient({
-    notification: { permission: 'default' },
+    notification: notification ?? { permission: 'default' },
     ...(storage === undefined ? {} : { storage }),
   })
   let stateIndex = 0
@@ -2141,4 +2141,238 @@ test('budget rows show remaining, month allowance, used-up, and over states with
   ), 'week')
   assert.ok(week.includes('今日剩余 ¥2.00'))
   assert.ok(week.includes('本月剩余 ¥70.00'))
+})
+
+test('normalizeAlerts validates each field and alert titles are parameterized', () => {
+  const { normalizeAlerts, thresholdPercent, dictionaries } = helperClient()
+  const plain = alerts => ({ ...alerts, anomaly: { ...alerts.anomaly } })
+  assert.deepEqual(plain(normalizeAlerts(undefined)), {
+    budgetWarnRatio: 0.8,
+    anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 },
+  })
+  assert.deepEqual(plain(normalizeAlerts(null)), {
+    budgetWarnRatio: 0.8,
+    anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 },
+  })
+  const custom = normalizeAlerts({
+    budgetWarnRatio: 0.875,
+    anomaly: { enabled: false, multiplier: 2.5, minCNY: 0, lookbackDays: 30 },
+  })
+  assert.deepEqual({ ...custom, anomaly: { ...custom.anomaly } }, {
+    budgetWarnRatio: 0.875,
+    anomaly: { enabled: false, multiplier: 2.5, minCNY: 0, lookbackDays: 30 },
+  })
+  for (const bad of [0, 1, -0.1, 1.2, Number.NaN, Number.POSITIVE_INFINITY, '0.9', null]) {
+    assert.equal(normalizeAlerts({ budgetWarnRatio: bad }).budgetWarnRatio, 0.8)
+  }
+  for (const bad of [1, -2, Number.NaN, Number.POSITIVE_INFINITY, '3']) {
+    assert.equal(normalizeAlerts({ anomaly: { multiplier: bad } }).anomaly.multiplier, 3)
+  }
+  for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY, '2', null]) {
+    assert.equal(normalizeAlerts({ anomaly: { minCNY: bad } }).anomaly.minCNY, 1)
+  }
+  for (const bad of [2, 31, 7.5, Number.NaN, '7', null]) {
+    assert.equal(normalizeAlerts({ anomaly: { lookbackDays: bad } }).anomaly.lookbackDays, 7)
+  }
+  assert.equal(normalizeAlerts({ anomaly: { enabled: 'false' } }).anomaly.enabled, true)
+  assert.equal(normalizeAlerts({ anomaly: { enabled: false, multiplier: 'bad' } }).anomaly.enabled, false)
+  assert.equal(normalizeAlerts({ anomaly: { enabled: false, multiplier: 'bad' } }).anomaly.multiplier, 3)
+
+  assert.equal(thresholdPercent(0.8), '80%')
+  assert.equal(thresholdPercent(0.875), '87.5%')
+
+  const zhKeys = Object.keys(dictionaries.zh).sort()
+  const enKeys = Object.keys(dictionaries.en).sort()
+  assert.deepEqual(zhKeys, enKeys)
+  assert.ok(dictionaries.zh['notify.warnTitle'].includes('{threshold}'))
+  assert.ok(dictionaries.en['notify.warnTitle'].includes('{threshold}'))
+  assert.ok(dictionaries.zh['notify.monthly.warnTitle'].includes('{threshold}'))
+  assert.ok(dictionaries.en['notify.monthly.warnTitle'].includes('{threshold}'))
+  assert.ok(!dictionaries.zh['notify.warnTitle'].includes('80%'))
+  assert.ok(!dictionaries.en['notify.warnTitle'].includes('80%'))
+})
+
+test('custom warning thresholds flow through notificationFor and notificationsFor', () => {
+  const { notificationFor, notificationsFor } = helperClient()
+  assert.equal(notificationFor({ limitCNY: 5, ratio: 0.85 }, 0.9), null)
+  assert.equal(notificationFor({ limitCNY: 5, ratio: 0.9 }, 0.9), 'warn')
+  assert.equal(notificationFor({ limitCNY: 5, ratio: 1 }, 0.9), 'over')
+  assert.equal(notificationFor({ limitCNY: 5, ratio: 0.85 }, Number.NaN), 'warn')
+
+  const quiet = notificationsFor({
+    day: '2026-12-15',
+    alerts: { budgetWarnRatio: 0.9, anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 } },
+    budgets: {
+      daily: { limitCNY: 5, spentCNY: 4.4, ratio: 0.88 },
+      monthly: { limitCNY: 100, spentCNY: 85, ratio: 0.85 },
+    },
+  })
+  assert.equal(quiet.length, 0)
+
+  const warn = notificationsFor({
+    day: '2026-12-15',
+    alerts: { budgetWarnRatio: 0.9, anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 } },
+    budgets: {
+      daily: { limitCNY: 5, spentCNY: 4.5, ratio: 0.9 },
+      monthly: { limitCNY: 100, spentCNY: 120, ratio: 1.2 },
+    },
+  })
+  assert.deepEqual([...warn.map(item => item.key)], ['daily:warn', 'monthly:over'])
+  assert.deepEqual([...warn.map(item => item.thresholdRatio)], [0.9, 1])
+  assert.equal(warn[0].tag, 'today-spend-daily-warn-2026-12-15')
+
+  const legacy = notificationsFor({
+    day: '2026-12-15',
+    budgets: { daily: { limitCNY: 5, spentCNY: 4.1, ratio: 0.82 } },
+  })
+  assert.equal(legacy[0].thresholdRatio, 0.8)
+})
+
+test('anomaly detection honors configured window, multiplier, floor, disable, and suppression', () => {
+  const { anomalyFor, normalizeAlerts } = helperClient()
+  const day = '2026-12-15'
+  const rows = [
+    { day: '2026-12-01', totalCNY: 10 },
+    { day: '2026-12-02', totalCNY: 10 },
+    { day: '2026-12-03', totalCNY: 10 },
+    { day: '2026-12-04', totalCNY: 10 },
+    { day: '2026-12-05', totalCNY: 1 },
+    { day: '2026-12-06', totalCNY: 0 },
+    { day: '2026-12-07', totalCNY: 1 },
+    { day: '2026-12-08', totalCNY: 0 },
+    { day: '2026-12-09', totalCNY: 1 },
+    { day, totalCNY: 6 },
+  ]
+  const value = (budget = { limitCNY: 5, spentCNY: 0, ratio: 0 }) => ({
+    day,
+    daily: rows,
+    budgets: { daily: budget },
+    ranges: { today: { totalCNY: 6 } },
+  })
+  const custom = settings => normalizeAlerts(settings)
+
+  const short = anomalyFor(value(), custom({ anomaly: { lookbackDays: 3, multiplier: 3, minCNY: 1 } }))
+  assert.equal(short?.baselineCNY, 1, 'zero spend days do not consume the lookback window')
+  assert.equal(short?.todayCNY, 6)
+  const wide = anomalyFor(value(), custom({ anomaly: { lookbackDays: 7, multiplier: 3, minCNY: 1 } }))
+  assert.equal(wide, null, 'seven spending days include the older high days')
+  const wide30 = anomalyFor(value(), custom({ anomaly: { lookbackDays: 30, multiplier: 3, minCNY: 1 } }))
+  assert.equal(wide30, null)
+
+  assert.equal(anomalyFor(value(), custom({ anomaly: { enabled: false } })), null)
+  assert.equal(anomalyFor(value(), custom({ anomaly: { lookbackDays: 3, multiplier: 6.01 } })), null)
+  assert.ok(anomalyFor(value(), custom({ anomaly: { lookbackDays: 3, multiplier: 6 } })), 'equal to multiplier triggers')
+
+  const low = {
+    day,
+    daily: [
+      { day: '2026-12-10', totalCNY: 0.1 },
+      { day: '2026-12-11', totalCNY: 0.1 },
+      { day: '2026-12-12', totalCNY: 0.1 },
+      { day, totalCNY: 0.4 },
+    ],
+    budgets: { daily: { limitCNY: 0, spentCNY: 0, ratio: 0 } },
+    ranges: { today: { totalCNY: 0.4 } },
+  }
+  assert.equal(anomalyFor(low), null, 'default floor blocks small spikes')
+  assert.ok(anomalyFor(low, custom({ anomaly: { minCNY: 0 } })), 'minCNY 0 removes the floor')
+  assert.equal(anomalyFor(low, custom({ anomaly: { minCNY: 0.41 } })), null)
+
+  const suppress = anomalyFor(
+    value({ limitCNY: 5, spentCNY: 4.8, ratio: 0.96 }),
+    custom({ budgetWarnRatio: 0.95, anomaly: { lookbackDays: 3 } }),
+  )
+  assert.equal(suppress, null)
+  assert.ok(anomalyFor(
+    value({ limitCNY: 5, spentCNY: 4.8, ratio: 0.96 }),
+    custom({ budgetWarnRatio: 0.99, anomaly: { lookbackDays: 3 } }),
+  ), 'custom warn ratio changes suppression')
+})
+
+test('custom warning ratio drives budget colors, pill status, and notification titles', () => {
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const value = (dailyRatio, monthlyRatio) => ({
+    ...snapshot,
+    alerts: {
+      budgetWarnRatio: 0.875,
+      anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 },
+    },
+    ranges: {
+      ...snapshot.ranges,
+      today: { ...snapshot.ranges.today, totalCNY: 4.4 },
+    },
+    budgets: {
+      daily: { limitCNY: 5, spentCNY: 4.4, ratio: dailyRatio },
+      monthly: { limitCNY: 100, spentCNY: 4.4, ratio: monthlyRatio },
+    },
+  })
+
+  const low = value(0.87, 0.8)
+  const high = value(0.88, 0.9)
+  const renderedLow = renderTodaySpend(low, {
+    0: { status: 'ready', value: low },
+    1: true,
+    4: 'today',
+    19: now,
+  })
+  const lowSummary = findNode(renderedLow.tree, node => node.type === 'span' && nodeText(node) === '≈¥4.40')
+  assert.equal(lowSummary.props.style.color, 'var(--dsw-alias-label-primary)')
+  const lowFill = findNode(renderedLow.tree, node => node.props?.role === 'progressbar' && node.props?.['aria-label'] === '今日预算')
+  assert.equal(lowFill.children[0].props.style.background, 'var(--dsw-alias-brand-primary)')
+  const lowMonthly = findNode(renderedLow.tree, node => node.props?.role === 'progressbar' && node.props?.['aria-label'] === '本月预算')
+  assert.equal(lowMonthly.children[0].props.style.background, 'var(--dsw-alias-brand-primary)')
+
+  const renderedHigh = renderTodaySpend(high, {
+    0: { status: 'ready', value: high },
+    1: true,
+    4: 'today',
+    19: now,
+  })
+  const highSummary = findNode(renderedHigh.tree, node => node.type === 'span' && nodeText(node) === '≈¥4.40')
+  assert.equal(highSummary.props.style.color, 'var(--dsw-alias-state-warn-primary)')
+  const pill = findNode(renderedHigh.tree, node => node.type === 'span' && nodeText(node) === '88%')
+  assert.equal(pill.props.style.color, 'var(--dsw-alias-state-warn-primary)')
+  const highFill = findNode(renderedHigh.tree, node => node.props?.role === 'progressbar' && node.props?.['aria-label'] === '今日预算')
+  assert.equal(highFill.children[0].props.style.background, 'var(--dsw-alias-state-warn-primary)')
+  const highMonthly = findNode(renderedHigh.tree, node => node.props?.role === 'progressbar' && node.props?.['aria-label'] === '本月预算')
+  assert.equal(highMonthly.children[0].props.style.background, 'var(--dsw-alias-state-warn-primary)')
+
+  const shown = []
+  class FakeNotification {
+    static permission = 'granted'
+    constructor(title, options) {
+      shown.push({ title, options })
+    }
+    close() {}
+  }
+  const storage = fakeStorage()
+  const first = renderTodaySpend(high, {
+    0: { status: 'ready', value: high },
+    1: true,
+    4: 'today',
+    19: now,
+  }, { notification: FakeNotification, storage })
+  const firstEffect = first.effects.find(effect => (
+    String(effect.fn).includes('notificationsFor(value)') && String(effect.fn).includes('pruneNotified()')
+  ))
+  assert.ok(firstEffect, 'notification effect exists')
+  firstEffect.fn()
+  assert.equal(shown.length, 2)
+  assert.ok(shown.some(item => item.title === '今日消耗已达预算的 87.5%'))
+  const dailyNotice = shown.find(item => item.title === '今日消耗已达预算的 87.5%')
+  assert.equal(dailyNotice.options.body, '今日已用 ¥4.40 / ¥5.00（88.0%）。')
+  assert.ok(shown.some(item => item.title === '本月消耗已达预算的 87.5%'))
+  assert.equal(storage.getItem('today-spend:notified:2026-12-15'), '{"daily:warn":true}')
+
+  const second = renderTodaySpend(high, {
+    0: { status: 'ready', value: high },
+    1: true,
+    4: 'today',
+    19: now,
+  }, { notification: FakeNotification, storage })
+  const secondEffect = second.effects.find(effect => (
+    String(effect.fn).includes('notificationsFor(value)') && String(effect.fn).includes('pruneNotified()')
+  ))
+  secondEffect.fn()
+  assert.equal(shown.length, 2, 'crossing the same threshold again does not resend')
 })

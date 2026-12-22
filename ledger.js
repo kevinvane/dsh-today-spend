@@ -186,9 +186,14 @@ function emptyData(historyDays, now) {
   }
 }
 
+const DEFAULT_ALERTS = {
+  budgetWarnRatio: 0.8,
+  anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 },
+}
+
 export class LedgerStore {
   /**
-   * @param {{ ctx: object, pricing: { prices: Record<string, object>, peakMultiplier: number }, historyDays: number, dailyBudgetCNY: number, monthlyBudgetCNY: number, filePath: string, scanTimeoutMs?: number }} options - ledger dependencies.
+   * @param {{ ctx: object, pricing: { prices: Record<string, object>, peakMultiplier: number }, historyDays: number, dailyBudgetCNY: number, monthlyBudgetCNY: number, alerts?: object, filePath: string, scanTimeoutMs?: number }} options - ledger dependencies.
    */
   constructor(options) {
     this.ctx = options.ctx
@@ -196,6 +201,7 @@ export class LedgerStore {
     this.historyDays = options.historyDays
     this.dailyBudgetCNY = options.dailyBudgetCNY
     this.monthlyBudgetCNY = options.monthlyBudgetCNY
+    this.alerts = options.alerts ?? DEFAULT_ALERTS
     this.filePath = options.filePath
     this.logger = options.ctx?.logger
     this.data = emptyData(this.historyDays, Date.now())
@@ -2121,6 +2127,10 @@ export class LedgerStore {
       failedSessions: this.lastScanFailed,
       coverage: { liveSince: this.data.liveSince },
       readOnly: this.readOnly === true,
+      alerts: {
+        ...this.alerts,
+        anomaly: { ...this.alerts.anomaly },
+      },
       ranges,
       daily,
       trend,
