@@ -3,7 +3,7 @@
   "version": "2.4.0",
   "type": "module",
   "scripts": {
-    "check": "node --check index.js && node --check ledger.js && node --check session-meta.js && node --check pricing.js && node --check holidays.js && node --check client.js",
+    "check": "node --check index.js && node --check ledger.js && node --check config.js && node --check session-meta.js && node --check pricing.js && node --check holidays.js && node --check client.js",
     "test": "node --test"
   },
   "description": "Estimates DeepSeek API spend with a persistent ledger, history views, budgets, and full model-call coverage.",
@@ -24,6 +24,7 @@
   "files": [
     "index.js",
     "ledger.js",
+    "config.js",
     "session-meta.js",
     "pricing.js",
     "holidays.js",

@@ -9,24 +9,32 @@
 
 import os from 'node:os'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import { LedgerStore } from './ledger.js'
 import { SessionMetaCache } from './session-meta.js'
 import { beijingDate, isCalendarDay, resolvePricing } from './pricing.js'
+import {
+  CONFIG_KEYS,
+  defaultConfig,
+  readConfigDigest,
+  readConfigFile,
+  resolveConfig,
+  validateField,
+  writeConfigFile,
+} from './config.js'
 
 export const name = 'today-spend'
 
 export const inject = ['sessionQuery', 'connection', 'tools']
 
 const ROUTE_PATH = '/api/today-spend'
-const DEFAULT_HISTORY_DAYS = 35
-const MIN_HISTORY_DAYS = 31
-const MAX_HISTORY_DAYS = 365
-const DEFAULT_DAILY_BUDGET_CNY = 5
-const DEFAULT_MONTHLY_BUDGET_CNY = 100
 const DEFAULT_BUDGET_WARN_RATIO = 0.8
 const DEFAULT_ANOMALY_MULTIPLIER = 3
 const DEFAULT_ANOMALY_MIN_CNY = 1
 const DEFAULT_ANOMALY_LOOKBACK_DAYS = 7
+const CONFIG_KEY_SET = new Set(CONFIG_KEYS)
+const MAX_CONFIG_BODY_BYTES = 64 * 1024
+const DANGEROUS_CONFIG_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 const PURPOSE_LABELS = {
   assistant: '对话',
@@ -35,27 +43,6 @@ const PURPOSE_LABELS = {
   'session-title': '标题生成',
   'timeline-report': '时间线报告',
   other: '其他',
-}
-
-/**
- * Read a finite non-negative number from config, falling back when absent.
- * @param {unknown} value - configured value.
- * @param {number} fallback - default used when the value is absent or invalid.
- * @returns {number} resolved value.
- */
-function numberConfig(value, fallback) {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback
-}
-
-/**
- * A budget of 0 or null disables it; other invalid values fall back.
- * @param {unknown} value - configured budget.
- * @param {number} fallback - default budget.
- * @returns {number} resolved limit.
- */
-function budgetConfig(value, fallback) {
-  if (value === null || value === 0) return 0
-  return numberConfig(value, fallback)
 }
 
 /**
@@ -124,18 +111,251 @@ function alertsFooter(alerts) {
 }
 
 /**
- * Resolve the ledger file path under the DSH home. The launcher-provided
- * profile context is authoritative; environment variables are a fallback for
- * runs without one.
+ * Derive the profile-scoped storage files under the DSH home. The
+ * launcher-provided profile context is authoritative; environment variables
+ * are a fallback for runs without one.
  * @param {object} ctx - Cordis Host context.
- * @returns {string} absolute ledger path.
+ * @returns {{ ledger: string, config: string }} absolute storage paths.
  */
-function ledgerPath(ctx) {
+function storagePaths(ctx) {
   const profileContext = ctx.get?.('profileContext')
   const home = profileContext?.home || process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
   const name = profileContext?.name || process.env.DSH_PROFILE || 'default'
   const profile = String(name).replace(/[^A-Za-z0-9._-]/g, '_')
-  return path.join(home, 'storages', 'today-spend', `ledger-${profile}.json`)
+  const dir = path.join(home, 'storages', 'today-spend')
+  return {
+    ledger: path.join(dir, `ledger-${profile}.json`),
+    config: path.join(dir, `config-${profile}.json`),
+  }
+}
+
+/**
+ * Resolve the ledger file path under the DSH home.
+ * @param {object} ctx - Cordis Host context.
+ * @returns {string} absolute ledger path.
+ */
+function ledgerPath(ctx) {
+  return storagePaths(ctx).ledger
+}
+
+/**
+ * Resolve the settings file path under the DSH home.
+ * @param {object} ctx - Cordis Host context.
+ * @returns {string} absolute config path.
+ */
+function configPath(ctx) {
+  return storagePaths(ctx).config
+}
+
+/** @param {unknown} value - JSON-safe value. @returns {unknown} deep copy. */
+function cloneJson(value) {
+  return value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+}
+
+/**
+ * Runtime configuration controller. Holds the patch layer, panel overrides,
+ * revision and warnings; serializes writes; and applies effective settings to
+ * the ledger store and tool registrations.
+ */
+class ConfigController {
+  /**
+   * @param {{ filePath: string, rawConfig: unknown, fileState: { revision: number, overrides: object, warnings: Array<{ key: string, code: string }>, digest: string }, logger?: object }} options - controller dependencies.
+   */
+  constructor(options) {
+    this.filePath = options.filePath
+    this.rawConfig = options.rawConfig ?? {}
+    this.revision = Number.isSafeInteger(options.fileState?.revision) && options.fileState.revision >= 0
+      ? options.fileState.revision
+      : 0
+    this.overrides = cloneJson(options.fileState?.overrides ?? {})
+    this.diskRevision = this.revision
+    this.diskDigest = typeof options.fileState?.digest === 'string' ? options.fileState.digest : 'missing'
+    this.fileWarnings = (Array.isArray(options.fileState?.warnings) ? options.fileState.warnings : [])
+      .map(item => ({ key: item.key, code: item.code, source: 'file' }))
+    this.store = null
+    this.sessionQuery = undefined
+    this.onApplied = null
+    this.updateChain = Promise.resolve()
+    this.logger = options.logger
+    this.resolved = resolveConfig({ patch: this.rawConfig, overrides: this.overrides })
+  }
+
+  /** @returns {Record<string, unknown>} current effective configuration. */
+  get effective() {
+    return this.resolved.effective
+  }
+
+  /** @returns {Array<{ key: string, code: string, source: 'patch' | 'file' }>} machine-readable warnings. */
+  warnings() {
+    const patchWarnings = this.resolved.warnings
+      .filter(item => item.source === 'patch')
+      .map(item => ({ key: item.key, code: item.code, source: 'patch' }))
+    return [...patchWarnings, ...this.fileWarnings]
+  }
+
+  /** @returns {object} public GET/PUT payload without paths or raw invalid input. */
+  payload() {
+    const resolved = this.resolved
+    const effective = resolved.effective
+    return {
+      revision: this.revision,
+      effective: cloneJson(effective),
+      inherited: cloneJson(resolved.inherited),
+      defaults: defaultConfig(),
+      sources: { ...resolved.sources },
+      overrides: cloneJson(this.overrides),
+      resolvedPrices: cloneJson(resolvePricing(effective).prices),
+      warnings: this.warnings(),
+    }
+  }
+
+  /**
+   * Connect the controller to the live store and tool-registration callback.
+   * @param {{ store: object, sessionQuery?: object, onApplied?: () => void }} runtime - live services.
+   */
+  attach(runtime) {
+    this.store = runtime.store ?? null
+    this.sessionQuery = runtime.sessionQuery
+    this.onApplied = typeof runtime.onApplied === 'function' ? runtime.onApplied : null
+  }
+
+  /**
+   * Validate and persist one panel settings patch. Updates are serialized so
+   * concurrent PUTs cannot pass the revision or disk-state checks together.
+   * @param {number} revision - client-known revision.
+   * @param {Record<string, unknown>} overridesPatch - whitelisted keys mapped to new values or null.
+   * @returns {Promise<object>} `{ ok: true, payload, historyDaysChanged }` or an error result.
+   */
+  update(revision, overridesPatch) {
+    const run = () => this.performUpdate(revision, overridesPatch)
+    const outcome = this.updateChain.then(run, run)
+    this.updateChain = outcome.catch(() => {})
+    return outcome
+  }
+
+  /**
+   * Execute one queued settings update.
+   * @param {number} revision - client-known revision.
+   * @param {Record<string, unknown>} overridesPatch - whitelisted patch.
+   * @returns {Promise<object>} update result.
+   */
+  async performUpdate(revision, overridesPatch) {
+    const fields = []
+    const next = cloneJson(this.overrides)
+    let changed = false
+    for (const key of Object.keys(overridesPatch ?? {})) {
+      const raw = overridesPatch[key]
+      if (raw === null) {
+        if (Object.hasOwn(next, key)) {
+          delete next[key]
+          changed = true
+        }
+        continue
+      }
+      const checked = validateField(key, raw)
+      if (!checked.ok) {
+        fields.push({ key, code: checked.code })
+        continue
+      }
+      if (!Object.hasOwn(next, key) || JSON.stringify(next[key]) !== JSON.stringify(checked.value)) {
+        next[key] = checked.value
+        changed = true
+      }
+    }
+    if (fields.length > 0) return { ok: false, error: 'invalid-config', fields }
+    if (revision !== this.revision) {
+      return { ok: false, error: 'revision-conflict', revision: this.revision }
+    }
+    if (!changed) return { ok: true, payload: this.payload(), historyDaysChanged: false }
+
+    const diskDigest = await readConfigDigest(this.filePath)
+    if (diskDigest !== this.diskDigest) return { ok: false, error: 'external-change' }
+
+    const resolved = resolveConfig({ patch: this.rawConfig, overrides: next })
+    const effective = resolved.effective
+    const pricing = resolvePricing(effective)
+    const alerts = alertsConfig(effective)
+    let written
+    try {
+      written = await writeConfigFile(this.filePath, {
+        revision: this.revision + 1,
+        overrides: next,
+        updatedAt: new Date().toISOString(),
+      })
+    } catch {
+      this.logger?.warn?.('today-spend: config write failed')
+      return { ok: false, error: 'write-failed' }
+    }
+
+    this.revision = written.revision
+    this.overrides = next
+    this.diskRevision = written.revision
+    this.diskDigest = crypto.createHash('sha256').update(JSON.stringify(written), 'utf8').digest('hex')
+    this.fileWarnings = []
+    this.resolved = resolved
+
+    const previousHistoryDays = this.store !== null ? this.store.historyDays : effective.historyDays
+    const historyDaysChanged = previousHistoryDays !== effective.historyDays
+    if (this.store !== null) {
+      this.store.reconfigure({
+        pricing,
+        historyDays: effective.historyDays,
+        dailyBudgetCNY: effective.dailyBudgetCNY,
+        monthlyBudgetCNY: effective.monthlyBudgetCNY,
+        alerts,
+      })
+      if (historyDaysChanged) this.store.requestScan(this.sessionQuery)
+    }
+    if (this.onApplied !== null) this.onApplied()
+    return { ok: true, payload: this.payload(), historyDaysChanged }
+  }
+}
+
+/**
+ * Read and shape-check one PUT /config request body against the 64 KiB limit,
+ * whitelist top-level keys and config keys, and reject prototype-pollution keys.
+ * @param {Request} request - buffered request.
+ * @returns {Promise<{ revision: number, overrides: Record<string, unknown> } | { error: 'invalid-request' }>} parsed body.
+ */
+async function readConfigRequest(request) {
+  if (request === undefined) return { error: 'invalid-request' }
+  let text
+  try {
+    const lengthHeader = request.headers?.get?.('content-length')
+    if (lengthHeader !== null && lengthHeader !== undefined && Number(lengthHeader) > MAX_CONFIG_BODY_BYTES) {
+      return { error: 'invalid-request' }
+    }
+    if (typeof request.text !== 'function') return { error: 'invalid-request' }
+    text = await request.text()
+  } catch {
+    return { error: 'invalid-request' }
+  }
+  if (Buffer.byteLength(text, 'utf8') > MAX_CONFIG_BODY_BYTES) return { error: 'invalid-request' }
+  let body
+  try {
+    body = JSON.parse(text)
+  } catch {
+    return { error: 'invalid-request' }
+  }
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return { error: 'invalid-request' }
+  const topKeys = Object.keys(body)
+  if (topKeys.some(key => key !== 'revision' && key !== 'overrides')) return { error: 'invalid-request' }
+  if (!Object.hasOwn(body, 'revision')
+    || !Number.isSafeInteger(body.revision)
+    || body.revision < 0) {
+    return { error: 'invalid-request' }
+  }
+  if (!Object.hasOwn(body, 'overrides')) return { error: 'invalid-request' }
+  const overrides = body.overrides
+  if (overrides === null || typeof overrides !== 'object' || Array.isArray(overrides)) {
+    return { error: 'invalid-request' }
+  }
+  const proto = Object.getPrototypeOf(overrides)
+  if (proto !== Object.prototype && proto !== null) return { error: 'invalid-request' }
+  for (const key of Object.keys(overrides)) {
+    if (DANGEROUS_CONFIG_KEYS.has(key) || !CONFIG_KEY_SET.has(key)) return { error: 'invalid-request' }
+  }
+  return { revision: body.revision, overrides }
 }
 
 /**
@@ -614,18 +834,40 @@ function renderUsage(value, basisFooter = '金额按 DeepSeek 官方价格估算
  * @param {object} [config] - patch-provided configuration.
  */
 export async function apply(ctx, config) {
-  const pricing = resolvePricing(config)
-  const alerts = alertsConfig(config)
-  const basis = pricingBasis(config, pricing)
-  basis.footer += alertsFooter(alerts)
-  const historyDays = Math.min(MAX_HISTORY_DAYS, Math.max(MIN_HISTORY_DAYS,
-    Math.floor(numberConfig(config?.historyDays, DEFAULT_HISTORY_DAYS))))
+  const settingsPath = configPath(ctx)
+  let fileState
+  try {
+    fileState = await readConfigFile(settingsPath)
+  } catch {
+    fileState = {
+      revision: 0,
+      overrides: {},
+      warnings: [{ key: 'config', code: 'type' }],
+      digest: await readConfigDigest(settingsPath).catch(() => 'error:unknown'),
+    }
+  }
+  const controller = new ConfigController({
+    filePath: settingsPath,
+    rawConfig: config ?? {},
+    fileState,
+    logger: ctx.logger,
+  })
+  const startupWarnings = controller.warnings()
+  if (startupWarnings.length > 0) {
+    ctx.logger?.warn?.('today-spend: configuration warnings: '
+      + startupWarnings.map(item => `${item.source}:${item.key}:${item.code}`).join(', '))
+  }
+
+  const effective = controller.effective
+  const pricing = resolvePricing(effective)
+  const alerts = alertsConfig(effective)
+  const historyDays = effective.historyDays
   const store = new LedgerStore({
     ctx,
     pricing,
     historyDays,
-    dailyBudgetCNY: budgetConfig(config?.dailyBudgetCNY, DEFAULT_DAILY_BUDGET_CNY),
-    monthlyBudgetCNY: budgetConfig(config?.monthlyBudgetCNY, DEFAULT_MONTHLY_BUDGET_CNY),
+    dailyBudgetCNY: effective.dailyBudgetCNY,
+    monthlyBudgetCNY: effective.monthlyBudgetCNY,
     alerts,
     filePath: ledgerPath(ctx),
   })
@@ -650,6 +892,75 @@ export async function apply(ctx, config) {
   ctx.effect(() => () => clearInterval(metaTimer), 'today-spend: session metadata')
   ctx.effect(() => () => store.dispose(), 'today-spend: ledger flush')
 
+  let toolDisposers = []
+  function disposeTools() {
+    const current = toolDisposers
+    toolDisposers = []
+    for (const dispose of current) {
+      if (typeof dispose !== 'function') continue
+      try {
+        dispose()
+      } catch {
+        // A stale tool disposer must not prevent re-registration.
+      }
+    }
+  }
+
+  function registerTools() {
+    disposeTools()
+    const currentEffective = controller.effective
+    const currentPricing = resolvePricing(currentEffective)
+    const currentAlerts = alertsConfig(currentEffective)
+    const basis = pricingBasis(currentEffective, currentPricing)
+    basis.footer += alertsFooter(currentAlerts)
+    const disposers = []
+    const disposeToday = ctx.tools.register({
+      name: 'today_spend',
+      description: basis.todayDescription,
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render: (_args, value) => [{ type: 'text', text: renderUsage(value, basis.footer) }],
+      },
+      async execute() {
+        return todayValue(store.snapshot(Date.now(), { resolveProject }))
+      },
+    })
+    if (typeof disposeToday === 'function') disposers.push(disposeToday)
+    const disposeReport = ctx.tools.register({
+      name: 'spend_report',
+      description: basis.reportDescription,
+      parameters: {
+        type: 'object',
+        properties: {
+          period: {
+            type: 'string',
+            enum: ['today', 'week', 'month'],
+            description: '统计范围：today=今日，week=近 7 天，month=本月。',
+          },
+        },
+        required: ['period'],
+        additionalProperties: false,
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render: (_args, value) => [{ type: 'text', text: renderUsage(value, basis.footer) }],
+      },
+      async execute(args) {
+        const range = args?.period === 'week' || args?.period === 'month' ? args.period : 'today'
+        return reportValue(store.snapshot(Date.now(), { resolveProject }), range)
+      },
+    })
+    if (typeof disposeReport === 'function') disposers.push(disposeReport)
+    toolDisposers = disposers
+  }
+
+  controller.attach({
+    store,
+    sessionQuery: ctx.sessionQuery,
+    onApplied: registerTools,
+  })
+
   ctx.effect(() => ctx.connection.fetch.register({
     path: ROUTE_PATH,
     methods: ['GET'],
@@ -658,6 +969,7 @@ export async function apply(ctx, config) {
       try {
         const options = request === undefined ? {} : snapshotOptions(new URL(request.url))
         const snapshot = meta.decorateSnapshot(store.snapshot(Date.now(), { ...options, resolveProject }))
+        snapshot.configRevision = controller.revision
         return jsonResponse(snapshot)
       } catch (error) {
         ctx.logger?.warn?.('today-spend: snapshot failed', error)
@@ -704,43 +1016,52 @@ export async function apply(ctx, config) {
     },
   }), 'today-spend: backup restore route')
 
-  ctx.effect(() => ctx.tools.register({
-    name: 'today_spend',
-    description: basis.todayDescription,
-    parameters: { type: 'object', properties: {}, additionalProperties: false },
-    output: {
-      schema: { type: 'object', additionalProperties: true },
-      render: (_args, value) => [{ type: 'text', text: renderUsage(value, basis.footer) }],
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: `${ROUTE_PATH}/config`,
+    methods: ['GET', 'PUT'],
+    requestBody: 'buffered',
+    async fetch(request) {
+      const method = typeof request?.method === 'string' ? request.method.toUpperCase() : 'GET'
+      if (method === 'GET') {
+        try {
+          return jsonResponse(controller.payload())
+        } catch {
+          ctx.logger?.warn?.('today-spend: config read failed')
+          return jsonResponse({ error: 'config-unavailable' }, 500)
+        }
+      }
+      if (method !== 'PUT') return jsonResponse({ error: 'method-not-allowed' }, 405)
+      const parsed = await readConfigRequest(request)
+      if (parsed.error === 'invalid-request') {
+        return jsonResponse({ error: 'invalid-request' }, 400)
+      }
+      let result
+      try {
+        result = await controller.update(parsed.revision, parsed.overrides)
+      } catch {
+        ctx.logger?.warn?.('today-spend: config update failed')
+        return jsonResponse({ error: 'write-failed' }, 500)
+      }
+      if (result.ok === true) return jsonResponse(result.payload)
+      if (result.error === 'invalid-config') {
+        return jsonResponse({ error: 'invalid-config', fields: result.fields }, 400)
+      }
+      if (result.error === 'revision-conflict') {
+        return jsonResponse({ error: 'revision-conflict', revision: result.revision }, 409)
+      }
+      if (result.error === 'external-change') {
+        return jsonResponse({ error: 'external-change' }, 409)
+      }
+      if (result.error === 'write-failed') {
+        return jsonResponse({ error: 'write-failed' }, 500)
+      }
+      ctx.logger?.warn?.('today-spend: config update failed')
+      return jsonResponse({ error: 'write-failed' }, 500)
     },
-    async execute() {
-      return todayValue(store.snapshot(Date.now(), { resolveProject }))
-    },
-  }), 'today-spend: today tool')
+  }), 'today-spend: config route')
 
-  ctx.effect(() => ctx.tools.register({
-    name: 'spend_report',
-    description: basis.reportDescription,
-    parameters: {
-      type: 'object',
-      properties: {
-        period: {
-          type: 'string',
-          enum: ['today', 'week', 'month'],
-          description: '统计范围：today=今日，week=近 7 天，month=本月。',
-        },
-      },
-      required: ['period'],
-      additionalProperties: false,
-    },
-    output: {
-      schema: { type: 'object', additionalProperties: true },
-      render: (_args, value) => [{ type: 'text', text: renderUsage(value, basis.footer) }],
-    },
-    async execute(args) {
-      const range = args?.period === 'week' || args?.period === 'month' ? args.period : 'today'
-      return reportValue(store.snapshot(Date.now(), { resolveProject }), range)
-    },
-  }), 'today-spend: report tool')
+  registerTools()
+  ctx.effect(() => () => disposeTools(), 'today-spend: tools')
 
   // Backfill in the background after routes and tools are available, so a
   // large or slow session log never blocks plugin activation.

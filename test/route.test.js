@@ -362,7 +362,7 @@ test('apply registers routes and tools before the initial scan completes', { tim
   try {
     await apply(contextValue, {})
     await readStarted
-    assert.equal(routes.length, 3, 'all fetch routes are registered')
+    assert.equal(routes.length, 4, 'all fetch routes are registered')
     assert.ok(tools.today_spend, 'today tool is registered')
     assert.ok(tools.spend_report, 'report tool is registered')
 

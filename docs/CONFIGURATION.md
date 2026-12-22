@@ -2,6 +2,8 @@
 
 ## 配置
 
+可以在 profile 的 `cordis.patch.yml` 中按行 id 覆盖，也可以在面板设置页修改并保存；面板设置写入插件自己的配置文件，无需手改 YAML，也不会改写 `cordis.patch.yml`。
+
 在 profile 的 `cordis.patch.yml` 中按行 id 覆盖：
 
 ```yaml
@@ -41,21 +43,71 @@
 
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `dailyBudgetCNY` | `5` | 今日预算（人民币）。设为 `0` 或 `null` 隐藏今日预算。 |
-| `monthlyBudgetCNY` | `100` | 本月预算（人民币）。设为 `0` 或 `null` 隐藏本月预算。 |
-| `historyDays` | `35` | 历史保留天数，不足 31 按 31 处理，超过 365 按 365 处理；非法值回退默认。 |
+| `dailyBudgetCNY` | `5` | 今日预算（人民币）。设为 `0` 隐藏今日预算（面板保存隐藏预算统一写 `0`；`null` 仅用于清除面板覆盖）。 |
+| `monthlyBudgetCNY` | `100` | 本月预算（人民币）。设为 `0` 隐藏本月预算。 |
+| `historyDays` | `35` | 历史保留天数。`cordis.patch.yml` 中不足 31 按 31、超过 365 按 365 处理，非法值回退默认；面板设置严格要求整数 31–365。 |
 | `peakMultiplier` | `2` | 高峰时段相对空闲价的倍率，只接受有限正数；非法值回退 `2`。 |
 | `holidayCalendar` | `true` | 是否以内置 2025–2027 年节假日与调休日历为基底；`false` 时只使用配置列表。 |
-| `holidays` | `[]` | 额外的空闲日列表，格式 `YYYY-MM-DD`。 |
-| `makeupWorkdays` | `[]` | 额外的调休上班日列表，格式 `YYYY-MM-DD`，按工作日判定高峰。 |
-| `prices` | 内置价格表 | 按模型 id 或 `provider/model` 覆盖单价（人民币/百万 tokens）。 |
+| `holidays` | `[]` | 额外的空闲日列表，格式 `YYYY-MM-DD`。面板保存会去重并升序规范化，最多 1000 项。 |
+| `makeupWorkdays` | `[]` | 额外的调休上班日列表，格式 `YYYY-MM-DD`，按工作日判定高峰。面板保存会去重并升序规范化，最多 1000 项。 |
+| `prices` | 内置价格表 | 按模型 id 或 `provider/model` 覆盖单价（人民币/百万 tokens）。面板保存接受纯对象，最多 100 个模型键，每个模型仅允许显式写出的 `cacheHit` / `cacheMiss` / `cacheWrite` / `output` 非负有限数字，未知字段报错。 |
 | `budgetWarnRatio` | `0.8` | 预算警戒线；仅接受有限数字且 `0 < ratio < 1`，达到该比例触发预算警戒通知与警告色；`1` 始终为超预算阈值。 |
 | `anomalyAlerts` | `true` | 仅显式 `false` 关闭；关闭后不检测、不发送异常提醒，快照 `alerts.anomaly.enabled = false`。 |
 | `anomalyMultiplier` | `3` | 有限数字且 `> 1`；今日金额 ≥ 倍数 × 最近 N 个有消费日中位数时触发。 |
 | `anomalyMinCNY` | `1` | 有限数字且 `>= 0`；今日金额的绝对下限，`0` 表示不设金额下限。 |
 | `anomalyLookbackDays` | `7` | 整数且 `3–30`；取今日之前**最近 N 个有消费日**（过滤零消费日后从最新往前取 N 天）的中位数，仍要求至少 3 个有消费日。不是「最近 N 个自然日」。 |
 
-非法或缺失的提醒配置会静默回退默认值，不抛出、不中断插件加载。生效口径会写入快照与工具结果的 `alerts` 字段（`{ budgetWarnRatio, anomaly: { enabled, multiplier, minCNY, lookbackDays } }`）；工具页脚只在非默认配置时追加实际提醒口径，默认配置下页脚与既有输出逐字一致。
+在 `cordis.patch.yml` 中非法或缺失的配置会保持 v2.4.0 的宽松回退语义，静默回退默认值，不抛出、不中断插件加载；被忽略的字段会通过配置接口的 `warnings` 提示。面板保存使用严格校验，任何非法字段都会返回字段级错误，文件与内存保持不变。生效口径会写入快照与工具结果的 `alerts` 字段（`{ budgetWarnRatio, anomaly: { enabled, multiplier, minCNY, lookbackDays } }`）；工具页脚只在非默认配置时追加实际提醒口径，默认配置下页脚与既有输出逐字一致。
+
+### 配置文件与优先级
+
+- 面板设置文件位于 `$DSH_HOME/storages/today-spend/config-<profile>.json`，与账本同目录、同 profile 隔离规则，文件权限 `0600`，目录按需创建。路径由 Host 推导，不接受客户端传入。
+- 文件格式：
+  ```json
+  {
+    "version": 1,
+    "revision": 3,
+    "updatedAt": "2026-12-22T08:00:00.000Z",
+    "overrides": { "dailyBudgetCNY": 8 }
+  }
+  ```
+  `overrides` 只保存面板显式设置的顶层字段，值必须是规范值；合法 JSON 中个别非法字段会在加载时被丢弃并记录 warning，其余覆盖保留；`revision` 非安全非负整数按 `0` 处理。
+- 优先级固定为「内置默认 ← `cordis.patch.yml` 显式值 ← 面板 `overrides`」。合并以顶层字段为单位：`prices`、`holidays`、`makeupWorkdays` 由高优先级层整字段替换，不与低层逐字段合并。`prices` 中未写出的价格字段仍按模型/别名/`provider/model` 规则回退基础价，不回填进覆盖对象。
+- 在面板清除某项覆盖（接口中该键传 `null`）会恢复继承值：有 patch 值则回到 patch 值，否则回到内置默认；不会修改 `cordis.patch.yml`。预算隐藏使用 `0`，不能用 `null` 代替（patch 中的 `null` 预算仍按现有语义解析为 `0`，但不会写入面板设置文件）。
+- 面板保存后立即热生效：预算、提醒、价格、峰谷倍率、节假日日历与历史窗口的生效结果与重启后一致；`historyDays` 增大时后台重扫历史并保留会话外调用，减小时立即裁剪。价格与峰谷倍率会按新配置重新估算历史展示；节假日 / 调休变更只影响之后写入事件的峰谷归属，不重写历史桶的 `peak` 标记。
+- 保存前会做 revision 乐观锁与磁盘内容摘要校验。运行期间被外部手工编辑的配置不会实时加载，也不允许面板保存覆盖：保存返回冲突，外部修改需重载插件 / 重启后生效。写入使用同目录临时文件 → `fsync` → `rename` 原子替换，并串行化并发保存；失败会清理临时文件并保留原文件，内存保持旧配置。
+- 配置文件缺失视为空覆盖。非 JSON、非对象、`version` 不支持或 `overrides` 非对象时会先把原文件复制为同目录 `<file>.invalid.<时间戳>.bak`（只保留最新 5 份匹配该命名模式的副本，不影响其他文件），再以空覆盖启动并记录 warning；下次保存成功后覆盖主文件，副本保留。读取配置失败不会阻塞插件启动。
+- 配置文件与账本数据、滚动账本备份相互独立；恢复账本备份不会恢复配置，配置损坏副本也不会进入账本备份。
+
+### 配置接口
+
+配置接口沿用现有同源、已鉴权的 Fetch 路由：`GET /api/today-spend/config`、`PUT /api/today-spend/config`，均声明 `requestBody: 'buffered'`。不返回文件路径、原始非法值或任何文件系统信息。
+
+`GET` 响应包含：
+
+```json
+{
+  "revision": 3,
+  "effective": { "dailyBudgetCNY": 8, "historyDays": 35, "...": "共 13 项规范值" },
+  "inherited": { "dailyBudgetCNY": 5, "...": "去除面板覆盖后的生效值" },
+  "defaults": { "dailyBudgetCNY": 5, "...": "13 项内置默认值" },
+  "sources": { "dailyBudgetCNY": "settings", "historyDays": "default" },
+  "overrides": { "dailyBudgetCNY": 8 },
+  "resolvedPrices": { "deepseek-flash": { "cacheHit": 0.02, "cacheMiss": 1, "cacheWrite": 1, "output": 4 } },
+  "warnings": [{ "key": "anomalyMultiplier", "code": "range", "source": "patch" }]
+}
+```
+
+`sources` 的值为 `default` / `patch` / `settings`；`resolvedPrices` 由生效配置解析得到，供面板预览价格回退结果；`warnings` 只包含机器可读的 `key` / `code` / `source`（`file` 或 `patch`），不包含路径或原始值。
+
+`PUT` 请求体为 `{ "revision": 3, "overrides": { "dailyBudgetCNY": 8, "anomalyMinCNY": null } }`：
+
+- 只允许 `revision` 与 `overrides` 两个顶层键；`overrides` 只允许 13 项配置键；值为 `null` 表示清除该项面板覆盖，空对象表示无改动；请求体上限 64 KiB。非对象、缺失或非安全非负整数 `revision`、未知顶层键 / 配置键、原型污染键或超限请求体返回 `400 { "error": "invalid-request" }`。
+- 字段严格校验失败会收集全部错误并返回 `400 { "error": "invalid-config", "fields": [{ "key": "historyDays", "code": "range" }] }`；错误码为 `type` / `range` / `integer` / `format` / `unknown-key` / `too-many` / `unknown-field`。
+- `revision` 与当前值不一致返回 `409 { "error": "revision-conflict", "revision": <当前值> }`；磁盘内容被外部修改返回 `409 { "error": "external-change" }`；写入失败返回 `500 { "error": "write-failed" }`。所有校验先于写文件和修改内存，失败时文件与内存均保持旧值。
+- 成功返回 `200` 与 `GET` 同形状的最新载荷，`revision` 递增。保存后工具描述与页脚会按最新配置重新注册，快照顶层 `configRevision` 同步递增；默认配置下的既有输出不变。
+
+严格校验与 patch 宽松回退的区别：patch 层继续对非法值静默回退（兼容旧版），并通过 `warnings` 暴露被忽略字段；面板 PUT 与设置文件严格拒绝非法值并返回字段级错误。
 
 ### 价格表与模型映射
 
@@ -120,7 +172,7 @@
 ## 数据与隐私
 
 - 所有读取和写入都在本机完成；插件不发起任何网络请求，也不向外部发送数据。
-- 浏览器端只访问同源、需要登录态的 `/api/today-spend`（以及 `/api/today-spend/backups`、`/api/today-spend/backups/restore`），返回聚合后的金额、tokens、预算信息、会话标题/项目名等显示元数据和备份元数据，不包含对话内容；恢复接口只接受 `bak` / `bak.1` … `bak.4` 白名单，不接收文件路径。
+- 浏览器端只访问同源、需要登录态的 `/api/today-spend`（以及 `/api/today-spend/backups`、`/api/today-spend/backups/restore`、`/api/today-spend/config`），返回聚合后的金额、tokens、预算信息、会话标题/项目名等显示元数据、备份元数据和白名单配置载荷，不包含对话内容；恢复接口只接受 `bak` / `bak.1` … `bak.4` 白名单，不接收文件路径；配置接口不接收路径 / 文件名 / profile 参数，不返回文件系统路径或原始非法请求值，错误日志也不记录配置路径或原始请求体。
 - 会话标题与工作目录名只从本机会话查询服务读取，缓存在 Host 内存并随同源快照返回浏览器用于显示，不写入账本；完整 `cwd` 不离开 Host，快照只包含项目 key 与末段显示名，日志、账本与导出都不包含完整路径。CSV 导出保持 v2.3.3 的列、行顺序与内容不变，不包含标题或项目名；JSON 导出会保留快照中的 `title` / `project` 字段并自动包含 `projects` 项目汇总；复制报告为纯文本，可能包含项目名。
 
 ## 兼容性
@@ -133,5 +185,6 @@
 - v2.4.0 在范围汇总中增量提供 `projects`，并可通过 `detailProject=<12 位 key>` 获取完整保留窗口内的 `ranges.projectDetail`；非法 key 被忽略，未知 key 返回零值明细而非错误。旧客户端忽略新字段；CSV 与历史账目格式不变。
 - v2.4.0 快照顶层与 `today_spend` / `spend_report` 始终包含 `alerts` 生效提醒口径；旧客户端忽略该字段。修改 `budgetWarnRatio` 等配置后只影响之后的阈值判定与尚未触发的级别；已保存在浏览器 `localStorage` 的当天 / 当月已通知级别不会补发或迁移。
 - `today_spend` / `spend_report` 增量返回 `nextPeriod`：形状为 `{ at, period }` 或 `null`，仅当 `at` 为有限数字、`period` 为 `'peak' | 'offpeak'` 且 `at > snapshot.generatedAt` 时有效；它表示快照生成时刻的下一时段边界，与 `week` / `month` 的统计范围无关。工具文字以 `generatedAt` 为基准按北京时间显示「今天 / 明天 / 日期」与切换时段，边界已过期或缺失时省略切换说明而不编造时间。
-- 备份列表与恢复路由声明 `requestBody: 'buffered'`，与 DSH `^0.3.0-rc.2` 的 `ConnectionFetchRoute` 类型一致。
+- v2.5.0 快照顶层增量提供非负整数 `configRevision`（无设置文件时为 `0`，持久化后重启保留），旧客户端忽略该字段。配置文件独立于账本，`LEDGER_VERSION` 仍为 2；回滚到 v2.4.0 后配置文件被忽略但保留在磁盘，`cordis.patch.yml` 从未被插件修改。
+- 配置读写路由与既有路由均声明 `requestBody: 'buffered'`，与 DSH `^0.3.0-rc.2` 的 `ConnectionFetchRoute` 类型一致。
 - 详细使用说明见 [使用说明](USAGE.md)。

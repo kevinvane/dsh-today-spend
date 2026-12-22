@@ -332,6 +332,39 @@ export class LedgerStore {
     if (this.trim(Date.now())) this.markDirty()
   }
 
+  /**
+   * Apply already-validated configuration while the store is running.
+   * Pricing, budgets and alerts take effect on the next snapshot without a
+   * rescan. Growing the history window invalidates in-flight scans, rebuilds
+   * session-derived buckets while preserving live-only calls, and persists;
+   * shrinking trims immediately. Calendar overrides only affect future writes.
+   * @param {{ pricing: object, historyDays: number, dailyBudgetCNY: number, monthlyBudgetCNY: number, alerts: object }} options - effective settings.
+   */
+  reconfigure(options) {
+    if (options.pricing !== undefined) this.pricing = options.pricing
+    if (options.alerts !== undefined) this.alerts = options.alerts
+    if (options.dailyBudgetCNY !== undefined) this.dailyBudgetCNY = options.dailyBudgetCNY
+    if (options.monthlyBudgetCNY !== undefined) this.monthlyBudgetCNY = options.monthlyBudgetCNY
+    const nextHistoryDays = options.historyDays ?? this.historyDays
+    if (nextHistoryDays === this.historyDays) return
+    const previousHistoryDays = this.historyDays
+    const now = Date.now()
+    if (nextHistoryDays > previousHistoryDays) {
+      this.dataEpoch += 1
+      this.clearLogged()
+      this.historyDays = nextHistoryDays
+      this.data.historyDays = nextHistoryDays
+      this.trim(now)
+      this.markDirty()
+      void this.persist()
+      return
+    }
+    this.historyDays = nextHistoryDays
+    this.data.historyDays = nextHistoryDays
+    if (this.trim(now)) this.markDirty()
+    this.markDirty()
+  }
+
   /** @returns {string[]} session ids seen in cursors or per-session usage. */
   knownSessionIds() {
     const ids = new Set(Object.keys(this.data.cursors ?? {}))
