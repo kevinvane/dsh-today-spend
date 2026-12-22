@@ -6,7 +6,21 @@
 
 插件同时注册两个 Agent 工具：`today_spend`（今日，兼容旧版返回结构）和 `spend_report`（可按 `today` / `week` / `month` 查询）。
 
-![今日消耗面板预览](docs/assets/preview.png)
+**今日消耗（浅色）**
+
+<img src="docs/assets/preview-light-today-overview.png" alt="今日消耗面板（浅色）" width="720">
+
+**近 7 天（深色）**
+
+<img src="docs/assets/preview-dark-week-chart.png" alt="近 7 天消耗（深色）" width="720">
+
+**本月与每日趋势（浅色）**
+
+<img src="docs/assets/preview-light-month-trend.png" alt="本月消耗与每日趋势（浅色）" width="720">
+
+**会话花费排行（深色）**
+
+<img src="docs/assets/preview-dark-session-ranking.png" alt="会话花费排行（深色）" width="720">
 
 ## 功能亮点
 

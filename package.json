@@ -35,7 +35,7 @@
     "CHANGELOG.md",
     "docs/USAGE.md",
     "docs/CONFIGURATION.md",
-    "docs/assets/preview.png"
+    "docs/assets/*.png"
   ],
   "engines": {
     "dsh": "^0.3.0-rc.2"
