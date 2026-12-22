@@ -109,6 +109,11 @@ window.__ModuleLoader__.load({
         'budget.daily': 'Today\'s budget',
         'budget.monthly': 'This month\'s budget',
         'budget.over': 'Over by {amount}',
+        'budget.scope.daily': 'Today',
+        'budget.scope.monthly': 'This month',
+        'budget.remaining': '{scope} remaining {amount}',
+        'budget.usedUp': '{scope} budget used up',
+        'budget.monthAllowance': '{days} days left · {allowance}/day',
         'section.purposes': 'By purpose',
         'section.models': 'By model',
         'section.sessions': 'Top sessions',
@@ -268,6 +273,11 @@ window.__ModuleLoader__.load({
         'budget.daily': '今日预算',
         'budget.monthly': '本月预算',
         'budget.over': '超出 {amount}',
+        'budget.scope.daily': '今日',
+        'budget.scope.monthly': '本月',
+        'budget.remaining': '{scope}剩余 {amount}',
+        'budget.usedUp': '{scope}预算已用完',
+        'budget.monthAllowance': '余下 {days} 天，日均可用 {allowance}',
         'section.purposes': '按用途',
         'section.models': '按模型',
         'section.sessions': '会话花费',
@@ -1645,40 +1655,104 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * One budget progress row.
-     * @param {{ label: string, budget: { limitCNY: number, spentCNY: number, ratio: number }, t: Function }} props - row props.
+     * Round a computed CNY amount to six decimals, matching the Host.
+     * @param {number} value - raw amount.
+     * @returns {number} rounded amount.
      */
-    function BudgetBar({ label, budget, t }) {
-      if (!(budget.limitCNY > 0)) return null
-      const over = budget.ratio >= 1
-      const warn = !over && budget.ratio >= 0.8
-      const color = over
+    function round6(value) {
+      return Math.round(value * 1_000_000) / 1_000_000
+    }
+
+    /**
+     * Normalize budget balance fields, falling back to deterministic local
+     * calculation for old snapshots or invalid server values.
+     * @param {object | undefined} budget - snapshot budget.
+     * @param {{ monthly?: boolean, day?: string }} [options] - display context.
+     * @returns {{ limit: number, spent: number, ratio: number, remaining: number, over: number, days: number, allowance: number } | undefined} normalized values.
+     */
+    function budgetState(budget, options = {}) {
+      if (budget === null || budget === undefined || typeof budget !== 'object') return undefined
+      const limit = Number.isFinite(budget.limitCNY) && budget.limitCNY > 0 ? budget.limitCNY : 0
+      if (limit <= 0) return undefined
+      const spent = Number.isFinite(budget.spentCNY) && budget.spentCNY >= 0 ? budget.spentCNY : 0
+      const ratio = Number.isFinite(budget.ratio) ? budget.ratio : spent / limit
+      const remaining = Number.isFinite(budget.remainingCNY) && budget.remainingCNY >= 0
+        ? budget.remainingCNY
+        : round6(Math.max(0, limit - spent))
+      const over = Number.isFinite(budget.overCNY) && budget.overCNY >= 0
+        ? budget.overCNY
+        : round6(Math.max(0, spent - limit))
+      let days = 1
+      if (options.monthly === true) {
+        if (Number.isFinite(budget.remainingDays) && budget.remainingDays >= 1) {
+          days = budget.remainingDays
+        } else if (typeof options.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(options.day)) {
+          const [year, month, dayOfMonth] = options.day.split('-').map(Number)
+          const inMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+          days = Math.max(1, inMonth - dayOfMonth + 1)
+        }
+      }
+      const allowance = options.monthly === true
+        ? (Number.isFinite(budget.dailyAllowanceCNY) && budget.dailyAllowanceCNY >= 0
+          ? budget.dailyAllowanceCNY
+          : remaining > 0 ? round6(remaining / days) : 0)
+        : 0
+      return { limit, spent, ratio, remaining, over, days, allowance }
+    }
+
+    /**
+     * One budget progress row.
+     * @param {{ label: string, budget: object, scope?: string, monthly?: boolean, day?: string, warnRatio?: number, t: Function }} props - row props.
+     */
+    function BudgetBar({ label, budget, scope = 'daily', monthly = false, day, warnRatio = 0.8, t }) {
+      const numbers = budgetState(budget, { monthly, day })
+      if (numbers === undefined) return null
+      const over = numbers.over > 0 || numbers.ratio > 1
+      const overColor = over || numbers.ratio >= 1
+      const warn = !overColor && numbers.ratio >= warnRatio
+      const exhausted = !over && numbers.remaining <= 0 && numbers.ratio >= 1
+      const color = overColor
         ? 'var(--dsw-alias-state-error-primary)'
         : warn
           ? 'var(--dsw-alias-state-warn-primary)'
           : 'var(--dsw-alias-brand-primary)'
-      const percent = Math.round(budget.ratio * 1000) / 10
+      const percent = Math.round(numbers.ratio * 1000) / 10
+      const scopeLabel = t(`budget.scope.${scope}`)
+      const overAmount = numbers.over > 0
+        ? numbers.over
+        : round6(Math.max(0, numbers.spent - numbers.limit))
+      const detail = over
+        ? h('div', { style: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '11px', marginTop: '2px' } },
+          t('budget.over', { amount: money(overAmount) }))
+        : exhausted
+          ? h('div', { style: { ...style.muted, fontSize: '11px', marginTop: '2px' } },
+            t('budget.usedUp', { scope: scopeLabel }))
+          : h('div', { style: { ...style.muted, fontSize: '11px', marginTop: '2px' } },
+            t('budget.remaining', { scope: scopeLabel, amount: money(numbers.remaining) })
+            + (monthly
+              ? ` · ${t('budget.monthAllowance', {
+                days: String(numbers.days),
+                allowance: money(numbers.allowance),
+              })}`
+              : ''))
       return h('div', { style: style.budgetRow },
         h('div', { style: style.budgetHead },
           h('span', { style: style.budgetLabel }, label),
           h('span', { style: { ...style.budgetValue, ...(over ? style.error : warn ? style.warn : null) } },
-            `${money(budget.spentCNY)} / ${money(budget.limitCNY)} · ${percent}%`),
+            `${money(numbers.spent)} / ${money(numbers.limit)} · ${percent}%`),
         ),
         h('div', {
           style: style.budgetTrack,
           role: 'progressbar',
           'aria-label': label,
           'aria-valuemin': 0,
-          'aria-valuemax': budget.limitCNY,
-          'aria-valuenow': Math.min(budget.spentCNY, budget.limitCNY),
-          'aria-valuetext': `${money(budget.spentCNY)} / ${money(budget.limitCNY)}`,
+          'aria-valuemax': numbers.limit,
+          'aria-valuenow': Math.min(numbers.spent, numbers.limit),
+          'aria-valuetext': `${money(numbers.spent)} / ${money(numbers.limit)}`,
         },
-          h('div', { style: { ...style.budgetFill, width: `${Math.min(100, Math.max(0, budget.ratio * 100))}%`, background: color } }),
+          h('div', { style: { ...style.budgetFill, width: `${Math.min(100, Math.max(0, numbers.ratio * 100))}%`, background: color } }),
         ),
-        over
-          ? h('div', { style: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '11px', marginTop: '2px' } },
-            t('budget.over', { amount: money(budget.spentCNY - budget.limitCNY) }))
-          : null,
+        detail,
       )
     }
 
@@ -2781,8 +2855,25 @@ window.__ModuleLoader__.load({
           hasDailyBudget || hasMonthlyBudget
             ? h('div', null,
               h('div', { style: style.sectionTitle }, t('section.budgets')),
-              hasDailyBudget ? h(BudgetBar, { label: t('budget.daily'), budget: dailyBudget, t }) : null,
-              hasMonthlyBudget ? h(BudgetBar, { label: t('budget.monthly'), budget: monthlyBudget, t }) : null,
+              hasDailyBudget
+                ? h(BudgetBar, {
+                  label: t('budget.daily'),
+                  budget: dailyBudget,
+                  scope: 'daily',
+                  day: value?.day,
+                  t,
+                })
+                : null,
+              hasMonthlyBudget
+                ? h(BudgetBar, {
+                  label: t('budget.monthly'),
+                  budget: monthlyBudget,
+                  scope: 'monthly',
+                  monthly: true,
+                  day: value?.day,
+                  t,
+                })
+                : null,
             )
             : null,
           forecast?.day !== undefined && forecast?.month !== undefined && selectedAvailable

@@ -85,6 +85,7 @@
 - **缓存命中率**：缓存命中 tokens ÷（输入 tokens + 缓存命中 tokens + 缓存写入 tokens），与 DeepSeek `TokenUsage` 三个输入桶互不重叠的口径一致；工具文本中的总量与分项（输入、缓存命中、缓存写入、输出）以带千位分隔的精确整数展示，分项显示值之和等于显示的总 tokens（峰谷与未定价等汇总行仍用 K/M 紧凑展示）。
 - **花费预测**：今日按已过时长（至少按 5% 计）线性外推，本月按已过天数外推；只用于预警，不是账单。
 - **自定义范围**：只统计保留窗口（`historyDays`，默认 35 天）内的日期，超出部分自动收缩并提示；未来日期不能应用。环比使用紧邻的等长上一周期，上期不足时显示「—」。
+- **预算余量**：`budgets.daily` / `budgets.monthly` 在 `limitCNY`、`spentCNY`、`ratio` 之外始终提供 `remainingCNY`（预算 > 0 时为 `round6(max(0, limit - spent))`，预算为 0 时为 0）与 `overCNY`（预算 > 0 时为 `round6(max(0, spent - limit))`，预算为 0 时为 0）。`budgets.monthly` 还始终提供 `remainingDays`（含今天，`daysInMonth - dayOfMonth + 1`，按北京时间自然日与闰年计算，范围 1–31）和 `dailyAllowanceCNY`（预算 > 0 且剩余额度 > 0 时为 `round6(remainingCNY / remainingDays)`，否则为 0）。恰好用完时 `remainingCNY` 与 `overCNY` 均为 0，`dailyAllowanceCNY` 为 0；`ratio` 保持 `spent / limit` 且不截断。
 - **项目聚合**：每个范围的 `projects` 只按范围内每条会话级用量归集已知项目，累加金额、tokens、调用次数与去重会话数。未归属桶按残差闭合（范围总额减去已知项目之和，金额、tokens、调用次数、会话数四项分别闭合），包含缺失 `cwd` / 元数据尚未加载、旧账本缺少 `sessionUsage`、以及无 `sessionId` 的会话外调用；无会话 ID 的调用只计入金额 / tokens / 调用次数，不虚增会话数。未归属条目的 `key` / `name` 为 `null`，仅在任一数值非 0 时出现并固定排在最后；项目按金额、tokens 降序与 key 升序排列。只统计保留窗口内数据，元数据暂不可用时先归入未归属，下一次刷新自动补全。
 - **峰谷判定时间基准**：DeepSeek 官方价格页（2026-12 核对，<https://api-docs.deepseek.com/zh-cn/quick_start/pricing/>）只规定高峰时段为北京时间周一至周五（不含法定节假日）09:00–12:00、14:00–18:00，未说明跨时段请求按请求开始、完成还是其他时刻判定，也未给出账单级判定说明。本插件按来源时间戳近似：会话内事件使用 `assistant/message` / `compaction/summary` 事件自身的 `time`；会话外 `llm/stream` 调用使用流开始时间（`Date.now()`），而非 usage 返回或流结束时间。跨时段请求可能被整体归入单一时段，面板与工具结果为估算，不是官方账单；在官方明确口径前不切换基准，也不重算历史桶。
 - **月度趋势**：按北京时间自然月汇总保留窗口内最多近 6 个月；月初早于保留窗口时标记为部分月份。历史月份统一按当前 `dailyBudgetCNY` 统计超日预算天数，日预算为 0 时不统计；日均 = 月内金额 / 月内可用天数。
@@ -118,5 +119,6 @@
 - 快照与工具输出新增可选 `readOnly` 布尔值（只读模式为 `true`）。自定义范围完全早于保留窗口时返回零值 `ranges.custom` 并带 `outOfRetention: true`，不带上一周期对比。
 - JSON 导出的 `sessions` 始终是数字计数，全量会话列表只出现一次并放在 `sessionDetails`；旧客户端会忽略该新键。
 - v2.4.0 在范围汇总中增量提供 `projects`，并可通过 `detailProject=<12 位 key>` 获取完整保留窗口内的 `ranges.projectDetail`；非法 key 被忽略，未知 key 返回零值明细而非错误。旧客户端忽略新字段；CSV 与历史账目格式不变。
+- `today_spend` / `spend_report` 增量返回 `nextPeriod`：形状为 `{ at, period }` 或 `null`，仅当 `at` 为有限数字、`period` 为 `'peak' | 'offpeak'` 且 `at > snapshot.generatedAt` 时有效；它表示快照生成时刻的下一时段边界，与 `week` / `month` 的统计范围无关。工具文字以 `generatedAt` 为基准按北京时间显示「今天 / 明天 / 日期」与切换时段，边界已过期或缺失时省略切换说明而不编造时间。
 - 备份列表与恢复路由声明 `requestBody: 'buffered'`，与 DSH `^0.3.0-rc.2` 的 `ConnectionFetchRoute` 类型一致。
 - 详细使用说明见 [使用说明](USAGE.md)。

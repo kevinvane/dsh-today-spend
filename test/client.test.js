@@ -2049,3 +2049,96 @@ test('project names enter JSON and copied reports but never CSV', () => {
   assert.ok(report.includes('按项目'))
   assert.ok(report.includes('secret-project'))
 })
+
+test('budget rows show remaining, month allowance, used-up, and over states with fallbacks', () => {
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const withBudgets = (daily, monthly) => ({
+    ...snapshot,
+    budgets: { daily, monthly },
+  })
+  const render = (value, period = 'today') => nodeText(renderTodaySpend(value, {
+    0: { status: 'ready', value },
+    1: true,
+    4: period,
+    19: now,
+  }).tree)
+
+  const remaining = render(withBudgets(
+    { limitCNY: 5, spentCNY: 3, ratio: 0.6, remainingCNY: 2, overCNY: 0 },
+    {
+      limitCNY: 100, spentCNY: 30, ratio: 0.3, remainingCNY: 70, overCNY: 0,
+      remainingDays: 17, dailyAllowanceCNY: 4.117647,
+    },
+  ))
+  assert.ok(remaining.includes('今日剩余 ¥2.00'))
+  assert.ok(remaining.includes('本月剩余 ¥70.00'))
+  assert.ok(remaining.includes('余下 17 天，日均可用 ¥4.12'))
+
+  const fallback = render(withBudgets(
+    { limitCNY: 5, spentCNY: 3, ratio: 0.6 },
+    { limitCNY: 100, spentCNY: 3, ratio: 0.03 },
+  ))
+  assert.ok(fallback.includes('今日剩余 ¥2.00'))
+  assert.ok(fallback.includes('本月剩余 ¥97.00'))
+  assert.ok(fallback.includes('余下 17 天，日均可用 ¥5.71'))
+  assert.ok(!fallback.includes('NaN'))
+  assert.ok(!fallback.includes('undefined'))
+
+  const illegal = render(withBudgets(
+    { limitCNY: 5, spentCNY: 3, ratio: 0.6, remainingCNY: Number.NaN, overCNY: -1 },
+    { limitCNY: 100, spentCNY: 3, ratio: 0.03, remainingCNY: 'bad', remainingDays: 0, dailyAllowanceCNY: Number.NaN },
+  ))
+  assert.ok(illegal.includes('今日剩余 ¥2.00'))
+  assert.ok(illegal.includes('本月剩余 ¥97.00'))
+  assert.ok(illegal.includes('余下 17 天'))
+  assert.ok(!illegal.includes('NaN'))
+  assert.ok(!illegal.includes('undefined'))
+
+  const usedUp = render(withBudgets(
+    { limitCNY: 5, spentCNY: 5, ratio: 1, remainingCNY: 0, overCNY: 0 },
+    { limitCNY: 100, spentCNY: 100, ratio: 1, remainingCNY: 0, overCNY: 0, remainingDays: 1, dailyAllowanceCNY: 0 },
+  ))
+  assert.ok(usedUp.includes('今日预算已用完'))
+  assert.ok(usedUp.includes('本月预算已用完'))
+  assert.ok(!usedUp.includes('今日预算已用完；超出'))
+
+  const over = render(withBudgets(
+    { limitCNY: 5, spentCNY: 6, ratio: 1.2, remainingCNY: 0, overCNY: 1 },
+    { limitCNY: 100, spentCNY: 130, ratio: 1.3, remainingCNY: 0, overCNY: 30, remainingDays: 17, dailyAllowanceCNY: 0 },
+  ))
+  assert.ok(over.includes('超出 ¥1.00'))
+  assert.ok(over.includes('超出 ¥30.00'))
+  assert.ok(!over.includes('已用完'))
+  assert.ok(!over.includes('日均可用'))
+
+  const hidden = render(withBudgets(
+    { limitCNY: 0, spentCNY: 0, ratio: 0, remainingCNY: 0, overCNY: 0 },
+    { limitCNY: 0, spentCNY: 0, ratio: 0, remainingCNY: 0, overCNY: 0, remainingDays: 17, dailyAllowanceCNY: 0 },
+  ))
+  assert.ok(!hidden.includes('今日预算'))
+  assert.ok(!hidden.includes('本月预算'))
+  assert.ok(!hidden.includes('日均可用'))
+
+  const en = nodeText(renderTodaySpend(withBudgets(
+    { limitCNY: 5, spentCNY: 3, ratio: 0.6, remainingCNY: 2, overCNY: 0 },
+    { limitCNY: 100, spentCNY: 30, ratio: 0.3, remainingCNY: 70, overCNY: 0, remainingDays: 17, dailyAllowanceCNY: 4.12 },
+  ), {
+    0: { status: 'ready', value: withBudgets(
+      { limitCNY: 5, spentCNY: 3, ratio: 0.6, remainingCNY: 2, overCNY: 0 },
+      { limitCNY: 100, spentCNY: 30, ratio: 0.3, remainingCNY: 70, overCNY: 0, remainingDays: 17, dailyAllowanceCNY: 4.12 },
+    ) },
+    1: true,
+    4: 'today',
+    19: now,
+  }, { language: 'en' }).tree)
+  assert.ok(en.includes('Today remaining ¥2.00'))
+  assert.ok(en.includes('This month remaining ¥70.00'))
+  assert.ok(en.includes('17 days left · ¥4.12/day'))
+
+  const week = render(withBudgets(
+    { limitCNY: 5, spentCNY: 3, ratio: 0.6, remainingCNY: 2, overCNY: 0 },
+    { limitCNY: 100, spentCNY: 30, ratio: 0.3, remainingCNY: 70, overCNY: 0, remainingDays: 17, dailyAllowanceCNY: 4.12 },
+  ), 'week')
+  assert.ok(week.includes('今日剩余 ¥2.00'))
+  assert.ok(week.includes('本月剩余 ¥70.00'))
+})

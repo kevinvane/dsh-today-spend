@@ -329,3 +329,77 @@ test('read-only ledgers surface the warning in tool values, tool text, and snaps
     await fs.rm(home, { recursive: true, force: true })
   }
 })
+
+function assistantEventAt(time, usage) {
+  return {
+    seq: 1,
+    time,
+    type: 'assistant/message',
+    data: {
+      message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+      usage,
+    },
+  }
+}
+
+async function withFixedNow(iso, fn) {
+  const fixed = Date.parse(iso)
+  const original = Date.now
+  Date.now = () => fixed
+  try {
+    return await fn(fixed)
+  } finally {
+    Date.now = original
+  }
+}
+
+test('tools return nextPeriod and render deterministic period and budget lines', async () => {
+  await withFixedNow('2026-12-15T10:00:00+08:00', async fixed => {
+    await withTools({ dailyBudgetCNY: 1, monthlyBudgetCNY: 200 }, [
+      assistantEventAt(fixed, { inputTokens: 500_000 }),
+    ], async tools => {
+      const today = await tools.today_spend.execute()
+      assert.deepEqual(today.nextPeriod, {
+        at: Date.parse('2026-12-15T12:00:00+08:00'),
+        period: 'offpeak',
+      })
+      assert.equal(today.nextPeriod.at > today.generatedAt, true)
+      const text = tools.today_spend.output.render(undefined, today)[0].text
+      assert.ok(text.includes('当前为高峰时段（高峰 2 倍）；下一次切换：今天 12:00 至空闲时段（北京时间）。'))
+      assert.ok(text.includes('今日预算 ¥1.00：已用 ¥1.00（100%），剩余 ¥0.00'))
+      assert.ok(text.includes('本月预算 ¥200.00：已用 ¥1.00（0.5%），剩余 ¥199.00，余下 17 天，日均可用 ¥11.71'))
+
+      const report = await tools.spend_report.execute({ period: 'week' })
+      assert.deepEqual(report.nextPeriod, today.nextPeriod)
+      const reportText = tools.spend_report.output.render(undefined, report)[0].text
+      assert.ok(reportText.includes('下一次切换：今天 12:00 至空闲时段（北京时间）。'))
+      assert.ok(reportText.includes('本月预算 ¥200.00'))
+    })
+  })
+
+  await withFixedNow('2026-12-18T19:00:00+08:00', async fixed => {
+    await withTools({}, [], async tools => {
+      const today = await tools.today_spend.execute()
+      assert.equal(today.period, 'offpeak')
+      assert.deepEqual(today.nextPeriod, {
+        at: Date.parse('2026-12-21T09:00:00+08:00'),
+        period: 'peak',
+      })
+      const text = tools.today_spend.output.render(undefined, today)[0].text
+      assert.ok(text.includes('当前为空闲时段；下一次切换：12月21日 09:00 至高峰时段（北京时间）。'))
+    })
+  })
+
+  await withFixedNow('2026-12-15T10:00:00+08:00', async fixed => {
+    await withTools({ peakMultiplier: 1, dailyBudgetCNY: 0.25, monthlyBudgetCNY: 0 }, [
+      assistantEventAt(fixed, { inputTokens: 500_000 }),
+    ], async tools => {
+      const today = await tools.today_spend.execute()
+      const text = tools.today_spend.output.render(undefined, today)[0].text
+      assert.ok(text.includes('当前为高峰时段（与空闲同价）；下一次切换：今天 12:00 至空闲时段（北京时间）。'))
+      assert.ok(text.includes('今日预算 ¥0.250：已用 ¥0.500（200%），超出 ¥0.250'))
+      assert.ok(!text.includes('本月预算'))
+      assert.ok(!text.includes('日均可用'))
+    })
+  })
+})

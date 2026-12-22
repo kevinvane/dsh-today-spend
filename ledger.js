@@ -2032,18 +2032,45 @@ export class LedgerStore {
       }
     }
 
-    const budget = (limit, spent) => limit > 0
-      ? { limitCNY: round6(limit), spentCNY: round6(spent), ratio: spent / limit }
-      : { limitCNY: 0, spentCNY: round6(spent), ratio: 0 }
-    const budgets = {
-      daily: budget(this.dailyBudgetCNY, ranges.today.totalCNY),
-      monthly: budget(this.monthlyBudgetCNY, ranges.month.totalCNY),
+    const [year, month] = today.split('-').map(Number)
+    const dayOfMonth = Number(today.slice(8, 10))
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+    const remainingDays = daysInMonth - dayOfMonth + 1
+    const budget = (limit, spent) => {
+      if (!(limit > 0)) {
+        return {
+          limitCNY: 0,
+          spentCNY: round6(spent),
+          ratio: 0,
+          remainingCNY: 0,
+          overCNY: 0,
+        }
+      }
+      const remainingCNY = round6(Math.max(0, limit - spent))
+      const overCNY = round6(Math.max(0, spent - limit))
+      return {
+        limitCNY: round6(limit),
+        spentCNY: round6(spent),
+        ratio: spent / limit,
+        remainingCNY,
+        overCNY,
+      }
     }
+    const dailyBudget = budget(this.dailyBudgetCNY, ranges.today.totalCNY)
+    const monthlyBase = budget(this.monthlyBudgetCNY, ranges.month.totalCNY)
+    const monthlyRemaining = monthlyBase.remainingCNY
+    const monthlyAllowance = this.monthlyBudgetCNY > 0 && monthlyRemaining > 0
+      ? round6(monthlyRemaining / remainingDays)
+      : 0
+    const monthlyBudget = {
+      ...monthlyBase,
+      remainingDays,
+      dailyAllowanceCNY: monthlyAllowance,
+    }
+    const budgets = { daily: dailyBudget, monthly: monthlyBudget }
 
     const dayElapsed = Math.max(0, Math.min(1, (now - dayStart) / DAY_MS))
     const monthStartMs = Date.parse(`${monthStart}T00:00:00+08:00`)
-    const [year, month] = today.split('-').map(Number)
-    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
     const monthElapsedDays = Math.min(daysInMonth, Math.max(1, (now - monthStartMs) / DAY_MS))
     const projectedDay = ranges.today.totalCNY / Math.max(dayElapsed, 0.05)
     const projectedMonth = ranges.month.totalCNY / monthElapsedDays * daysInMonth

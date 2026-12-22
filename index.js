@@ -178,18 +178,145 @@ function purposeLabel(purpose) {
   return PURPOSE_LABELS[purpose] ?? purpose
 }
 
+/** @param {number} value - raw amount. @returns {number} rounded to six decimals. */
+function round6(value) {
+  return Math.round(value * 1_000_000) / 1_000_000
+}
+
+/**
+ * Validate a snapshot's next period boundary as seen at snapshot generation.
+ * @param {object} snapshot - snapshot or tool value.
+ * @returns {{ at: number, period: 'peak' | 'offpeak' } | null} valid boundary.
+ */
+function validNextPeriod(snapshot) {
+  try {
+    const candidate = snapshot?.nextPeriod
+    if (candidate === null || typeof candidate !== 'object') return null
+    const { at, period } = candidate
+    if (typeof at !== 'number' || !Number.isFinite(at)) return null
+    if (period !== 'peak' && period !== 'offpeak') return null
+    if (!Number.isFinite(snapshot.generatedAt) || !(at > snapshot.generatedAt)) return null
+    return { at, period }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Format a Beijing wall-clock time as HH:MM.
+ * @param {number} time - epoch milliseconds.
+ * @returns {string} time text.
+ */
+function beijingTime(time) {
+  return new Date(time + 8 * 60 * 60 * 1000).toISOString().slice(11, 16)
+}
+
+/**
+ * Format a boundary relative to the snapshot generation day in Beijing time.
+ * @param {number} at - boundary timestamp.
+ * @param {number} generatedAt - snapshot generation timestamp.
+ * @returns {string} relative date and time text.
+ */
+function boundaryLabel(at, generatedAt) {
+  const time = beijingTime(at)
+  const atDay = beijingDate(at)
+  const baseDay = beijingDate(generatedAt)
+  const diff = Math.round(
+    (Date.parse(`${atDay}T00:00:00Z`) - Date.parse(`${baseDay}T00:00:00Z`)) / 86_400_000,
+  )
+  if (diff === 0) return `今天 ${time}`
+  if (diff === 1) return `明天 ${time}`
+  const [year, month, day] = atDay.split('-').map(Number)
+  const date = year === Number(baseDay.slice(0, 4))
+    ? `${month}月${day}日`
+    : `${year}年${month}月${day}日`
+  return `${date} ${time}`
+}
+
+/**
+ * Current period and next boundary description for the tool text.
+ * @param {object} value - today or report tool value.
+ * @returns {string | undefined} line text, or undefined for unknown periods.
+ */
+function periodText(value) {
+  const period = value?.period
+  if (period !== 'peak' && period !== 'offpeak') return undefined
+  let current = period === 'peak' ? '当前为高峰时段' : '当前为空闲时段'
+  if (period === 'peak') {
+    const multiplier = value.peakMultiplier
+    if (typeof multiplier === 'number' && Number.isFinite(multiplier) && multiplier > 0) {
+      current += multiplier === 1 ? '（与空闲同价）' : `（高峰 ${multiplierLabel(multiplier)} 倍）`
+    }
+  }
+  const next = validNextPeriod(value)
+  if (next === null) return `${current}。`
+  const target = next.period === 'peak' ? '高峰' : '空闲'
+  return `${current}；下一次切换：${boundaryLabel(next.at, value.generatedAt)} 至${target}时段（北京时间）。`
+}
+
+/**
+ * Compute server-provided budget balance fields with a deterministic fallback.
+ * @param {object | undefined} budget - budget snapshot.
+ * @param {boolean} monthly - whether monthly-only fields are needed.
+ * @param {string | undefined} day - current Beijing day for fallback day counts.
+ * @returns {{ limit: number, spent: number, ratio: number, remaining: number, over: number, days: number, allowance: number } | undefined} values.
+ */
+function budgetNumbers(budget, monthly, day) {
+  if (budget === undefined || budget === null || typeof budget !== 'object') return undefined
+  const limit = Number.isFinite(budget.limitCNY) && budget.limitCNY > 0 ? budget.limitCNY : 0
+  if (limit <= 0) return undefined
+  const spent = Number.isFinite(budget.spentCNY) && budget.spentCNY >= 0 ? budget.spentCNY : 0
+  const ratio = Number.isFinite(budget.ratio)
+    ? budget.ratio
+    : spent / limit
+  const remaining = Number.isFinite(budget.remainingCNY) && budget.remainingCNY >= 0
+    ? budget.remainingCNY
+    : round6(Math.max(0, limit - spent))
+  const over = Number.isFinite(budget.overCNY) && budget.overCNY >= 0
+    ? budget.overCNY
+    : round6(Math.max(0, spent - limit))
+  let days = 1
+  if (monthly) {
+    if (Number.isFinite(budget.remainingDays) && budget.remainingDays >= 1) {
+      days = budget.remainingDays
+    } else if (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      const [year, month, dayOfMonth] = day.split('-').map(Number)
+      const inMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+      days = Math.max(1, inMonth - dayOfMonth + 1)
+    }
+  }
+  const allowance = monthly
+    ? (Number.isFinite(budget.dailyAllowanceCNY) && budget.dailyAllowanceCNY >= 0
+      ? budget.dailyAllowanceCNY
+      : remaining > 0 ? round6(remaining / days) : 0)
+    : 0
+  return { limit, spent, ratio, remaining, over, days, allowance }
+}
+
 /**
  * Build one budget line for the tool text.
  * @param {string} heading - localized label.
- * @param {{ limitCNY: number, spentCNY: number, ratio: number } | undefined} budget - budget info.
+ * @param {object | undefined} budget - budget info.
+ * @param {boolean} monthly - include monthly allowance.
+ * @param {string | undefined} day - current Beijing day for fallback day counts.
  * @returns {string | undefined} text, or undefined when the budget is disabled.
  */
-function budgetText(heading, budget) {
-  if (budget === undefined || !(budget.limitCNY > 0)) return undefined
-  const percent = Math.round(budget.ratio * 1000) / 10
-  const over = budget.ratio >= 1
-  return `${heading} ${money(budget.limitCNY)}：已用 ${money(budget.spentCNY)}（${percent}%）`
-    + (over ? `，超出 ${money(budget.spentCNY - budget.limitCNY)}` : '')
+function budgetText(heading, budget, monthly, day) {
+  const numbers = budgetNumbers(budget, monthly, day)
+  if (numbers === undefined) return undefined
+  const percent = Math.round(numbers.ratio * 1000) / 10
+  const over = numbers.over > 0 || numbers.ratio > 1
+  let text = `${heading} ${money(numbers.limit)}：已用 ${money(numbers.spent)}（${percent}%）`
+  if (over) {
+    const amount = numbers.over > 0 ? numbers.over : round6(Math.max(0, numbers.spent - numbers.limit))
+    text += `，超出 ${money(amount)}`
+  } else {
+    text += `，剩余 ${money(numbers.remaining)}`
+    if (monthly && numbers.remaining > 0) {
+      text += `，余下 ${numbers.days} 天，日均可用 ${money(numbers.allowance)}`
+    }
+  }
+  return text
 }
 
 /**
@@ -212,6 +339,7 @@ function todayValue(snapshot) {
     coverage: snapshot.coverage,
     failedSessions: snapshot.failedSessions,
     readOnly: snapshot.readOnly === true,
+    nextPeriod: validNextPeriod(snapshot),
   }
 }
 
@@ -239,6 +367,7 @@ function reportValue(snapshot, range) {
     coverage: snapshot.coverage,
     failedSessions: snapshot.failedSessions,
     readOnly: snapshot.readOnly === true,
+    nextPeriod: validNextPeriod(snapshot),
   }
 }
 
@@ -315,9 +444,9 @@ function pricingBasis(config, pricing = resolvePricing(config)) {
     calendarShort = '；应用配置的 holidays / makeupWorkdays 覆盖内置日历'
   }
   const todayDescription = configuredPrices || !builtin || customCalendar
-    ? `读取今日（北京时间）的估算消耗，包含缓存与峰谷拆分、花费预测、最近一次调用、会话排行、按项目拆分、预算和覆盖说明，${priceShort}${calendarShort}。`
-    : '读取今日（北京时间）的估算消耗，包含缓存与峰谷拆分、花费预测、最近一次调用、会话排行、按项目拆分、预算和覆盖说明，按 DeepSeek 官方价格计算。'
-  const reportDescription = '读取今日、近 7 天或本月的估算消耗、每日趋势、按模型/用途/会话/项目的拆分、缓存与峰谷拆分、花费预测、预算与覆盖说明。'
+    ? `读取今日（北京时间）的估算消耗，包含当前与下一时段、缓存与峰谷拆分、花费预测、最近一次调用、会话排行、按项目拆分、预算余量和覆盖说明，${priceShort}${calendarShort}。`
+    : '读取今日（北京时间）的估算消耗，包含当前与下一时段、缓存与峰谷拆分、花费预测、最近一次调用、会话排行、按项目拆分、预算余量和覆盖说明，按 DeepSeek 官方价格计算。'
+  const reportDescription = '读取今日、近 7 天或本月的估算消耗、每日趋势、按模型/用途/会话/项目的拆分、当前与下一时段、缓存与峰谷拆分、花费预测、预算余量与覆盖说明。'
     + (configuredPrices || !builtin || customCalendar ? `估算口径：${pricePart}；${calendarPart}。` : '金额按 DeepSeek 官方价格估算，使用内置 2025–2027 年法定节假日与调休日历。')
   return { footer, todayDescription, reportDescription }
 }
@@ -342,6 +471,8 @@ function renderUsage(value, basisFooter = '金额按 DeepSeek 官方价格估算
       + `${value.cacheWriteTokens > 0 ? `、缓存写入 ${exactTokens(value.cacheWriteTokens)}` : ''}`
       + `、输出 ${exactTokens(value.outputTokens)}）。`,
   ]
+  const period = periodText(value)
+  if (period !== undefined) lines.push(period)
   const purposes = (value.purposes ?? []).filter(purpose => purpose.calls > 0)
   if (purposes.length > 0) {
     lines.push(`用途：${purposes.map(purpose => `${purposeLabel(purpose.purpose)} ${money(purpose.costCNY)}`).join('、')}。`)
@@ -390,8 +521,9 @@ function renderUsage(value, basisFooter = '金额按 DeepSeek 官方价格估算
   if (value.failedSessions > 0) {
     lines.push(`有 ${value.failedSessions} 个会话日志读取失败，结果可能偏低。`)
   }
-  const dailyBudget = budgetText('今日预算', value.budgets?.daily)
-  const monthlyBudget = budgetText('本月预算', value.budgets?.monthly)
+  const budgetDay = typeof value.day === 'string' ? value.day : value.to
+  const dailyBudget = budgetText('今日预算', value.budgets?.daily, false, budgetDay)
+  const monthlyBudget = budgetText('本月预算', value.budgets?.monthly, true, budgetDay)
   if (dailyBudget !== undefined || monthlyBudget !== undefined) {
     lines.push([dailyBudget, monthlyBudget].filter(Boolean).join('；') + '。')
   }
