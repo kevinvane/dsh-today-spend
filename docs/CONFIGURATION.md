@@ -59,6 +59,24 @@
 
 在 `cordis.patch.yml` 中非法或缺失的配置会保持 v2.4.0 的宽松回退语义，静默回退默认值，不抛出、不中断插件加载；被忽略的字段会通过配置接口的 `warnings` 提示。面板保存使用严格校验，任何非法字段都会返回字段级错误，文件与内存保持不变。生效口径会写入快照与工具结果的 `alerts` 字段（`{ budgetWarnRatio, anomaly: { enabled, multiplier, minCNY, lookbackDays } }`）；工具页脚只在非默认配置时追加实际提醒口径，默认配置下页脚与既有输出逐字一致。
 
+### 面板设置页与字段对应
+
+面板设置页把配置项分成基础与高级区域，保存时只向配置接口 PUT 发生变化的字段：
+
+| 面板区域 | 配置项 | 输入形式 | 保存语义 |
+| --- | --- | --- | --- |
+| 基础 | `dailyBudgetCNY` / `monthlyBudgetCNY` | 非负数字（¥） | 填 `0` 保存为 `0`（隐藏预算）；清除面板覆盖用「恢复继承值」发送 `null` |
+| 基础 | `historyDays` | 整数 31–365 | 增大时后台重建历史，减小时立即裁剪 |
+| 基础 | `budgetWarnRatio` | 百分比（如 `80`、`87.5`） | 换算为比例保存（`0.8`、`0.875`） |
+| 基础 | `anomalyAlerts` | 开关 | 布尔值；关闭后其他异常参数仍可保存但不触发提醒 |
+| 基础 | `anomalyMultiplier` / `anomalyMinCNY` / `anomalyLookbackDays` | 数字 / 整数 | 严格校验与接口一致；`anomalyMinCNY: 0` 表示不设金额下限 |
+| 高级 | `peakMultiplier` | 正数 | 高峰相对空闲倍率 |
+| 高级 | `holidayCalendar` | 开关 | 关闭后只用下方两个日期列表判定峰谷 |
+| 高级 | `holidays` / `makeupWorkdays` | 日期列表（`YYYY-MM-DD`） | 去重并升序保存；同一天同时在两个列表时以调休上班日为准 |
+| 高级 | `prices` | JSON 对象文本 | 只写需要覆盖的字段，保存时由服务端做字段级严格校验 |
+
+每个字段显示当前来源（`default` / `patch` / `settings`），来源值来自配置接口的 `sources`。字段有面板覆盖时可「恢复继承值」：保存时该项发送 `null`，只删除 `overrides` 中对应键。若 `cordis.patch.yml` 仍显式配置该项，恢复后显示并使用 patch 值（来源变为 `patch`），否则使用默认值（来源变为 `default`）。面板保存的 `overrides` 始终覆盖 `cordis.patch.yml` 的同名字段；`prices`、`holidays`、`makeupWorkdays` 按整字段替换，不做层内合并。面板不会修改 `cordis.patch.yml`。
+
 ### 配置文件与优先级
 
 - 面板设置文件位于 `$DSH_HOME/storages/today-spend/config-<profile>.json`，与账本同目录、同 profile 隔离规则，文件权限 `0600`，目录按需创建。路径由 Host 推导，不接受客户端传入。

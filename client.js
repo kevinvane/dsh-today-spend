@@ -190,6 +190,59 @@ window.__ModuleLoader__.load({
         'readError': 'Could not read spend.',
         'readOnly.warning': 'Read-only mode: the ledger cannot be saved, so usage collected now will be lost after restart.',
         'readOnly.restoreUnavailable': 'Backups cannot be restored while the ledger is read-only.',
+        'settings.open': 'Settings',
+        'settings.title': 'Settings',
+        'settings.back': 'Back',
+        'settings.loading': 'Loading configuration…',
+        'settings.loadFailed': 'Could not load configuration',
+        'settings.retry': 'Retry',
+        'settings.section.basic': 'Budget, history, and alerts',
+        'settings.field.dailyBudgetCNY': 'Today\'s budget',
+        'settings.field.monthlyBudgetCNY': 'This month\'s budget',
+        'settings.field.historyDays': 'History retention days',
+        'settings.field.budgetWarnRatio': 'Budget warning ratio',
+        'settings.field.anomalyAlerts': 'Spending spike alerts',
+        'settings.field.anomalyMultiplier': 'Spike multiplier',
+        'settings.field.anomalyMinCNY': 'Spike minimum amount',
+        'settings.field.anomalyLookbackDays': 'Spike lookback days',
+        'settings.hint.budget': '¥; 0 hides the budget',
+        'settings.hint.historyDays': 'Integer 31–365; increasing it rescans history in the background',
+        'settings.hint.budgetWarnRatio': 'Percent, e.g. 80 or 87.5; 100% is always the over-budget threshold',
+        'settings.hint.anomalyMultiplier': 'Notify when today\'s spend reaches this multiple of the recent median',
+        'settings.hint.anomalyMinCNY': '¥; 0 means no minimum amount',
+        'settings.hint.anomalyLookbackDays': 'Median of the most recent N spending days, not calendar days',
+        'settings.hint.anomalyAlertsOff': 'Spike alerts are off; the settings below remain editable but will not trigger alerts',
+        'settings.unit.cny': '¥',
+        'settings.unit.percent': '%',
+        'settings.unit.days': 'd',
+        'settings.unit.multiplier': '×',
+        'settings.source.default': 'Default',
+        'settings.source.patch': 'Config file (cordis.patch.yml)',
+        'settings.source.settings': 'Panel settings',
+        'settings.source.file': 'Settings file',
+        'settings.restoreInherit': 'Restore inherited value',
+        'settings.restoreNote': 'Restoring an inherited value does not modify cordis.patch.yml; if the field is still set there, its configured value will apply.',
+        'settings.save': 'Save',
+        'settings.saving': 'Saving…',
+        'settings.saved': 'Saved and applied immediately',
+        'settings.savedRebuild': 'Saved and applied immediately; rebuilding history in the background',
+        'settings.invalidFields': 'Fix the highlighted fields first.',
+        'settings.unsavedConfirm': 'Discard unsaved changes?',
+        'settings.conflict': 'Configuration was updated in another window',
+        'settings.reloadDiscard': 'Reload (discard changes)',
+        'settings.reload': 'Reload',
+        'settings.conflictHint': 'Reload the latest configuration before saving again.',
+        'settings.writeFailed': 'Save failed; configuration is unchanged. Check storage permissions.',
+        'settings.invalidRequest': 'Invalid request; configuration was not saved.',
+        'settings.genericError': 'Save failed; please try again.',
+        'settings.error.type': 'Incorrect type',
+        'settings.error.range': 'Out of range',
+        'settings.error.integer': 'Must be an integer',
+        'settings.error.format': 'Invalid format',
+        'settings.error.unknown-key': 'Unknown setting',
+        'settings.error.too-many': 'Too many items',
+        'settings.error.unknown-field': 'Unknown field',
+        'settings.error.generic': 'Invalid value',
       },
       zh: {
         'label': '今日消耗',
@@ -354,6 +407,59 @@ window.__ModuleLoader__.load({
         'readError': '用量读取失败。',
         'readOnly.warning': '只读模式：当前无法将用量写入账本，重启后本次新增数据会丢失。',
         'readOnly.restoreUnavailable': '只读模式下无法恢复备份。',
+        'settings.open': '设置',
+        'settings.title': '设置',
+        'settings.back': '返回',
+        'settings.loading': '正在读取配置…',
+        'settings.loadFailed': '配置读取失败',
+        'settings.retry': '重试',
+        'settings.section.basic': '预算、历史与提醒',
+        'settings.field.dailyBudgetCNY': '今日预算',
+        'settings.field.monthlyBudgetCNY': '本月预算',
+        'settings.field.historyDays': '历史保留天数',
+        'settings.field.budgetWarnRatio': '预算警戒线',
+        'settings.field.anomalyAlerts': '异常提醒',
+        'settings.field.anomalyMultiplier': '异常倍数',
+        'settings.field.anomalyMinCNY': '异常金额下限',
+        'settings.field.anomalyLookbackDays': '异常回看天数',
+        'settings.hint.budget': '¥；0 表示隐藏预算',
+        'settings.hint.historyDays': '整数 31–365；增大后会后台重扫历史',
+        'settings.hint.budgetWarnRatio': '百分比，例如 80 或 87.5；100% 始终是超预算阈值',
+        'settings.hint.anomalyMultiplier': '今日金额达到近期中位数的多少倍时提醒',
+        'settings.hint.anomalyMinCNY': '¥；0 表示不设金额下限',
+        'settings.hint.anomalyLookbackDays': '最近 N 个有消费日的中位数，不是最近 N 个自然日',
+        'settings.hint.anomalyAlertsOff': '异常提醒已关闭；下方参数仍可编辑，但当前不会触发异常提醒',
+        'settings.unit.cny': '¥',
+        'settings.unit.percent': '%',
+        'settings.unit.days': '天',
+        'settings.unit.multiplier': '倍',
+        'settings.source.default': '默认值',
+        'settings.source.patch': '配置文件（cordis.patch.yml）',
+        'settings.source.settings': '面板设置',
+        'settings.source.file': '设置文件',
+        'settings.restoreInherit': '恢复继承值',
+        'settings.restoreNote': '恢复继承值不会修改 cordis.patch.yml；若其中仍配置了该字段，将回到配置文件的值。',
+        'settings.save': '保存',
+        'settings.saving': '保存中…',
+        'settings.saved': '已保存，立即生效',
+        'settings.savedRebuild': '已保存，立即生效；正在后台重建历史',
+        'settings.invalidFields': '请先修正标出的字段。',
+        'settings.unsavedConfirm': '有未保存的修改，确定放弃吗？',
+        'settings.conflict': '配置已在其他窗口更新',
+        'settings.reloadDiscard': '重新加载（放弃修改）',
+        'settings.reload': '重新加载',
+        'settings.conflictHint': '请重新加载最新配置后再保存。',
+        'settings.writeFailed': '保存失败，配置未生效，请检查存储权限',
+        'settings.invalidRequest': '请求无效，配置未保存',
+        'settings.genericError': '保存失败，请稍后重试',
+        'settings.error.type': '类型不正确',
+        'settings.error.range': '超出允许范围',
+        'settings.error.integer': '必须是整数',
+        'settings.error.format': '格式不正确',
+        'settings.error.unknown-key': '未知配置项',
+        'settings.error.too-many': '超出数量上限',
+        'settings.error.unknown-field': '包含未知字段',
+        'settings.error.generic': '输入无效',
       },
     }
 
@@ -711,6 +817,99 @@ window.__ModuleLoader__.load({
         lineHeight: '16px',
       },
       brand: { color: 'var(--dsw-alias-brand-primary)' },
+      settings: { marginTop: '8px' },
+      settingsHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' },
+      settingsSection: {
+        marginTop: '12px',
+        paddingTop: '8px',
+        borderTop: '0.5px solid var(--dsw-alias-border-l2)',
+      },
+      settingsField: { marginTop: '10px' },
+      settingsLabelRow: {
+        display: 'flex',
+        alignItems: 'baseline',
+        justifyContent: 'space-between',
+        gap: '8px',
+        flexWrap: 'wrap',
+      },
+      settingsLabel: { color: 'var(--dsw-alias-label-primary)', fontSize: '12px', fontWeight: '500' },
+      settingsSource: {
+        color: 'var(--dsw-alias-label-tertiary)',
+        fontSize: '10px',
+        lineHeight: '14px',
+        whiteSpace: 'nowrap',
+      },
+      settingsControlRow: { display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px' },
+      settingsInput: {
+        boxSizing: 'border-box',
+        flex: '1 1 auto',
+        minWidth: 0,
+        padding: '3px 6px',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-label-primary)',
+        font: 'inherit',
+        fontSize: '12px',
+      },
+      settingsHint: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '11px', lineHeight: '15px', marginTop: '2px' },
+      settingsError: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '11px', lineHeight: '15px', marginTop: '2px' },
+      settingsBanner: {
+        marginTop: '8px',
+        padding: '6px 8px',
+        border: '0.5px solid var(--dsw-alias-state-warn-primary)',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        color: 'var(--dsw-alias-state-warn-primary)',
+        fontSize: '11px',
+        lineHeight: '16px',
+      },
+      settingsSuccess: { color: 'var(--dsw-alias-state-success-primary)', fontSize: '11px', lineHeight: '16px', marginTop: '4px' },
+      settingsFooter: {
+        position: 'sticky',
+        bottom: '-16px',
+        zIndex: 1,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '8px',
+        marginTop: '12px',
+        padding: '8px 0 4px',
+        borderTop: '0.5px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-specific-menu)',
+      },
+      settingsSave: {
+        padding: '4px 12px',
+        border: 'none',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'var(--dsw-alias-brand-primary)',
+        color: 'var(--dsw-alias-label-on-brand, #fff)',
+        font: 'inherit',
+        fontSize: '12px',
+        fontWeight: '600',
+        cursor: 'pointer',
+      },
+      settingsSaveDisabled: { opacity: 0.5, cursor: 'default' },
+      settingsNote: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '11px', lineHeight: '15px', marginTop: '4px' },
+      settingsCheckboxLabel: { display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--dsw-alias-label-primary)' },
+      settingsList: { marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '2px' },
+      settingsListItem: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' },
+      settingsTextarea: {
+        boxSizing: 'border-box',
+        width: '100%',
+        minHeight: '96px',
+        resize: 'vertical',
+        padding: '4px 6px',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-label-primary)',
+        font: 'inherit',
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+        fontSize: '11px',
+        lineHeight: '16px',
+      },
+      settingsPrices: { marginTop: '4px', fontSize: '11px', lineHeight: '16px', fontVariantNumeric: 'tabular-nums' },
     }
 
     /**
@@ -1598,6 +1797,9 @@ window.__ModuleLoader__.load({
       if (raw !== null && typeof raw === 'object' && raw.ranges !== undefined && raw.ranges?.today !== undefined) {
         return {
           ...raw,
+          configRevision: Number.isSafeInteger(raw.configRevision) && raw.configRevision >= 0
+            ? raw.configRevision
+            : 0,
           currency: raw.currency ?? 'CNY',
           period: raw.period ?? 'offpeak',
           coverage: raw.coverage ?? {},
@@ -1626,6 +1828,9 @@ window.__ModuleLoader__.load({
         }
         return {
           ...raw,
+          configRevision: Number.isSafeInteger(raw.configRevision) && raw.configRevision >= 0
+            ? raw.configRevision
+            : 0,
           currency: raw.currency ?? 'CNY',
           period: raw.period ?? 'offpeak',
           coverage: raw.coverage ?? {},
@@ -1701,6 +1906,355 @@ window.__ModuleLoader__.load({
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data?.error ?? `HTTP ${response.status}`)
       return data
+    }
+
+    const CONFIG_KEYS = [
+      'dailyBudgetCNY',
+      'monthlyBudgetCNY',
+      'historyDays',
+      'peakMultiplier',
+      'holidayCalendar',
+      'holidays',
+      'makeupWorkdays',
+      'prices',
+      'budgetWarnRatio',
+      'anomalyAlerts',
+      'anomalyMultiplier',
+      'anomalyMinCNY',
+      'anomalyLookbackDays',
+    ]
+    const KNOWN_FIELD_ERRORS = new Set([
+      'type', 'range', 'integer', 'format', 'unknown-key', 'too-many', 'unknown-field',
+    ])
+    const MAX_DATE_ITEMS = 1000
+
+    /**
+     * Normalize a server field error code to one with a local message.
+     * @param {unknown} code - server or client code.
+     * @returns {string} known code or `generic`.
+     */
+    function normalizeFieldErrorCode(code) {
+      return typeof code === 'string' && KNOWN_FIELD_ERRORS.has(code) ? code : 'generic'
+    }
+
+    /**
+     * Whether a string is a real calendar day in YYYY-MM-DD form.
+     * @param {unknown} value - candidate date.
+     * @returns {boolean} true for an existing calendar day.
+     */
+    function isCalendarDateText(value) {
+      if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+      const [year, month, day] = value.split('-').map(Number)
+      if (month < 1 || month > 12 || day < 1 || day > 31) return false
+      const date = new Date(0)
+      date.setUTCHours(0, 0, 0, 0)
+      date.setUTCFullYear(year, month - 1, day)
+      return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+    }
+
+    /**
+     * Parse a numeric input string strictly (no trailing text, hex, or blanks).
+     * @param {unknown} raw - input value.
+     * @returns {number | null} parsed number or null.
+     */
+    function parseSettingNumber(raw) {
+      if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
+      if (typeof raw !== 'string') return null
+      const text = raw.trim()
+      if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text)) return null
+      const value = Number(text)
+      return Number.isFinite(value) ? value : null
+    }
+
+    /**
+     * Format a ratio as a percent text without trailing zeroes.
+     * @param {number} ratio - e.g. 0.875.
+     * @returns {string} e.g. `87.5`.
+     */
+    function formatPercentValue(ratio) {
+      if (!Number.isFinite(ratio)) return ''
+      return String(Number((ratio * 100).toFixed(6)))
+    }
+
+    /**
+     * Validate one local form draft with the same rules as the Host.
+     * @param {string} key - config key.
+     * @param {unknown} draft - local input value.
+     * @returns {{ ok: true, value: unknown } | { ok: false, code: string }} result.
+     */
+    function validateSettingDraft(key, draft) {
+      if (!CONFIG_KEYS.includes(key)) return { ok: false, code: 'unknown-key' }
+      switch (key) {
+        case 'dailyBudgetCNY':
+        case 'monthlyBudgetCNY':
+        case 'anomalyMinCNY': {
+          const value = parseSettingNumber(draft)
+          if (value === null) return { ok: false, code: 'type' }
+          if (value < 0) return { ok: false, code: 'range' }
+          return { ok: true, value: value === 0 ? 0 : value }
+        }
+        case 'historyDays': {
+          const value = parseSettingNumber(draft)
+          if (value === null) return { ok: false, code: 'type' }
+          if (!Number.isInteger(value)) return { ok: false, code: 'integer' }
+          if (value < 31 || value > 365) return { ok: false, code: 'range' }
+          return { ok: true, value }
+        }
+        case 'peakMultiplier': {
+          const value = parseSettingNumber(draft)
+          if (value === null) return { ok: false, code: 'type' }
+          if (!(value > 0)) return { ok: false, code: 'range' }
+          return { ok: true, value }
+        }
+        case 'budgetWarnRatio': {
+          if (typeof draft === 'number') {
+            return draft > 0 && draft < 1
+              ? { ok: true, value: Math.round(draft * 10000) / 10000 }
+              : { ok: false, code: 'range' }
+          }
+          if (typeof draft !== 'string') return { ok: false, code: 'type' }
+          const value = parseSettingNumber(draft)
+          if (value === null) return { ok: false, code: 'type' }
+          const ratio = value / 100
+          if (!(ratio > 0 && ratio < 1)) return { ok: false, code: 'range' }
+          return { ok: true, value: ratio }
+        }
+        case 'anomalyMultiplier': {
+          const value = parseSettingNumber(draft)
+          if (value === null) return { ok: false, code: 'type' }
+          if (!(value > 1)) return { ok: false, code: 'range' }
+          return { ok: true, value }
+        }
+        case 'anomalyLookbackDays': {
+          const value = parseSettingNumber(draft)
+          if (value === null) return { ok: false, code: 'type' }
+          if (!Number.isInteger(value)) return { ok: false, code: 'integer' }
+          if (value < 3 || value > 30) return { ok: false, code: 'range' }
+          return { ok: true, value }
+        }
+        case 'holidayCalendar':
+        case 'anomalyAlerts': {
+          if (typeof draft !== 'boolean') return { ok: false, code: 'type' }
+          return { ok: true, value: draft }
+        }
+        case 'holidays':
+        case 'makeupWorkdays': {
+          if (!Array.isArray(draft)) return { ok: false, code: 'type' }
+          if (draft.length > MAX_DATE_ITEMS) return { ok: false, code: 'too-many' }
+          for (const item of draft) {
+            if (!isCalendarDateText(item)) return { ok: false, code: 'format' }
+          }
+          return { ok: true, value: [...new Set(draft)].sort() }
+        }
+        case 'prices': {
+          if (typeof draft === 'string') {
+            try {
+              return { ok: true, value: JSON.parse(draft) }
+            } catch {
+              return { ok: false, code: 'format' }
+            }
+          }
+          if (draft !== null && typeof draft === 'object') return { ok: true, value: draft }
+          return { ok: false, code: 'type' }
+        }
+        default:
+          return { ok: false, code: 'unknown-key' }
+      }
+    }
+
+    /**
+     * Convert one canonical server value to the local form input shape.
+     * @param {string} key - config key.
+     * @param {unknown} value - canonical value.
+     * @returns {unknown} form value.
+     */
+    function formatSettingValue(key, value) {
+      if (key === 'anomalyAlerts' || key === 'holidayCalendar') return value === true
+      if (key === 'holidays' || key === 'makeupWorkdays') {
+        return Array.isArray(value) ? [...new Set(value.filter(isCalendarDateText))].sort() : []
+      }
+      if (key === 'prices') {
+        return JSON.stringify(value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {}, null, 2)
+      }
+      if (key === 'budgetWarnRatio') return formatPercentValue(typeof value === 'number' ? value : 0)
+      return typeof value === 'number' && Number.isFinite(value) ? String(value) : ''
+    }
+
+    /**
+     * Build local form drafts from one server config payload.
+     * @param {object} config - GET/PUT payload.
+     * @returns {Record<string, unknown>} drafts.
+     */
+    function draftFromConfig(config) {
+      const drafts = {}
+      const effective = config?.effective ?? {}
+      const defaults = config?.defaults ?? {}
+      const overrides = config?.overrides ?? {}
+      for (const key of CONFIG_KEYS) {
+        if (key === 'prices') {
+          drafts[key] = formatSettingValue(key, overrides.prices ?? {})
+        } else if (Object.hasOwn(effective, key)) {
+          drafts[key] = formatSettingValue(key, effective[key])
+        } else if (Object.hasOwn(defaults, key)) {
+          drafts[key] = formatSettingValue(key, defaults[key])
+        } else {
+          drafts[key] = formatSettingValue(key, undefined)
+        }
+      }
+      return drafts
+    }
+
+    /**
+     * Compute dirty keys relative to the loaded server configuration.
+     * @param {object | null} config - loaded config payload.
+     * @param {Record<string, unknown> | null} draft - local drafts.
+     * @param {Record<string, boolean>} [clears] - pending restore-inherited markers.
+     * @returns {string[]} dirty config keys.
+     */
+    function dirtyConfigKeys(config, draft, clears = {}) {
+      if (config === null || config === undefined || draft === null || draft === undefined) return []
+      const keys = []
+      const overrides = config.overrides ?? {}
+      const effective = config.effective ?? {}
+      for (const key of CONFIG_KEYS) {
+        const hasOverride = Object.hasOwn(overrides, key)
+        if (clears?.[key] === true && hasOverride) {
+          keys.push(key)
+          continue
+        }
+        if (key === 'prices') {
+          const baseline = Object.hasOwn(overrides, 'prices') ? overrides.prices : {}
+          const baselineText = formatSettingValue('prices', baseline)
+          const raw = draft.prices
+          let parsed
+          let valid = true
+          try {
+            parsed = JSON.parse(raw)
+          } catch {
+            valid = false
+          }
+          if (valid) {
+            if (JSON.stringify(parsed) !== JSON.stringify(baseline)) keys.push(key)
+          } else if (String(raw ?? '').trim() !== baselineText.trim()) {
+            keys.push(key)
+          }
+          continue
+        }
+        if (key === 'holidays' || key === 'makeupWorkdays') {
+          const current = Array.isArray(draft[key])
+            ? [...new Set(draft[key].filter(isCalendarDateText))].sort()
+            : draft[key]
+          const base = Array.isArray(effective[key])
+            ? [...new Set(effective[key].filter(isCalendarDateText))].sort()
+            : effective[key]
+          if (JSON.stringify(current) !== JSON.stringify(base)) keys.push(key)
+          continue
+        }
+        const checked = validateSettingDraft(key, draft[key])
+        if (checked.ok) {
+          if (JSON.stringify(checked.value) !== JSON.stringify(effective[key])) keys.push(key)
+        } else if (draft[key] !== formatSettingValue(key, effective[key])) {
+          keys.push(key)
+        }
+      }
+      return keys
+    }
+
+    /**
+     * Normalize one config payload from the Host.
+     * @param {unknown} raw - decoded response.
+     * @returns {object} normalized payload.
+     */
+    function normalizeConfigPayload(raw) {
+      const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+      if (!plain(raw)) throw new Error('invalid config payload')
+      return {
+        revision: Number.isSafeInteger(raw.revision) && raw.revision >= 0 ? raw.revision : 0,
+        effective: plain(raw.effective) ? raw.effective : {},
+        inherited: plain(raw.inherited) ? raw.inherited : {},
+        defaults: plain(raw.defaults) ? raw.defaults : {},
+        sources: plain(raw.sources) ? raw.sources : {},
+        overrides: plain(raw.overrides) ? raw.overrides : {},
+        resolvedPrices: plain(raw.resolvedPrices) ? raw.resolvedPrices : undefined,
+        warnings: Array.isArray(raw.warnings)
+          ? raw.warnings
+            .filter(item => plain(item)
+              && typeof item.key === 'string'
+              && typeof item.code === 'string'
+              && (item.source === 'patch' || item.source === 'file'))
+            .map(item => ({ key: item.key, code: item.code, source: item.source }))
+          : [],
+      }
+    }
+
+    /**
+     * Read settings from the Host without throwing.
+     * @param {AbortSignal} [signal] - cancellation.
+     * @returns {Promise<{ ok: boolean, value?: object, error?: string, aborted?: boolean, status?: number }>} result.
+     */
+    async function readConfig(signal) {
+      try {
+        const response = await fetch(`${ROUTE}/config`, {
+          signal,
+          headers: { accept: 'application/json' },
+        })
+        const data = await response.json().catch(() => null)
+        if (response.ok) {
+          try {
+            return { ok: true, value: normalizeConfigPayload(data), status: response.status }
+          } catch {
+            return { ok: false, error: 'invalid-response', status: response.status }
+          }
+        }
+        return {
+          ok: false,
+          error: typeof data?.error === 'string' ? data.error : 'read-failed',
+          status: response.status,
+        }
+      } catch (error) {
+        if (error?.name === 'AbortError') return { ok: false, error: 'aborted', aborted: true }
+        return { ok: false, error: 'network' }
+      }
+    }
+
+    /**
+     * Save one validated settings patch without throwing.
+     * @param {number} revision - client-known revision.
+     * @param {Record<string, unknown>} overrides - changed fields (or null to restore).
+     * @param {AbortSignal} [signal] - cancellation.
+     * @returns {Promise<{ ok: boolean, value?: object, error?: string, fields?: object[], revision?: number, aborted?: boolean, status?: number }>} result.
+     */
+    async function saveConfig(revision, overrides, signal) {
+      try {
+        const response = await fetch(`${ROUTE}/config`, {
+          method: 'PUT',
+          signal,
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ revision, overrides }),
+        })
+        const data = await response.json().catch(() => null)
+        if (response.ok) {
+          try {
+            return { ok: true, value: normalizeConfigPayload(data), status: response.status }
+          } catch {
+            return { ok: false, error: 'invalid-response', status: response.status }
+          }
+        }
+        return {
+          ok: false,
+          error: typeof data?.error === 'string' ? data.error : 'save-failed',
+          status: response.status,
+          fields: Array.isArray(data?.fields)
+            ? data.fields
+              .filter(item => item !== null && typeof item === 'object' && typeof item.key === 'string')
+              .map(item => ({ key: item.key, code: normalizeFieldErrorCode(item.code) }))
+            : undefined,
+          revision: Number.isSafeInteger(data?.revision) && data.revision >= 0 ? data.revision : undefined,
+        }
+      } catch (error) {
+        if (error?.name === 'AbortError') return { ok: false, error: 'aborted', aborted: true }
+        return { ok: false, error: 'network' }
+      }
     }
 
     /**
@@ -2154,6 +2708,200 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Settings view for the basic budget, history, and alert fields.
+     * @param {object} props - settings panel props.
+     */
+    function SettingsPanel({
+      t,
+      load,
+      config,
+      draft,
+      errors,
+      clears,
+      saving,
+      message,
+      hasUnsaved,
+      staleRevision,
+      onBack,
+      onRetry,
+      onReload,
+      onChange,
+      onRestore,
+      onSave,
+      registerField,
+    }) {
+      const head = h('div', { style: style.settingsHead },
+        h('button', {
+          type: 'button',
+          style: saving ? { ...style.linkButton, ...style.linkButtonBusy } : style.linkButton,
+          disabled: saving,
+          onClick: onBack,
+        }, `← ${t('settings.back')}`),
+        h('span', { style: style.muted }, t('settings.section.basic')),
+      )
+
+      if (load?.status === 'error') {
+        return h('div', { style: style.settings },
+          head,
+          h('div', { role: 'alert', style: { ...style.muted, ...style.error, marginTop: '8px' } },
+            t('settings.loadFailed')),
+          h('div', { style: style.actions },
+            h('button', { type: 'button', style: style.linkButton, onClick: onRetry }, t('settings.retry')),
+          ),
+        )
+      }
+      if (load?.status !== 'ready' || config === null) {
+        return h('div', { style: style.settings },
+          head,
+          h('div', { role: 'status', style: { ...style.muted, marginTop: '8px' } }, t('settings.loading')),
+        )
+      }
+
+      const conflictVisible = message?.kind === 'conflict' || (staleRevision && hasUnsaved)
+      const hasErrors = Object.keys(errors ?? {}).length > 0
+      const disabled = saving
+      const renderError = key => {
+        if (errors?.[key] === undefined) return null
+        return h('div', {
+          id: `today-spend-setting-${key}-error`,
+          role: 'alert',
+          'aria-live': 'polite',
+          style: style.settingsError,
+        }, t(`settings.error.${normalizeFieldErrorCode(errors[key])}`))
+      }
+      const renderSourceRow = (key, labelNode) => {
+        const source = config.sources?.[key] ?? 'default'
+        const hasOverride = Object.hasOwn(config.overrides ?? {}, key)
+        return h('div', { style: style.settingsLabelRow },
+          labelNode,
+          h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' } },
+            h('span', { style: style.settingsSource }, t(`settings.source.${source}`)),
+            hasOverride
+              ? h('button', {
+                type: 'button',
+                style: { ...style.linkButton, margin: 0, padding: '0 2px', fontSize: '11px', ...(disabled ? style.linkButtonBusy : null) },
+                disabled,
+                onClick: () => { onRestore(key) },
+              }, t('settings.restoreInherit'))
+              : null,
+          ),
+        )
+      }
+      const renderInput = (key, options = {}) => {
+        const id = `today-spend-setting-${key}`
+        const hint = options.hint === undefined ? null : t(options.hint)
+        const hasError = errors?.[key] !== undefined
+        const hintId = hint === null ? undefined : `${id}-hint`
+        const errorId = hasError ? `${id}-error` : undefined
+        const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined
+        if (options.checkbox === true) {
+          return h('div', { key, style: style.settingsField },
+            renderSourceRow(key, h('label', {
+              htmlFor: id,
+              style: { ...style.settingsCheckboxLabel, ...style.settingsLabel },
+            },
+              h('input', {
+                id,
+                ref: node => registerField(key, node),
+                type: 'checkbox',
+                checked: draft?.[key] === true,
+                disabled,
+                'aria-invalid': hasError ? 'true' : undefined,
+                'aria-describedby': describedBy,
+                onChange: event => { onChange(key, event.target.checked === true) },
+              }),
+              t(`settings.field.${key}`),
+            )),
+            hint === null ? null : h('div', { id: hintId, style: style.settingsHint }, hint),
+            options.extraHint === undefined ? null : h('div', { style: style.settingsHint }, t(options.extraHint)),
+            renderError(key),
+          )
+        }
+        return h('div', { key, style: style.settingsField },
+          renderSourceRow(key, h('label', { htmlFor: id, style: style.settingsLabel }, t(`settings.field.${key}`))),
+          h('div', { style: style.settingsControlRow },
+            h('input', {
+              id,
+              ref: node => registerField(key, node),
+              type: 'number',
+              inputMode: options.integer === true ? 'numeric' : 'decimal',
+              step: options.integer === true ? 1 : 'any',
+              min: options.min,
+              max: options.max,
+              value: draft?.[key] ?? '',
+              disabled,
+              'aria-invalid': hasError ? 'true' : undefined,
+              'aria-describedby': describedBy,
+              style: style.settingsInput,
+              onChange: event => { onChange(key, event.target.value) },
+            }),
+            options.unit === undefined
+              ? null
+              : h('span', { style: style.muted }, t(options.unit)),
+          ),
+          hint === null ? null : h('div', { id: hintId, style: style.settingsHint }, hint),
+          renderError(key),
+        )
+      }
+
+      return h('div', { style: style.settings },
+        head,
+        conflictVisible
+          ? h('div', { role: 'status', style: style.settingsBanner },
+            h('div', null, t('settings.conflict')),
+            h('div', null, t('settings.conflictHint')),
+            h('div', null,
+              h('button', {
+                type: 'button',
+                style: { ...style.linkButton, margin: '4px 0 0', padding: 0, ...(disabled ? style.linkButtonBusy : null) },
+                disabled,
+                onClick: onReload,
+              }, hasUnsaved ? t('settings.reloadDiscard') : t('settings.reload')),
+            ))
+          : null,
+        renderInput('dailyBudgetCNY', { unit: 'settings.unit.cny', hint: 'settings.hint.budget' }),
+        renderInput('monthlyBudgetCNY', { unit: 'settings.unit.cny', hint: 'settings.hint.budget' }),
+        renderInput('historyDays', { integer: true, min: 31, max: 365, unit: 'settings.unit.days', hint: 'settings.hint.historyDays' }),
+        renderInput('budgetWarnRatio', { unit: 'settings.unit.percent', hint: 'settings.hint.budgetWarnRatio' }),
+        renderInput('anomalyAlerts', {
+          checkbox: true,
+          extraHint: draft?.anomalyAlerts === false ? 'settings.hint.anomalyAlertsOff' : undefined,
+        }),
+        renderInput('anomalyMultiplier', { unit: 'settings.unit.multiplier', hint: 'settings.hint.anomalyMultiplier' }),
+        renderInput('anomalyMinCNY', { unit: 'settings.unit.cny', hint: 'settings.hint.anomalyMinCNY' }),
+        renderInput('anomalyLookbackDays', { integer: true, min: 3, max: 30, unit: 'settings.unit.days', hint: 'settings.hint.anomalyLookbackDays' }),
+        h('div', { style: style.settingsNote }, t('settings.restoreNote')),
+        message?.kind === 'saved'
+          ? h('div', { role: 'status', 'aria-live': 'polite', style: style.settingsSuccess },
+            message.historyRebuild === true ? t('settings.savedRebuild') : t('settings.saved'))
+          : null,
+        message?.kind === 'error'
+          ? h('div', { role: 'alert', 'aria-live': 'polite', style: { ...style.muted, ...style.error, marginTop: '4px' } },
+            message.code === 'invalid-config'
+              ? t('settings.invalidFields')
+              : message.code === 'write-failed'
+                ? t('settings.writeFailed')
+                : message.code === 'invalid-request'
+                  ? t('settings.invalidRequest')
+                  : t('settings.genericError'))
+          : null,
+        h('div', { style: style.settingsFooter },
+          h('span', { style: style.muted }, saving ? t('settings.saving') : ''),
+          h('button', {
+            type: 'button',
+            style: {
+              ...style.settingsSave,
+              ...(disabled || !hasUnsaved || hasErrors ? style.settingsSaveDisabled : null),
+            },
+            disabled: disabled || !hasUnsaved || hasErrors,
+            'aria-busy': saving,
+            onClick: onSave,
+          }, saving ? t('settings.saving') : t('settings.save')),
+        ),
+      )
+    }
+
+    /**
      * One ambient composer-dock strip plus its expandable breakdown card.
      * @param {{ t: (key: string, params?: Record<string, string>) => string }} props - locale seat.
      */
@@ -2182,6 +2930,14 @@ window.__ModuleLoader__.load({
       const [now, setNow] = React.useState(() => Date.now())
       const [rangeNotice, setRangeNotice] = React.useState(null)
       const [detailProject, setDetailProject] = React.useState(null)
+      const [settingsOpen, setSettingsOpen] = React.useState(false)
+      const [settingsLoad, setSettingsLoad] = React.useState({ status: 'idle' })
+      const [configData, setConfigData] = React.useState(null)
+      const [settingsDraft, setSettingsDraft] = React.useState(null)
+      const [settingsErrors, setSettingsErrors] = React.useState({})
+      const [settingsClears, setSettingsClears] = React.useState({})
+      const [settingsSaving, setSettingsSaving] = React.useState(false)
+      const [settingsMessage, setSettingsMessage] = React.useState(null)
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
       const cardRef = React.useRef(null)
@@ -2190,6 +2946,11 @@ window.__ModuleLoader__.load({
       const backupSeqRef = React.useRef(0)
       const backupAbortRef = React.useRef(null)
       const backupMountedRef = React.useRef(true)
+      const settingsSeqRef = React.useRef(0)
+      const settingsAbortRef = React.useRef(null)
+      const settingsMountedRef = React.useRef(true)
+      const settingsAutoReloadRef = React.useRef(null)
+      const settingsFocusRef = React.useRef({})
 
       React.useEffect(() => {
         const controller = new AbortController()
@@ -2277,24 +3038,6 @@ window.__ModuleLoader__.load({
         return () => { window.cancelAnimationFrame(frame) }
       }, [open])
 
-      React.useEffect(() => {
-        if (!open) return undefined
-        const onPointerDown = (event) => {
-          if (rootRef.current !== null && !rootRef.current.contains(event.target)) setOpen(false)
-        }
-        const onKeyDown = (event) => {
-          if (event.key !== 'Escape') return
-          setOpen(false)
-          triggerRef.current?.focus()
-        }
-        document.addEventListener('mousedown', onPointerDown)
-        document.addEventListener('keydown', onKeyDown)
-        return () => {
-          document.removeEventListener('mousedown', onPointerDown)
-          document.removeEventListener('keydown', onKeyDown)
-        }
-      }, [open])
-
       const value = result.status === 'ready' ? result.value : undefined
       const failed = result.status === 'error' || (result.status === 'ready' && result.error !== undefined)
       const detail = detailSession !== null && value?.ranges?.detail?.id === detailSession
@@ -2360,11 +3103,20 @@ window.__ModuleLoader__.load({
         ? (result.status === 'error' ? t('error') : t('loading'))
         : `≈${money(today.totalCNY)}`
       const active = open || hovered
-      const heading = detailSession !== null
-        ? t('detail.title')
-        : detailProject !== null
-          ? t('detail.projectTitle')
-          : t(`heading.${period}`)
+      const heading = settingsOpen
+        ? t('settings.title')
+        : detailSession !== null
+          ? t('detail.title')
+          : detailProject !== null
+            ? t('detail.projectTitle')
+            : t(`heading.${period}`)
+      const settingsDirtyKeys = settingsOpen
+        ? dirtyConfigKeys(configData, settingsDraft, settingsClears)
+        : []
+      const settingsHasUnsaved = settingsDirtyKeys.length > 0
+      const settingsStaleRevision = settingsOpen
+        && configData !== null
+        && (value?.configRevision ?? 0) !== configData.revision
       const stale = failed && value !== undefined
       const readOnly = value?.readOnly === true
       const hasDailyBudget = dailyBudget !== undefined && dailyBudget.limitCNY > 0
@@ -2470,6 +3222,20 @@ window.__ModuleLoader__.load({
             // Ignore abort failures from stub controllers.
           }
           backupAbortRef.current = null
+        }
+      }, [])
+
+      React.useEffect(() => {
+        settingsMountedRef.current = true
+        return () => {
+          settingsMountedRef.current = false
+          settingsSeqRef.current += 1
+          try {
+            settingsAbortRef.current?.abort?.()
+          } catch {
+            // Ignore abort failures from stub controllers.
+          }
+          settingsAbortRef.current = null
         }
       }, [])
 
@@ -2649,6 +3415,270 @@ window.__ModuleLoader__.load({
         setAttempt(current => current + 1)
       }
 
+      const cancelSettingsRequest = () => {
+        settingsSeqRef.current += 1
+        try {
+          settingsAbortRef.current?.abort?.()
+        } catch {
+          // Ignore abort failures from stub controllers.
+        }
+        settingsAbortRef.current = null
+      }
+
+      const startSettingsRequest = () => {
+        cancelSettingsRequest()
+        const seq = settingsSeqRef.current
+        const controller = typeof AbortController === 'function' ? new AbortController() : null
+        settingsAbortRef.current = controller
+        return { seq, signal: controller?.signal }
+      }
+
+      const focusSettingField = key => {
+        if (typeof key !== 'string' || key.length === 0) return
+        try {
+          settingsFocusRef.current?.[key]?.focus?.()
+        } catch {
+          // Stub renderers may not provide focusable nodes.
+        }
+      }
+
+      const applyLoadedConfig = payload => {
+        setConfigData(payload)
+        setSettingsDraft(draftFromConfig(payload))
+        setSettingsErrors({})
+        setSettingsClears({})
+        setSettingsLoad({ status: 'ready' })
+      }
+
+      const loadConfig = async () => {
+        const { seq, signal } = startSettingsRequest()
+        setSettingsLoad({ status: 'loading' })
+        setSettingsMessage(null)
+        try {
+          const result = await readConfig(signal)
+          if (!settingsMountedRef.current || settingsSeqRef.current !== seq) return
+          if (!result.ok) {
+            if (result.aborted === true) return
+            setSettingsLoad({ status: 'error', error: result.error ?? 'read-failed' })
+            return
+          }
+          applyLoadedConfig(result.value)
+        } catch {
+          if (!settingsMountedRef.current || settingsSeqRef.current !== seq) return
+          setSettingsLoad({ status: 'error', error: 'read-failed' })
+        }
+      }
+
+      const confirmDiscardSettings = () => {
+        if (settingsSaving) return false
+        if (!settingsHasUnsaved) return true
+        if (typeof window.confirm === 'function') {
+          return window.confirm(t('settings.unsavedConfirm')) === true
+        }
+        return true
+      }
+
+      const closeSettingsIfAllowed = (alsoCloseCard = false) => {
+        if (!settingsOpen) {
+          if (alsoCloseCard) setOpen(false)
+          return true
+        }
+        if (settingsSaving) return false
+        if (!confirmDiscardSettings()) return false
+        cancelSettingsRequest()
+        setSettingsOpen(false)
+        setSettingsMessage(null)
+        setSettingsErrors({})
+        setSettingsClears({})
+        setSettingsLoad({ status: 'idle' })
+        if (alsoCloseCard) setOpen(false)
+        return true
+      }
+
+      React.useEffect(() => {
+        if (!open) return undefined
+        const onPointerDown = (event) => {
+          if (rootRef.current !== null && !rootRef.current.contains(event.target)) {
+            if (settingsOpen) {
+              closeSettingsIfAllowed(true)
+            } else {
+              setOpen(false)
+            }
+          }
+        }
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') return
+          if (settingsOpen) {
+            if (closeSettingsIfAllowed(true)) triggerRef.current?.focus()
+            return
+          }
+          setOpen(false)
+          triggerRef.current?.focus()
+        }
+        document.addEventListener('mousedown', onPointerDown)
+        document.addEventListener('keydown', onKeyDown)
+        return () => {
+          document.removeEventListener('mousedown', onPointerDown)
+          document.removeEventListener('keydown', onKeyDown)
+        }
+      }, [open, settingsOpen, settingsSaving, settingsHasUnsaved])
+
+      const openSettings = () => {
+        if (settingsOpen) {
+          closeSettingsIfAllowed(false)
+          return
+        }
+        if (settingsSaving) return
+        if (detailSession !== null) setDetailSession(null)
+        if (detailProject !== null) setDetailProject(null)
+        if (rangeOpen) setRangeOpen(false)
+        settingsAutoReloadRef.current = null
+        setSettingsMessage(null)
+        setSettingsErrors({})
+        setSettingsClears({})
+        setSettingsOpen(true)
+        void loadConfig()
+      }
+
+      const changeSettingField = (key, value) => {
+        setSettingsDraft(previous => ({ ...(previous ?? {}), [key]: value }))
+        setSettingsClears(previous => {
+          if (previous?.[key] !== true) return previous ?? {}
+          const next = { ...previous }
+          delete next[key]
+          return next
+        })
+        const checked = validateSettingDraft(key, value)
+        setSettingsErrors(previous => {
+          const next = { ...(previous ?? {}) }
+          if (checked.ok) delete next[key]
+          else next[key] = normalizeFieldErrorCode(checked.code)
+          return next
+        })
+      }
+
+      const restoreSettingField = key => {
+        if (configData === null) return
+        const overrides = configData.overrides ?? {}
+        const hasOverride = Object.hasOwn(overrides, key)
+        const inherited = key === 'prices'
+          ? {}
+          : Object.hasOwn(configData.inherited ?? {}, key)
+            ? configData.inherited[key]
+            : Object.hasOwn(configData.defaults ?? {}, key)
+              ? configData.defaults[key]
+              : configData.effective?.[key]
+        setSettingsDraft(previous => ({
+          ...(previous ?? {}),
+          [key]: formatSettingValue(key, inherited),
+        }))
+        if (hasOverride) {
+          setSettingsClears(previous => ({ ...(previous ?? {}), [key]: true }))
+        }
+        setSettingsErrors(previous => {
+          if (previous?.[key] === undefined) return previous ?? {}
+          const next = { ...previous }
+          delete next[key]
+          return next
+        })
+      }
+
+      const submitSettings = async () => {
+        if (settingsSaving || configData === null) return
+        const dirtyKeys = dirtyConfigKeys(configData, settingsDraft, settingsClears)
+        if (dirtyKeys.length === 0) return
+        const overrides = configData.overrides ?? {}
+        const fieldErrors = {}
+        const patch = {}
+        for (const key of dirtyKeys) {
+          if (settingsClears?.[key] === true && Object.hasOwn(overrides, key)) {
+            patch[key] = null
+            continue
+          }
+          const checked = validateSettingDraft(key, settingsDraft?.[key])
+          if (!checked.ok) {
+            fieldErrors[key] = normalizeFieldErrorCode(checked.code)
+          } else {
+            patch[key] = checked.value
+          }
+        }
+        const errorKeys = Object.keys(fieldErrors)
+        if (errorKeys.length > 0) {
+          setSettingsErrors(previous => ({ ...(previous ?? {}), ...fieldErrors }))
+          setSettingsMessage({ kind: 'error', code: 'invalid-config' })
+          focusSettingField(errorKeys[0])
+          return
+        }
+        if (Object.keys(patch).length === 0) return
+        const previousHistoryDays = configData.effective?.historyDays
+        const snapshotRevisionBeforeSave = value?.configRevision ?? 0
+        const { seq, signal } = startSettingsRequest()
+        setSettingsSaving(true)
+        setSettingsMessage(null)
+        settingsAutoReloadRef.current = snapshotRevisionBeforeSave
+        try {
+          const result = await saveConfig(configData.revision, patch, signal)
+          if (!settingsMountedRef.current || settingsSeqRef.current !== seq) return
+          if (result.ok === true) {
+            const nextHistoryDays = result.value.effective?.historyDays
+            setConfigData(result.value)
+            setSettingsDraft(draftFromConfig(result.value))
+            setSettingsErrors({})
+            setSettingsClears({})
+            setSettingsLoad({ status: 'ready' })
+            setSettingsMessage({
+              kind: 'saved',
+              historyRebuild: Number(nextHistoryDays) > Number(previousHistoryDays),
+            })
+            setAttempt(current => current + 1)
+            return
+          }
+          if (result.aborted === true) return
+          if (result.error === 'invalid-config') {
+            const mapped = {}
+            let firstKey = null
+            for (const field of result.fields ?? []) {
+              if (!CONFIG_KEYS.includes(field.key)) continue
+              mapped[field.key] = normalizeFieldErrorCode(field.code)
+              if (firstKey === null) firstKey = field.key
+            }
+            setSettingsErrors(previous => ({ ...(previous ?? {}), ...mapped }))
+            setSettingsMessage({ kind: 'error', code: 'invalid-config' })
+            focusSettingField(firstKey)
+          } else if (result.error === 'revision-conflict' || result.error === 'external-change') {
+            setSettingsMessage({ kind: 'conflict', code: result.error, revision: result.revision })
+          } else if (result.error === 'write-failed') {
+            setSettingsMessage({ kind: 'error', code: 'write-failed' })
+          } else if (result.error === 'invalid-request') {
+            setSettingsMessage({ kind: 'error', code: 'invalid-request' })
+          } else {
+            setSettingsMessage({ kind: 'error', code: 'generic' })
+          }
+        } catch {
+          if (settingsMountedRef.current && settingsSeqRef.current === seq) {
+            setSettingsMessage({ kind: 'error', code: 'generic' })
+          }
+        } finally {
+          if (settingsMountedRef.current && settingsSeqRef.current === seq) {
+            setSettingsSaving(false)
+          }
+        }
+      }
+
+      React.useEffect(() => {
+        if (!settingsOpen || configData === null) return
+        const snapshotRevision = value?.configRevision ?? 0
+        if (snapshotRevision === configData.revision) {
+          settingsAutoReloadRef.current = null
+          return
+        }
+        if (settingsSaving || settingsLoad?.status === 'loading') return
+        if (settingsDirtyKeys.length > 0) return
+        if (settingsAutoReloadRef.current === snapshotRevision) return
+        settingsAutoReloadRef.current = snapshotRevision
+        void loadConfig()
+      }, [settingsOpen, value?.configRevision, configData, settingsDirtyKeys.length, settingsSaving, settingsLoad?.status])
+
       const openRange = () => {
         if (rangeOpen) {
           setRangeOpen(false)
@@ -2674,6 +3704,7 @@ window.__ModuleLoader__.load({
           setRangeError(error)
           return
         }
+        if (settingsOpen && !closeSettingsIfAllowed(false)) return
         setRangeError(null)
         setRangeOpen(false)
         setDetailSession(null)
@@ -2706,7 +3737,17 @@ window.__ModuleLoader__.load({
         title: sessionHint === '' ? t('hint') : `${t('hint')} · ${sessionHint}`,
         onMouseEnter: () => { setHovered(true) },
         onMouseLeave: () => { setHovered(false) },
-        onClick: () => { setOpen(current => !current) },
+        onClick: () => {
+          if (!open) {
+            setOpen(true)
+            return
+          }
+          if (settingsOpen) {
+            closeSettingsIfAllowed(true)
+            return
+          }
+          setOpen(false)
+        },
       },
         h('span', { style: style.label }, t('label')),
         h('span', {
@@ -2747,22 +3788,31 @@ window.__ModuleLoader__.load({
         },
           h('div', { style: style.headRow },
             h('span', { style: style.title }, heading),
-            value !== undefined
-              ? h('div', { style: style.headActions },
-                h('span', {
+            h('div', { style: style.headActions },
+              value !== undefined
+                ? h('span', {
                   style: { ...style.badge, color: periodColor, borderColor: periodColor },
                   title: periodBadgeTitle,
-                }, periodBadgeText),
-                detailSession === null && detailProject === null
-                  ? h('button', {
-                    type: 'button',
-                    style: style.linkButton,
-                    'aria-expanded': rangeOpen,
-                    onClick: openRange,
-                  }, t('range.title'))
-                  : null,
-              )
-              : null,
+                }, periodBadgeText)
+                : null,
+              value !== undefined && detailSession === null && detailProject === null
+                ? h('button', {
+                  type: 'button',
+                  style: style.linkButton,
+                  'aria-expanded': rangeOpen,
+                  onClick: openRange,
+                }, t('range.title'))
+                : null,
+              h('button', {
+                type: 'button',
+                style: { ...style.linkButton, ...(settingsOpen ? { fontWeight: '600' } : null) },
+                'aria-label': t('settings.open'),
+                'aria-expanded': settingsOpen,
+                title: t('settings.open'),
+                disabled: settingsOpen && settingsSaving,
+                onClick: openSettings,
+              }, h('span', { 'aria-hidden': true }, '⚙'), ` ${t('settings.open')}`),
+            ),
           ),
           readOnly
             ? h('div', { role: 'status', style: style.readOnlyBanner }, t('readOnly.warning'))
@@ -2808,7 +3858,44 @@ window.__ModuleLoader__.load({
                 : null,
             )
             : null,
-          detailSession !== null
+          settingsOpen
+            ? h(React.Fragment, null,
+              h('div', { style: style.tabs, role: 'group', 'aria-label': t('settings.title') },
+                tabs.map(id => h('button', {
+                  key: id,
+                  type: 'button',
+                  'aria-pressed': period === id,
+                  style: period === id ? { ...style.tab, ...style.tabActive } : style.tab,
+                  onClick: () => {
+                    if (!closeSettingsIfAllowed(false)) return
+                    setRangeNotice(null)
+                    setPeriod(id)
+                  },
+                }, t(`tab.${id}`))),
+              ),
+              h(SettingsPanel, {
+                t,
+                load: settingsLoad,
+                config: configData,
+                draft: settingsDraft,
+                errors: settingsErrors,
+                clears: settingsClears,
+                saving: settingsSaving,
+                message: settingsMessage,
+                hasUnsaved: settingsHasUnsaved,
+                staleRevision: settingsStaleRevision,
+                onBack: () => { closeSettingsIfAllowed(false) },
+                onRetry: () => { void loadConfig() },
+                onReload: () => { void loadConfig() },
+                onChange: changeSettingField,
+                onRestore: restoreSettingField,
+                onSave: () => { void submitSettings() },
+                registerField: (key, node) => {
+                  settingsFocusRef.current[key] = node
+                },
+              }),
+            )
+            : detailSession !== null
             ? h(SessionDetail, {
               detail,
               loading: detail === undefined && !failed,
@@ -2846,6 +3933,7 @@ window.__ModuleLoader__.load({
               'aria-pressed': period === id,
               style: period === id ? { ...style.tab, ...style.tabActive } : style.tab,
               onClick: () => {
+                if (settingsOpen && !closeSettingsIfAllowed(false)) return
                 setRangeNotice(null)
                 if (detailProject !== null) setDetailProject(null)
                 setPeriod(id)
@@ -3004,6 +4092,7 @@ window.__ModuleLoader__.load({
                     title: `${id} · ${t('detail.open')}`,
                     style: style.sessionMain,
                     onClick: () => {
+                      if (settingsOpen && !closeSettingsIfAllowed(false)) return
                       if (detailProject !== null) setDetailProject(null)
                       setDetailSession(id)
                     },
@@ -3011,6 +4100,7 @@ window.__ModuleLoader__.load({
                       if (event.target !== event.currentTarget) return
                       if (event.key !== 'Enter' && event.key !== ' ') return
                       event.preventDefault()
+                      if (settingsOpen && !closeSettingsIfAllowed(false)) return
                       if (detailProject !== null) setDetailProject(null)
                       setDetailSession(id)
                     },
@@ -3063,6 +4153,7 @@ window.__ModuleLoader__.load({
                   const label = projectDisplayName(project, duplicateProjects, t)
                   const open = () => {
                     if (unassigned) return
+                    if (settingsOpen && !closeSettingsIfAllowed(false)) return
                     if (detailSession !== null) setDetailSession(null)
                     setDetailProject(project.key)
                   }

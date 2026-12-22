@@ -53,6 +53,37 @@ const snapshot = {
   },
 }
 
+function makeConfigPayload(options = {}) {
+  const defaults = {
+    dailyBudgetCNY: 5,
+    monthlyBudgetCNY: 100,
+    historyDays: 35,
+    peakMultiplier: 2,
+    holidayCalendar: true,
+    holidays: [],
+    makeupWorkdays: [],
+    prices: {},
+    budgetWarnRatio: 0.8,
+    anomalyAlerts: true,
+    anomalyMultiplier: 3,
+    anomalyMinCNY: 1,
+    anomalyLookbackDays: 7,
+  }
+  const effective = { ...defaults, ...(options.effective ?? {}) }
+  const inherited = { ...defaults, ...(options.inherited ?? {}) }
+  const sources = { ...Object.fromEntries(Object.keys(defaults).map(key => [key, 'default'])), ...(options.sources ?? {}) }
+  return {
+    revision: options.revision ?? 2,
+    effective,
+    inherited,
+    defaults,
+    sources,
+    overrides: options.overrides ?? {},
+    resolvedPrices: options.resolvedPrices ?? {},
+    warnings: options.warnings ?? [],
+  }
+}
+
 function fakeStorage(initial = {}) {
   const items = new Map(Object.entries(initial))
   return {
@@ -67,7 +98,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage, navigator, document } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, normalizeAlerts, thresholdPercent, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, notificationFor, notificationsFor, anomalyFor, normalizeAlerts, thresholdPercent, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice, normalizeSnapshot, normalizeFieldErrorCode, isCalendarDateText, parseSettingNumber, formatPercentValue, validateSettingDraft, formatSettingValue, draftFromConfig, dirtyConfigKeys, normalizeConfigPayload, readConfig, saveConfig }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -2375,4 +2406,684 @@ test('custom warning ratio drives budget colors, pill status, and notification t
   ))
   secondEffect.fn()
   assert.equal(shown.length, 2, 'crossing the same threshold again does not resend')
+})
+
+const flush = async () => {
+  for (let i = 0; i < 3; i += 1) await new Promise(resolve => setTimeout(resolve, 0))
+}
+
+async function openLoadedSettings(options = {}) {
+  const value = options.value ?? { ...snapshot, configRevision: 2 }
+  const config = options.config ?? makeConfigPayload()
+  const harness = createPersistentHarness(() => undefined, {
+    0: { status: 'ready', value },
+    1: true,
+    4: 'today',
+    ...(options.states ?? {}),
+  })
+  harness.sandbox.AbortController = AbortController
+  const calls = []
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: async () => config })
+  }
+  let tree = harness.render()
+  const button = findNode(tree, node => node.type === 'button' && node.props?.['aria-label'] === '设置')
+  assert.ok(button, 'settings button exists')
+  button.props.onClick()
+  await flush()
+  tree = harness.render()
+  return { harness, calls, tree, config }
+}
+
+function settingInput(tree, key) {
+  return findNode(tree, node => node.props?.id === `today-spend-setting-${key}`)
+}
+
+test('settings draft helpers convert percentages, budgets, and dirty fields', () => {
+  const helpers = helperClient()
+  const {
+    validateSettingDraft,
+    formatSettingValue,
+    formatPercentValue,
+    draftFromConfig,
+    dirtyConfigKeys,
+  } = helpers
+
+  assert.deepEqual({ ...validateSettingDraft('dailyBudgetCNY', '0') }, { ok: true, value: 0 })
+  assert.deepEqual({ ...validateSettingDraft('monthlyBudgetCNY', '12.5') }, { ok: true, value: 12.5 })
+  assert.equal(validateSettingDraft('dailyBudgetCNY', '-1').code, 'range')
+  assert.equal(validateSettingDraft('monthlyBudgetCNY', '').code, 'type')
+  assert.equal(validateSettingDraft('anomalyMinCNY', 'abc').code, 'type')
+  assert.deepEqual({ ...validateSettingDraft('historyDays', '31') }, { ok: true, value: 31 })
+  assert.equal(validateSettingDraft('historyDays', '30').code, 'range')
+  assert.equal(validateSettingDraft('historyDays', '366').code, 'range')
+  assert.equal(validateSettingDraft('historyDays', '35.5').code, 'integer')
+  assert.deepEqual({ ...validateSettingDraft('budgetWarnRatio', '80') }, { ok: true, value: 0.8 })
+  assert.deepEqual({ ...validateSettingDraft('budgetWarnRatio', '87.5') }, { ok: true, value: 0.875 })
+  assert.equal(validateSettingDraft('budgetWarnRatio', '100').code, 'range')
+  assert.equal(validateSettingDraft('budgetWarnRatio', '0').code, 'range')
+  assert.equal(validateSettingDraft('budgetWarnRatio', 'abc').code, 'type')
+  assert.deepEqual({ ...validateSettingDraft('peakMultiplier', '1.5') }, { ok: true, value: 1.5 })
+  assert.equal(validateSettingDraft('peakMultiplier', '0').code, 'range')
+  assert.deepEqual({ ...validateSettingDraft('anomalyMultiplier', '2.5') }, { ok: true, value: 2.5 })
+  assert.equal(validateSettingDraft('anomalyMultiplier', '1').code, 'range')
+  assert.deepEqual({ ...validateSettingDraft('anomalyLookbackDays', '7') }, { ok: true, value: 7 })
+  assert.equal(validateSettingDraft('anomalyLookbackDays', '2').code, 'range')
+  assert.equal(validateSettingDraft('anomalyLookbackDays', '7.5').code, 'integer')
+  assert.deepEqual({ ...validateSettingDraft('anomalyAlerts', false) }, { ok: true, value: false })
+  assert.equal(validateSettingDraft('anomalyAlerts', 'yes').code, 'type')
+
+  assert.equal(formatSettingValue('budgetWarnRatio', 0.8), '80')
+  assert.equal(formatSettingValue('budgetWarnRatio', 0.875), '87.5')
+  assert.equal(formatPercentValue(0.875), '87.5')
+  assert.equal(formatSettingValue('historyDays', 35), '35')
+  assert.equal(formatSettingValue('anomalyAlerts', false), false)
+
+  const config = makeConfigPayload({
+    effective: { dailyBudgetCNY: 8 },
+    inherited: { dailyBudgetCNY: 5 },
+    overrides: { dailyBudgetCNY: 8 },
+    sources: { dailyBudgetCNY: 'settings' },
+  })
+  const draft = draftFromConfig(config)
+  assert.equal(draft.dailyBudgetCNY, '8')
+  assert.equal(draft.budgetWarnRatio, '80')
+  assert.equal(dirtyConfigKeys(config, draft).join(','), '')
+  assert.equal(dirtyConfigKeys(config, { ...draft, dailyBudgetCNY: '9' }).join(','), 'dailyBudgetCNY')
+  assert.equal(dirtyConfigKeys(config, draft, { dailyBudgetCNY: true }).join(','), 'dailyBudgetCNY')
+})
+
+test('config API client maps success, 400, 409, 500, network, and abort results', async () => {
+  const sandbox = loadClient()
+  sandbox.__definition.factory(() => ({ createElement() {}, useState() {}, useEffect() {}, useRef() {} }))
+  const { readConfig, saveConfig, normalizeConfigPayload } = sandbox.__helpers
+  assert.throws(() => normalizeConfigPayload(null))
+  const payload = makeConfigPayload({ revision: 3, warnings: [{ key: 'historyDays', code: 'type', source: 'patch' }, { key: 'x', code: 'bad', source: 'weird' }] })
+  assert.equal(normalizeConfigPayload(payload).revision, 3)
+  assert.equal(normalizeConfigPayload(payload).warnings.length, 1)
+  assert.equal(normalizeConfigPayload(payload).warnings[0].source, 'patch')
+
+  const requests = []
+  sandbox.fetch = async (url, options = {}) => {
+    requests.push({ url, options })
+    return { ok: true, status: 200, json: async () => payload }
+  }
+  const readOk = await readConfig()
+  assert.equal(readOk.ok, true)
+  assert.equal(readOk.value.revision, 3)
+  assert.equal(readOk.value.warnings.length, 1)
+  assert.equal(requests[0].url, 'api/today-spend/config')
+  assert.equal(requests[0].options.headers.accept, 'application/json')
+
+  const saveOk = await saveConfig(2, { dailyBudgetCNY: 8 })
+  assert.equal(saveOk.ok, true)
+  assert.equal(requests[1].options.method, 'PUT')
+  assert.equal(requests[1].options.headers['content-type'], 'application/json')
+  assert.deepEqual(JSON.parse(requests[1].options.body), { revision: 2, overrides: { dailyBudgetCNY: 8 } })
+
+  sandbox.fetch = async () => ({
+    ok: false,
+    status: 400,
+    json: async () => ({
+      error: 'invalid-config',
+      fields: [{ key: 'dailyBudgetCNY', code: 'range' }, { key: 'historyDays', code: 'unknown_code' }],
+    }),
+  })
+  const invalid = await saveConfig(2, { dailyBudgetCNY: -1 })
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.error, 'invalid-config')
+  assert.equal(invalid.status, 400)
+  assert.deepEqual(invalid.fields.map(item => ({ key: item.key, code: item.code })), [
+    { key: 'dailyBudgetCNY', code: 'range' },
+    { key: 'historyDays', code: 'generic' },
+  ])
+
+  sandbox.fetch = async () => ({
+    ok: false,
+    status: 409,
+    json: async () => ({ error: 'revision-conflict', revision: 5 }),
+  })
+  const conflict = await saveConfig(2, { dailyBudgetCNY: 8 })
+  assert.equal(conflict.ok, false)
+  assert.equal(conflict.error, 'revision-conflict')
+  assert.equal(conflict.revision, 5)
+
+  sandbox.fetch = async () => ({ ok: false, status: 500, json: async () => ({ error: 'write-failed' }) })
+  const writeFailed = await saveConfig(2, { dailyBudgetCNY: 8 })
+  assert.equal(writeFailed.ok, false)
+  assert.equal(writeFailed.error, 'write-failed')
+  assert.equal(writeFailed.status, 500)
+
+  sandbox.fetch = async () => { throw new TypeError('offline') }
+  assert.equal((await readConfig()).error, 'network')
+  assert.equal((await saveConfig(2, {})).error, 'network')
+
+  sandbox.fetch = async () => { const error = new Error('aborted'); error.name = 'AbortError'; throw error }
+  const abortedRead = await readConfig()
+  assert.equal(abortedRead.ok, false)
+  assert.equal(abortedRead.aborted, true)
+  const abortedSave = await saveConfig(2, {})
+  assert.equal(abortedSave.aborted, true)
+
+  sandbox.fetch = async () => ({ ok: false, status: 500, json: async () => ({ error: 'config-unavailable' }) })
+  const readFailed = await readConfig()
+  assert.equal(readFailed.ok, false)
+  assert.equal(readFailed.error, 'config-unavailable')
+  assert.equal(readFailed.status, 500)
+})
+
+test('settings view loads config, renders sources, and saves only changed fields then refreshes snapshot', async () => {
+  const config = makeConfigPayload({
+    sources: { historyDays: 'patch', dailyBudgetCNY: 'settings' },
+    overrides: { dailyBudgetCNY: 5 },
+    effective: { dailyBudgetCNY: 5, historyDays: 60 },
+    inherited: { dailyBudgetCNY: 5, historyDays: 60 },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ config, states: { 4: 'week' } })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].options.method, undefined)
+  assert.equal(harness.states[22], true)
+  assert.equal(harness.states[23].status, 'ready')
+  assert.equal(harness.states[24].revision, 2)
+  assert.equal(harness.states[25].dailyBudgetCNY, '5')
+  assert.equal(harness.states[25].budgetWarnRatio, '80')
+
+  const text = nodeText(findNode(tree, node => node.props?.role === 'dialog'))
+  for (const label of ['今日预算', '本月预算', '历史保留天数', '预算警戒线', '异常提醒', '异常倍数', '异常金额下限', '异常回看天数', '默认值', '配置文件（cordis.patch.yml）', '面板设置']) {
+    assert.ok(text.includes(label), `settings text includes ${label}`)
+  }
+  const saveDisabled = findNode(tree, node => node.type === 'button' && nodeText(node) === '保存')
+  assert.equal(saveDisabled.props.disabled, true)
+
+  const daily = settingInput(tree, 'dailyBudgetCNY')
+  assert.equal(daily.props.value, '5')
+  daily.props.onChange({ target: { value: '8' } })
+  let next = harness.render()
+  assert.equal(harness.states[25].dailyBudgetCNY, '8')
+  const save = findNode(next, node => node.type === 'button' && nodeText(node) === '保存')
+  assert.equal(save.props.disabled, false)
+
+  const saveGate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: () => saveGate.promise,
+    })
+  }
+  save.props.onClick()
+  assert.equal(harness.states[28], true)
+  saveGate.resolve(makeConfigPayload({
+    revision: 3,
+    effective: { dailyBudgetCNY: 8, historyDays: 60 },
+    inherited: { dailyBudgetCNY: 5, historyDays: 60 },
+    overrides: { dailyBudgetCNY: 8 },
+    sources: { dailyBudgetCNY: 'settings', historyDays: 'patch' },
+  }))
+  await flush()
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].options.method, 'PUT')
+  assert.deepEqual(JSON.parse(calls[1].options.body), { revision: 2, overrides: { dailyBudgetCNY: 8 } })
+  assert.equal(harness.states[28], false)
+  assert.equal(harness.states[24].revision, 3)
+  assert.equal(harness.states[25].dailyBudgetCNY, '8')
+  assert.equal(harness.states[29].kind, 'saved')
+  assert.equal(harness.states[5], 1, 'saving refreshes the snapshot')
+  assert.equal(harness.states[4], 'week', 'current tab is preserved')
+  assert.equal(harness.states[22], true)
+  next = harness.render()
+  assert.ok(nodeText(findNode(next, node => node.props?.role === 'dialog')).includes('已保存，立即生效'))
+})
+
+test('increasing historyDays shows the background rebuild notice and zero budget/percentage convert correctly', async () => {
+  const { harness, calls, tree } = await openLoadedSettings()
+  settingInput(tree, 'dailyBudgetCNY').props.onChange({ target: { value: '0' } })
+  settingInput(tree, 'budgetWarnRatio').props.onChange({ target: { value: '87.5' } })
+  settingInput(tree, 'historyDays').props.onChange({ target: { value: '60' } })
+  let next = harness.render()
+  const saveGate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => saveGate.promise })
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  saveGate.resolve(makeConfigPayload({
+    revision: 3,
+    effective: { dailyBudgetCNY: 0, budgetWarnRatio: 0.875, historyDays: 60 },
+    overrides: { dailyBudgetCNY: 0, budgetWarnRatio: 0.875, historyDays: 60 },
+    sources: { dailyBudgetCNY: 'settings', budgetWarnRatio: 'settings', historyDays: 'settings' },
+  }))
+  await flush()
+  const body = JSON.parse(calls[1].options.body)
+  assert.deepEqual(body, {
+    revision: 2,
+    overrides: { dailyBudgetCNY: 0, budgetWarnRatio: 0.875, historyDays: 60 },
+  })
+  assert.equal(harness.states[29].kind, 'saved')
+  assert.equal(harness.states[29].historyRebuild, true)
+  next = harness.render()
+  assert.ok(nodeText(findNode(next, node => node.props?.role === 'dialog')).includes('已保存，立即生效；正在后台重建历史'))
+})
+
+test('restoring an inherited field sends null and leaves other overrides untouched', async () => {
+  const config = makeConfigPayload({
+    overrides: { dailyBudgetCNY: 8, historyDays: 60 },
+    effective: { dailyBudgetCNY: 8, historyDays: 60 },
+    inherited: { dailyBudgetCNY: 5, historyDays: 35 },
+    sources: { dailyBudgetCNY: 'settings', historyDays: 'settings' },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  const restoreButtons = []
+  const collect = node => {
+    if (node === null || typeof node !== 'object') return
+    if (node.type === 'button' && nodeText(node) === '恢复继承值') restoreButtons.push(node)
+    for (const child of node.children ?? []) collect(child)
+  }
+  collect(tree)
+  assert.equal(restoreButtons.length, 2)
+  restoreButtons[0].props.onClick()
+  assert.equal(harness.states[25].dailyBudgetCNY, '5')
+  assert.equal(harness.states[27].dailyBudgetCNY, true)
+  const next = harness.render()
+  const saveGate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => saveGate.promise })
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  saveGate.resolve(makeConfigPayload({
+    revision: 3,
+    overrides: { historyDays: 60 },
+    effective: { dailyBudgetCNY: 5, historyDays: 60 },
+    inherited: { dailyBudgetCNY: 5, historyDays: 35 },
+    sources: { dailyBudgetCNY: 'default', historyDays: 'settings' },
+  }))
+  await flush()
+  assert.equal(calls.length, 2)
+  assert.deepEqual(JSON.parse(calls[1].options.body), { revision: 2, overrides: { dailyBudgetCNY: null } })
+  assert.equal(harness.states[27].dailyBudgetCNY, undefined)
+  const after = harness.render()
+  assert.ok(nodeText(findNode(after, node => node.props?.role === 'dialog')).includes('默认值'))
+})
+
+test('client validation blocks save and server field errors map to fields and focus the first', async () => {
+  const { harness, calls, tree } = await openLoadedSettings()
+  settingInput(tree, 'historyDays').props.onChange({ target: { value: '30' } })
+  let next = harness.render()
+  assert.equal(harness.states[26].historyDays, 'range')
+  assert.equal(findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.disabled, true)
+  const errorNode = findNode(next, node => node.props?.id === 'today-spend-setting-historyDays-error')
+  assert.ok(errorNode)
+  assert.equal(errorNode.props['aria-live'], 'polite')
+  assert.equal(nodeText(errorNode), '超出允许范围')
+  assert.equal(calls.length, 1)
+
+  settingInput(next, 'historyDays').props.onChange({ target: { value: '35' } })
+  settingInput(next, 'dailyBudgetCNY').props.onChange({ target: { value: '12' } })
+  next = harness.render()
+  assert.equal(harness.states[26].historyDays, undefined)
+  const input = settingInput(next, 'dailyBudgetCNY')
+  const focused = []
+  input.props.ref({ focus: () => { focused.push('dailyBudgetCNY') } })
+  const saveGate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({
+      ok: false,
+      status: 400,
+      json: () => saveGate.promise,
+    })
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  saveGate.resolve({
+    error: 'invalid-config',
+    fields: [{ key: 'dailyBudgetCNY', code: 'range' }, { key: 'historyDays', code: 'weird-code' }],
+  })
+  await flush()
+  assert.equal(harness.states[26].dailyBudgetCNY, 'range')
+  assert.equal(harness.states[26].historyDays, 'generic')
+  assert.equal(harness.states[25].dailyBudgetCNY, '12', 'input is preserved')
+  assert.equal(harness.states[29].code, 'invalid-config')
+  assert.deepEqual(focused, ['dailyBudgetCNY'])
+  next = harness.render()
+  const text = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(text.includes('超出允许范围'))
+  assert.ok(text.includes('输入无效'))
+  assert.ok(text.includes('请先修正标出的字段。'))
+})
+
+test('settings conflicts preserve input and reload only when requested', async () => {
+  const config = makeConfigPayload()
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  settingInput(tree, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
+  let next = harness.render()
+  const conflictGate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({
+      ok: false,
+      status: 409,
+      json: () => conflictGate.promise,
+    })
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  conflictGate.resolve({ error: 'revision-conflict', revision: 7 })
+  await flush()
+  assert.equal(harness.states[29].kind, 'conflict')
+  assert.equal(harness.states[29].code, 'revision-conflict')
+  assert.equal(harness.states[25].dailyBudgetCNY, '9', 'dirty input is kept')
+  assert.equal(harness.states[24].revision, 2, 'loaded config is unchanged')
+  next = harness.render()
+  let text = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(text.includes('配置已在其他窗口更新'))
+  assert.ok(text.includes('重新加载（放弃修改）'))
+
+  const reloaded = makeConfigPayload({
+    revision: 7,
+    effective: { dailyBudgetCNY: 7 },
+    inherited: { dailyBudgetCNY: 5 },
+    overrides: { dailyBudgetCNY: 7 },
+    sources: { dailyBudgetCNY: 'settings' },
+  })
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: async () => reloaded })
+  }
+  const reloadButton = findNode(next, node => node.type === 'button' && nodeText(node) === '重新加载（放弃修改）')
+  assert.ok(reloadButton)
+  reloadButton.props.onClick()
+  await flush()
+  assert.equal(harness.states[24].revision, 7)
+  assert.equal(harness.states[25].dailyBudgetCNY, '7')
+  assert.equal(harness.states[27].dailyBudgetCNY, undefined)
+})
+
+test('external change and write failures keep draft input and show their messages', async () => {
+  const first = await openLoadedSettings()
+  first.harness.states[25] = { ...first.harness.states[25], dailyBudgetCNY: '9' }
+  let tree = first.harness.render()
+  first.harness.sandbox.fetch = async () => ({
+    ok: false,
+    status: 409,
+    json: async () => ({ error: 'external-change' }),
+  })
+  findNode(tree, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  await flush()
+  assert.equal(first.harness.states[29].kind, 'conflict')
+  assert.equal(first.harness.states[29].code, 'external-change')
+  assert.equal(first.harness.states[25].dailyBudgetCNY, '9')
+  tree = first.harness.render()
+  assert.ok(nodeText(findNode(tree, node => node.props?.role === 'dialog')).includes('配置已在其他窗口更新'))
+
+  const second = await openLoadedSettings()
+  second.harness.states[25] = { ...second.harness.states[25], dailyBudgetCNY: '9' }
+  tree = second.harness.render()
+  second.harness.sandbox.fetch = async () => ({
+    ok: false,
+    status: 500,
+    json: async () => ({ error: 'write-failed' }),
+  })
+  findNode(tree, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  await flush()
+  assert.equal(second.harness.states[29].kind, 'error')
+  assert.equal(second.harness.states[29].code, 'write-failed')
+  assert.equal(second.harness.states[25].dailyBudgetCNY, '9')
+  assert.equal(second.harness.states[24].revision, 2)
+  tree = second.harness.render()
+  assert.ok(nodeText(findNode(tree, node => node.props?.role === 'dialog')).includes('保存失败，配置未生效，请检查存储权限'))
+})
+
+test('settings loading failure offers retry without closing or changing the tab', async () => {
+  const harness = createPersistentHarness(() => undefined, {
+    0: { status: 'ready', value: { ...snapshot, configRevision: 2 } },
+    1: true,
+    4: 'month',
+  })
+  harness.sandbox.AbortController = AbortController
+  let attempts = 0
+  harness.sandbox.fetch = async () => {
+    attempts += 1
+    if (attempts === 1) {
+      return { ok: false, status: 500, json: async () => ({ error: 'config-unavailable' }) }
+    }
+    return { ok: true, status: 200, json: async () => makeConfigPayload({ revision: 2 }) }
+  }
+  let tree = harness.render()
+  findNode(tree, node => node.type === 'button' && node.props?.['aria-label'] === '设置').props.onClick()
+  await flush()
+  assert.equal(harness.states[22], true)
+  assert.equal(harness.states[23].status, 'error')
+  assert.equal(harness.states[4], 'month')
+  tree = harness.render()
+  let dialog = findNode(tree, node => node.props?.role === 'dialog')
+  assert.ok(nodeText(dialog).includes('配置读取失败'))
+  const retry = findNode(dialog, node => node.type === 'button' && nodeText(node) === '重试')
+  assert.ok(retry)
+  retry.props.onClick()
+  await flush()
+  assert.equal(attempts, 2)
+  assert.equal(harness.states[23].status, 'ready')
+  tree = harness.render()
+  dialog = findNode(tree, node => node.props?.role === 'dialog')
+  assert.ok(nodeText(dialog).includes('今日预算'))
+})
+
+test('settings and detail views are mutually exclusive and closing asks before discarding changes', async () => {
+  const value = {
+    ...snapshot,
+    configRevision: 2,
+    ranges: {
+      ...snapshot.ranges,
+      detail: { id: 'session-1234567890', from: '2026-12-15', to: '2026-12-15', totalCNY: 3, totalTokens: 100, calls: 1, sessions: 1, models: [], purposes: [], daily: [] },
+    },
+  }
+  const { harness, tree } = await openLoadedSettings({
+    value,
+    states: { 9: 'session-1234567890' },
+  })
+  assert.equal(harness.states[9], null, 'opening settings clears session detail')
+  assert.equal(harness.states[21], null, 'opening settings clears project detail')
+  assert.equal(harness.states[22], true)
+
+  let confirmCalls = []
+  harness.sandbox.window.confirm = message => {
+    confirmCalls.push(message)
+    return false
+  }
+  settingInput(tree, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
+  let next = harness.render()
+  const back = findNode(next, node => node.type === 'button' && nodeText(node).includes('返回'))
+  back.props.onClick()
+  assert.equal(harness.states[22], true, 'cancel keeps settings open')
+  assert.equal(confirmCalls.length, 1)
+  assert.equal(confirmCalls[0], '有未保存的修改，确定放弃吗？')
+
+  const weekTab = findNode(next, node => node.type === 'button' && nodeText(node) === '7 天')
+  weekTab.props.onClick()
+  assert.equal(harness.states[22], true)
+  assert.equal(harness.states[4], 'today')
+  harness.sandbox.window.confirm = () => true
+  weekTab.props.onClick()
+  assert.equal(harness.states[22], false)
+  assert.equal(harness.states[4], 'week')
+
+  next = harness.render()
+  const reopened = findNode(next, node => node.type === 'button' && node.props?.['aria-label'] === '设置')
+  harness.sandbox.fetch = async () => ({ ok: true, status: 200, json: async () => makeConfigPayload({ revision: 2 }) })
+  reopened.props.onClick()
+  await flush()
+  next = harness.render()
+  settingInput(next, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
+  next = harness.render()
+  harness.sandbox.window.confirm = () => false
+  const trigger = findNode(next, node => node.type === 'button' && nodeText(node).includes('今日消耗'))
+  assert.ok(trigger)
+  trigger.props.onClick()
+  assert.equal(harness.states[1], true, 'trigger close respects discard cancellation')
+  assert.equal(harness.states[22], true)
+  harness.sandbox.window.confirm = () => true
+  trigger.props.onClick()
+  assert.equal(harness.states[1], false, 'trigger close discards and closes after confirmation')
+  assert.equal(harness.states[22], false)
+})
+
+test('applying a custom range closes settings only after discard confirmation', async () => {
+  const { harness, tree } = await openLoadedSettings()
+  const rangeToggle = findNode(tree, node => node.type === 'button' && nodeText(node) === '日期')
+  assert.ok(rangeToggle)
+  rangeToggle.props.onClick()
+  let next = harness.render()
+  const dateInputs = []
+  const collectDates = node => {
+    if (node === null || typeof node !== 'object') return
+    if (node.type === 'input' && node.props?.type === 'date') dateInputs.push(node)
+    for (const child of node.children ?? []) collectDates(child)
+  }
+  collectDates(next)
+  assert.equal(dateInputs.length, 2)
+  dateInputs[0].props.onChange({ target: { value: '2026-12-01' } })
+  dateInputs[1].props.onChange({ target: { value: '2026-12-05' } })
+  settingInput(next, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
+  next = harness.render()
+  harness.sandbox.window.confirm = () => false
+  const apply = findNode(next, node => node.type === 'button' && nodeText(node) === '应用')
+  assert.ok(apply)
+  apply.props.onClick()
+  assert.equal(harness.states[22], true)
+  assert.equal(harness.states[4], 'today')
+  harness.sandbox.window.confirm = () => true
+  apply.props.onClick()
+  assert.equal(harness.states[22], false)
+  assert.equal(harness.states[4], 'custom')
+  assert.equal(harness.states[10].from, '2026-12-01')
+  assert.equal(harness.states[10].to, '2026-12-05')
+})
+
+test('saving disables close, back, and duplicate submission until the response arrives', async () => {
+  const { harness, calls, tree } = await openLoadedSettings()
+  settingInput(tree, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
+  let next = harness.render()
+  const saveGate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => saveGate.promise })
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  assert.equal(harness.states[28], true)
+  const putCount = calls.length
+  next = harness.render()
+  const save = findNode(next, node => node.type === 'button' && nodeText(node) === '保存中…')
+  assert.ok(save)
+  assert.equal(save.props.disabled, true)
+  save.props.onClick()
+  assert.equal(calls.length, putCount, 'duplicate save is ignored')
+  const back = findNode(next, node => node.type === 'button' && nodeText(node).includes('返回'))
+  assert.equal(back.props.disabled, true)
+  back.props.onClick()
+  assert.equal(harness.states[22], true)
+  const chevron = findNode(next, node => node.type === 'button' && nodeText(node).includes('今日消耗'))
+  chevron.props.onClick()
+  assert.equal(harness.states[1], true)
+  saveGate.resolve(makeConfigPayload({ revision: 3, effective: { dailyBudgetCNY: 9 }, overrides: { dailyBudgetCNY: 9 } }))
+  await flush()
+  assert.equal(harness.states[28], false)
+})
+
+test('snapshot configRevision changes reload clean settings and warn when dirty', async () => {
+  const clean = await openLoadedSettings()
+  assert.equal(clean.calls.length, 1)
+  const reloaded = makeConfigPayload({
+    revision: 3,
+    effective: { dailyBudgetCNY: 6 },
+    inherited: { dailyBudgetCNY: 5 },
+    overrides: { dailyBudgetCNY: 6 },
+    sources: { dailyBudgetCNY: 'settings' },
+  })
+  clean.harness.sandbox.fetch = (url, init = {}) => {
+    clean.calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: async () => reloaded })
+  }
+  clean.harness.states[0] = {
+    status: 'ready',
+    value: { ...snapshot, configRevision: 3 },
+  }
+  let tree = clean.harness.render()
+  const reloadEffect = clean.harness.effects.find(effect => String(effect.fn).includes('settingsAutoReloadRef.current === snapshotRevision'))
+  assert.ok(reloadEffect, 'auto reload effect exists')
+  reloadEffect.fn()
+  await flush()
+  assert.equal(clean.calls.length, 2, 'clean auto reload starts another GET')
+  assert.equal(clean.harness.states[24].revision, 3)
+  assert.equal(clean.harness.states[25].dailyBudgetCNY, '6')
+
+  const dirty = await openLoadedSettings()
+  settingInput(dirty.tree, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
+  dirty.harness.states[0] = {
+    status: 'ready',
+    value: { ...snapshot, configRevision: 3 },
+  }
+  tree = dirty.harness.render()
+  const dirtyEffect = dirty.harness.effects.find(effect => String(effect.fn).includes('settingsAutoReloadRef.current === snapshotRevision'))
+  assert.ok(dirtyEffect)
+  const before = dirty.calls.length
+  dirtyEffect.fn()
+  await flush()
+  assert.equal(dirty.calls.length, before, 'dirty settings are not silently overwritten')
+  let text = nodeText(findNode(tree, node => node.props?.role === 'dialog'))
+  assert.ok(text.includes('配置已在其他窗口更新'))
+  assert.equal(dirty.harness.states[25].dailyBudgetCNY, '9')
+})
+
+test('old snapshots without configRevision are treated as revision zero without crashing', async () => {
+  const oldValue = { ...snapshot }
+  delete oldValue.configRevision
+  const { normalizeSnapshot } = helperClient()
+  assert.equal(normalizeSnapshot(oldValue).configRevision, 0)
+  const legacy = { day: '2026-12-15', totalCNY: 3, totalTokens: 100, calls: 1 }
+  assert.equal(normalizeSnapshot(legacy).configRevision, 0)
+  const { harness } = await openLoadedSettings({
+    value: oldValue,
+    config: makeConfigPayload({ revision: 0 }),
+  })
+  assert.equal(harness.states[24].revision, 0)
+  const tree = harness.render()
+  assert.ok(!nodeText(findNode(tree, node => node.props?.role === 'dialog')).includes('配置已在其他窗口更新'))
+})
+
+test('unmounting settings aborts an in-flight load and ignores late responses', async () => {
+  const harness = createPersistentHarness(() => undefined, {
+    0: { status: 'ready', value: { ...snapshot, configRevision: 2 } },
+    1: true,
+  })
+  harness.sandbox.AbortController = AbortController
+  const gate = deferred()
+  const calls = []
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => gate.promise })
+  }
+  let tree = harness.render()
+  findNode(tree, node => node.type === 'button' && node.props?.['aria-label'] === '设置').props.onClick()
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].options.signal.aborted, false)
+  const unmount = harness.effects.find(effect => String(effect.fn).includes('settingsSeqRef.current += 1'))
+  assert.ok(unmount, 'settings unmount cleanup exists')
+  const cleanup = unmount.fn()
+  cleanup()
+  assert.equal(calls[0].options.signal.aborted, true)
+  const updatesBefore = harness.updates.length
+  gate.resolve(makeConfigPayload())
+  await flush()
+  assert.equal(harness.updates.length, updatesBefore, 'late load response after unmount changes no state')
+})
+
+test('all settings error codes have Chinese and English messages', () => {
+  const { dictionaries } = helperClient()
+  const codes = ['type', 'range', 'integer', 'format', 'unknown-key', 'too-many', 'unknown-field', 'generic']
+  for (const code of codes) {
+    assert.equal(typeof dictionaries.zh[`settings.error.${code}`], 'string')
+    assert.equal(typeof dictionaries.en[`settings.error.${code}`], 'string')
+  }
 })
