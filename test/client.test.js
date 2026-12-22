@@ -1865,3 +1865,187 @@ test('monthly budget trend exposes a text equivalent for every month', () => {
   assert.ok(nodeText(enList).includes('2026-11: ¥10.00 · 2 days over budget'))
   assert.ok(nodeText(enList).includes('2026-12: ¥4.00 · 0 days over budget'))
 })
+
+test('project section renders top projects, duplicate suffixes, and an unclickable unassigned row', () => {
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const projects = [
+    { key: 'aaaaaaaaaaaa', name: 'demo', unassigned: false, totalCNY: 2, tokens: 60, calls: 2, sessions: 1, share: 2 / 3 },
+    { key: 'bbbbbbbbbbbb', name: 'demo', unassigned: false, totalCNY: 1, tokens: 30, calls: 1, sessions: 1, share: 1 / 3 },
+    { key: null, name: null, unassigned: true, totalCNY: 0.5, tokens: 10, calls: 2, sessions: 1, share: 1 / 6 },
+  ]
+  const value = {
+    ...snapshot,
+    ranges: {
+      ...snapshot.ranges,
+      today: { ...snapshot.ranges.today, projects },
+    },
+  }
+  const rendered = renderTodaySpend(value, {
+    0: { status: 'ready', value },
+    1: true,
+    4: 'today',
+    19: now,
+  })
+  const text = nodeText(rendered.tree)
+  assert.ok(text.includes('按项目'))
+  assert.ok(text.includes('demo #aaaa'))
+  assert.ok(text.includes('demo #bbbb'))
+  assert.ok(text.includes('未归属项目 / 会话外调用'))
+  assert.ok(text.includes('缺少项目元数据或会话外调用'))
+
+  const unassignedRow = findNode(rendered.tree, node => node.type === 'div'
+    && node.props?.style?.flex === '1 1 auto'
+    && node.props?.style?.cursor === 'default'
+    && nodeText(node).includes('未归属项目 / 会话外调用'))
+  assert.ok(unassignedRow, 'unassigned row is not a drill-down control')
+  assert.equal(unassignedRow.props?.role, undefined)
+
+  const projectRow = findNode(rendered.tree, node => node.props?.title === '打开项目明细'
+    && nodeText(node).includes('demo #aaaa'))
+  assert.ok(projectRow, 'known project row is clickable')
+  rendered.updates.length = 0
+  projectRow.props.onClick()
+  assert.deepEqual(rendered.updates, [[21, 'aaaaaaaaaaaa']])
+
+  rendered.updates.length = 0
+  projectRow.props.onKeyDown({ key: 'Enter', target: projectRow, currentTarget: projectRow, preventDefault() {} })
+  assert.deepEqual(rendered.updates, [[21, 'aaaaaaaaaaaa']])
+})
+
+test('project detail keeps the current tab, disables exports, and shows stale data on failure', () => {
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const detail = {
+    project: { key: 'aaaaaaaaaaaa', name: 'demo' },
+    from: '2026-12-14',
+    to: '2026-12-15',
+    totalCNY: 3,
+    totalTokens: 100,
+    calls: 2,
+    sessions: 1,
+    share: 0.5,
+    cacheHitRate: 0.5,
+    cacheSavedCNY: 0.01,
+    peak: { calls: 2, costCNY: 3, tokens: 100 },
+    offpeak: { calls: 0, costCNY: 0, tokens: 0 },
+    models: [{ provider: 'p', model: 'deepseek-flash', costCNY: 3, calls: 2, tokens: 100, priced: true }],
+    purposes: [{ purpose: 'assistant', costCNY: 3, calls: 2, tokens: 100 }],
+    topSessions: [{ id: 'session-1234567890', costCNY: 3, calls: 2, tokens: 100, lastTime: now, share: 1, models: [], purposes: [] }],
+    daily: [{ day: '2026-12-15', totalCNY: 3, tokens: 100, calls: 2 }],
+    unpricedTokens: 0,
+  }
+  const value = {
+    ...snapshot,
+    ranges: {
+      ...snapshot.ranges,
+      today: {
+        ...snapshot.ranges.today,
+        projects: [
+          { key: 'aaaaaaaaaaaa', name: 'demo', unassigned: false, totalCNY: 3, tokens: 100, calls: 2, sessions: 1, share: 1 },
+        ],
+      },
+      projectDetail: detail,
+    },
+  }
+  const rendered = renderTodaySpend(value, {
+    0: { status: 'ready', value },
+    1: true,
+    4: 'week',
+    19: now,
+    21: 'aaaaaaaaaaaa',
+  })
+  const text = nodeText(rendered.tree)
+  assert.ok(text.includes('项目明细'))
+  assert.ok(text.includes('demo'))
+  assert.ok(text.includes('占历史总消耗 50.0%'))
+  for (const label of ['导出 CSV', '导出 JSON', '复制报告']) {
+    const button = findNode(rendered.tree, node => node.type === 'button' && nodeText(node) === label)
+    assert.equal(button, null, `${label} hidden in project detail`)
+  }
+  assert.equal(rendered.updates.some(([index]) => index === 4), false, 'detail does not change the selected tab')
+
+  const failed = renderTodaySpend(value, {
+    0: { status: 'ready', value, error: 'boom', customKey: null },
+    1: true,
+    4: 'week',
+    19: now,
+    21: 'aaaaaaaaaaaa',
+  })
+  assert.ok(nodeText(failed.tree).includes('更新失败，显示上次结果'))
+  assert.ok(nodeText(failed.tree).includes('demo'))
+})
+
+test('project detail loading and zero-value states explain themselves without errors', () => {
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const loading = renderTodaySpend(snapshot, {
+    0: { status: 'loading' },
+    1: true,
+    4: 'today',
+    19: now,
+    21: 'aaaaaaaaaaaa',
+  })
+  assert.ok(nodeText(loading.tree).includes('项目明细'))
+  assert.ok(nodeText(loading.tree).includes('正在读取'))
+
+  const zero = {
+    ...snapshot,
+    ranges: {
+      ...snapshot.ranges,
+      projectDetail: {
+        project: { key: 'aaaaaaaaaaaa', name: null },
+        from: '2026-12-15',
+        to: '2026-12-15',
+        totalCNY: 0,
+        totalTokens: 0,
+        calls: 0,
+        sessions: 0,
+        share: 0,
+        cacheHitRate: 0,
+        cacheSavedCNY: 0,
+        peak: { calls: 0, costCNY: 0, tokens: 0 },
+        offpeak: { calls: 0, costCNY: 0, tokens: 0 },
+        models: [],
+        purposes: [],
+        topSessions: [],
+        daily: [],
+        unpricedTokens: 0,
+      },
+    },
+  }
+  const empty = renderTodaySpend(zero, {
+    0: { status: 'ready', value: zero },
+    1: true,
+    4: 'today',
+    19: now,
+    21: 'aaaaaaaaaaaa',
+  })
+  assert.ok(nodeText(empty.tree).includes('#aaaaaaaa'))
+  assert.ok(nodeText(empty.tree).includes('当前历史窗口内没有该项目的用量'))
+})
+
+test('project names enter JSON and copied reports but never CSV', () => {
+  const { buildCsv, buildJson, buildReport } = helperClient()
+  const value = {
+    ...snapshot,
+    ranges: {
+      ...snapshot.ranges,
+      today: {
+        ...snapshot.ranges.today,
+        projects: [
+          { key: 'aaaaaaaaaaaa', name: 'secret-project', unassigned: false, totalCNY: 3, tokens: 100, calls: 1, sessions: 1, share: 1 },
+        ],
+      },
+    },
+  }
+  const csv = buildCsv(value, 'today')
+  assert.ok(!csv.includes('secret-project'))
+  const json = JSON.parse(buildJson(value, 'today'))
+  assert.equal(json.projects[0].name, 'secret-project')
+  const dict = helperClient().dictionaries.zh
+  const t = (key, params = {}) => {
+    const template = dict[key] ?? key
+    return Object.entries(params).reduce((text, [name, replacement]) => text.replaceAll(`{${name}}`, replacement), template)
+  }
+  const report = buildReport(value, 'today', t)
+  assert.ok(report.includes('按项目'))
+  assert.ok(report.includes('secret-project'))
+})

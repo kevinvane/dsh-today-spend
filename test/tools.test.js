@@ -26,7 +26,7 @@ test('today_spend and spend_report include the v2.0.0 additions', async () => {
     tools: { register(definition) { tools[definition.name] = definition } },
     sessionQuery: {
       async listSessions() {
-        return [{ header: { id: 'session-tools' } }]
+        return [{ header: { id: 'session-tools', cwd: '/work/demo' } }]
       },
       async readSession() {
         return {
@@ -59,6 +59,12 @@ test('today_spend and spend_report include the v2.0.0 additions', async () => {
     assert.match(todayText, /按当前速度预测/)
     assert.match(todayText, /最近一次调用/)
     assert.match(todayText, /花费最高的会话/)
+    assert.match(todayText, /花费最高的项目/)
+    assert.match(todayText, /demo/)
+    assert.doesNotMatch(todayText, /\/work\/demo/)
+    assert.equal(today.projects[0].name, 'demo')
+    assert.equal(today.projects[0].unassigned, false)
+    assert.equal(today.projects.length, 1)
 
     const week = await tools.spend_report.execute({ period: 'week' })
     const weekText = tools.spend_report.output.render(undefined, week)[0].text

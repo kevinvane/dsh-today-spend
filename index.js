@@ -96,10 +96,21 @@ function dayParam(value) {
 }
 
 /**
+ * Accept one stable 12-character project key from a query string.
+ * @param {unknown} value - raw query value.
+ * @returns {string | undefined} key, or undefined when malformed.
+ */
+function projectKeyParam(value) {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return /^[0-9a-f]{12}$/.test(trimmed) ? trimmed : undefined
+}
+
+/**
  * Read the optional snapshot query parameters. Unknown or malformed values are
  * ignored so a stale client cannot break the route.
  * @param {URL} url - request URL.
- * @returns {{ sessionId?: string, detailSession?: string, allSessions?: boolean, from?: string, to?: string }} snapshot options.
+ * @returns {{ sessionId?: string, detailSession?: string, detailProject?: string, allSessions?: boolean, from?: string, to?: string }} snapshot options.
  */
 function snapshotOptions(url) {
   const options = {}
@@ -107,6 +118,8 @@ function snapshotOptions(url) {
   if (sessionId !== undefined) options.sessionId = sessionId
   const detailSession = sessionIdParam(url.searchParams.get('detailSession'))
   if (detailSession !== undefined) options.detailSession = detailSession
+  const detailProject = projectKeyParam(url.searchParams.get('detailProject'))
+  if (detailProject !== undefined) options.detailProject = detailProject
   if (url.searchParams.get('sessions') === 'all') options.allSessions = true
   const from = dayParam(url.searchParams.get('from'))
   const to = dayParam(url.searchParams.get('to'))
@@ -302,9 +315,9 @@ function pricingBasis(config, pricing = resolvePricing(config)) {
     calendarShort = '；应用配置的 holidays / makeupWorkdays 覆盖内置日历'
   }
   const todayDescription = configuredPrices || !builtin || customCalendar
-    ? `读取今日（北京时间）的估算消耗，包含缓存与峰谷拆分、花费预测、最近一次调用、会话排行、预算和覆盖说明，${priceShort}${calendarShort}。`
-    : '读取今日（北京时间）的估算消耗，包含缓存与峰谷拆分、花费预测、最近一次调用、会话排行、预算和覆盖说明，按 DeepSeek 官方价格计算。'
-  const reportDescription = '读取今日、近 7 天或本月的估算消耗、每日趋势、按模型/用途/会话的拆分、缓存与峰谷拆分、花费预测、预算与覆盖说明。'
+    ? `读取今日（北京时间）的估算消耗，包含缓存与峰谷拆分、花费预测、最近一次调用、会话排行、按项目拆分、预算和覆盖说明，${priceShort}${calendarShort}。`
+    : '读取今日（北京时间）的估算消耗，包含缓存与峰谷拆分、花费预测、最近一次调用、会话排行、按项目拆分、预算和覆盖说明，按 DeepSeek 官方价格计算。'
+  const reportDescription = '读取今日、近 7 天或本月的估算消耗、每日趋势、按模型/用途/会话/项目的拆分、缓存与峰谷拆分、花费预测、预算与覆盖说明。'
     + (configuredPrices || !builtin || customCalendar ? `估算口径：${pricePart}；${calendarPart}。` : '金额按 DeepSeek 官方价格估算，使用内置 2025–2027 年法定节假日与调休日历。')
   return { footer, todayDescription, reportDescription }
 }
@@ -340,6 +353,13 @@ function renderUsage(value, basisFooter = '金额按 DeepSeek 官方价格估算
   const topSessions = Array.isArray(value.topSessions) ? value.topSessions : []
   if (topSessions.length > 0) {
     lines.push(`花费最高的会话：${topSessions.map(session => `${session.id.slice(0, 8)} ${money(session.costCNY)}`).join('、')}。`)
+  }
+  const projectList = Array.isArray(value.projects) ? value.projects : []
+  if (projectList.length > 0) {
+    const known = projectList.filter(project => project.unassigned !== true).slice(0, 5)
+    const unassigned = projectList.find(project => project.unassigned === true)
+    const shown = unassigned === undefined ? known : [...known, unassigned]
+    lines.push(`花费最高的项目：${shown.map(project => `${project.unassigned === true ? '未归属项目 / 会话外调用' : project.name} ${money(project.totalCNY)}`).join('、')}。`)
   }
   if (value.cacheHitRate > 0) {
     lines.push(`缓存命中率 ${(value.cacheHitRate * 100).toFixed(1)}%，按未命中价折算约省 ${money(value.cacheSavedCNY ?? 0)}。`)
@@ -412,6 +432,7 @@ export async function apply(ctx, config) {
     'today-spend: live usage')
   store.startScanLoop(ctx.sessionQuery)
   const meta = new SessionMetaCache({ sessionQuery: ctx.sessionQuery, logger: ctx.logger })
+  const resolveProject = sessionId => meta.resolveProject(sessionId)
   const refreshMeta = () => {
     void meta.refresh(store.knownSessionIds()).catch(error => {
       ctx.logger?.warn?.('today-spend: session metadata refresh failed', error)
@@ -430,7 +451,7 @@ export async function apply(ctx, config) {
     async fetch(request) {
       try {
         const options = request === undefined ? {} : snapshotOptions(new URL(request.url))
-        const snapshot = meta.decorateSnapshot(store.snapshot(Date.now(), options))
+        const snapshot = meta.decorateSnapshot(store.snapshot(Date.now(), { ...options, resolveProject }))
         return jsonResponse(snapshot)
       } catch (error) {
         ctx.logger?.warn?.('today-spend: snapshot failed', error)
@@ -486,7 +507,7 @@ export async function apply(ctx, config) {
       render: (_args, value) => [{ type: 'text', text: renderUsage(value, basis.footer) }],
     },
     async execute() {
-      return todayValue(store.snapshot(Date.now()))
+      return todayValue(store.snapshot(Date.now(), { resolveProject }))
     },
   }), 'today-spend: today tool')
 
@@ -511,7 +532,7 @@ export async function apply(ctx, config) {
     },
     async execute(args) {
       const range = args?.period === 'week' || args?.period === 'month' ? args.period : 'today'
-      return reportValue(store.snapshot(Date.now()), range)
+      return reportValue(store.snapshot(Date.now(), { resolveProject }), range)
     },
   }), 'today-spend: report tool')
 

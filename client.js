@@ -74,11 +74,20 @@ window.__ModuleLoader__.load({
         'detail.project': 'Project',
         'detail.back': 'Back',
         'detail.title': 'Session details',
+        'detail.projectTitle': 'Project details',
         'detail.open': 'Open session details',
         'detail.copy': 'Copy',
         'detail.empty': 'No usage for this session in the current history window.',
+        'detail.projectEmpty': 'No usage for this project in the current history window.',
         'detail.legacy': 'A ledger from before v2.1.0 may not contain per-session tokens.',
         'detail.share': '{percent} of all history',
+        'section.projects': 'By project',
+        'project.unassigned': 'Unassigned / non-session calls',
+        'project.unassignedHint': 'Missing project metadata or calls outside sessions',
+        'project.meta': '{sessions} sessions · {calls} calls',
+        'project.empty': 'No project metadata for this range.',
+        'project.open': 'Open project details',
+        'project.duplicate': '{name} #{suffix}',
         'export.partial': 'Export used the compact view; some sessions may be missing.',
         'trend.title': 'Budget trend',
         'trend.chart': 'Monthly budget trend',
@@ -224,11 +233,20 @@ window.__ModuleLoader__.load({
         'detail.project': '项目',
         'detail.back': '返回',
         'detail.title': '会话明细',
+        'detail.projectTitle': '项目明细',
         'detail.open': '打开会话明细',
         'detail.copy': '复制',
         'detail.empty': '当前历史窗口内没有该会话的用量。',
+        'detail.projectEmpty': '当前历史窗口内没有该项目的用量。',
         'detail.legacy': 'v2.1.0 之前的账本可能没有会话级 tokens。',
         'detail.share': '占历史总消耗 {percent}',
+        'section.projects': '按项目',
+        'project.unassigned': '未归属项目 / 会话外调用',
+        'project.unassignedHint': '缺少项目元数据或会话外调用',
+        'project.meta': '{sessions} 个会话 · {calls} 次调用',
+        'project.empty': '该范围内没有项目元数据。',
+        'project.open': '打开项目明细',
+        'project.duplicate': '{name} #{suffix}',
         'export.partial': '导出使用了精简数据，可能缺少部分会话。',
         'trend.title': '预算趋势',
         'trend.chart': '月度预算趋势',
@@ -1176,6 +1194,11 @@ window.__ModuleLoader__.load({
       if (topSessions.length > 0) {
         lines.push(`${t('section.sessions')}: ${topSessions.map(session => `${session.id.slice(0, 10)} ${money(session.costCNY)}`).join(' · ')}`)
       }
+      const projects = visibleProjects(selected.projects)
+      if (projects.length > 0) {
+        const duplicates = duplicateProjectNames(selected.projects)
+        lines.push(`${t('section.projects')}: ${projects.map(project => `${projectDisplayName(project, duplicates, t)} ${money(project.totalCNY)}`).join(' · ')}`)
+      }
       if (value.forecast?.day !== undefined && value.forecast?.month !== undefined) {
         lines.push(`${t('forecast.day', { amount: money(value.forecast.day.projectedCNY) })}`
           + ` · ${t('forecast.month', { amount: money(value.forecast.month.projectedCNY) })}`)
@@ -1440,6 +1463,61 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Project rows shown in a range: the top five known projects plus the
+     * unassigned bucket when it has any usage.
+     * @param {unknown} projects - range project list.
+     * @returns {object[]} visible project rows.
+     */
+    function visibleProjects(projects) {
+      const list = Array.isArray(projects)
+        ? projects.filter(project => project !== null && typeof project === 'object'
+          && (project.totalCNY > 0 || project.tokens > 0 || project.calls > 0 || project.sessions > 0))
+        : []
+      const known = list
+        .filter(project => project.unassigned !== true)
+        .sort((a, b) => (b.totalCNY ?? 0) - (a.totalCNY ?? 0)
+          || (b.tokens ?? 0) - (a.tokens ?? 0)
+          || String(a.key ?? '').localeCompare(String(b.key ?? '')))
+        .slice(0, 5)
+      const unassigned = list.find(project => project.unassigned === true)
+      return unassigned === undefined ? known : [...known, unassigned]
+    }
+
+    /**
+     * Names shared by more than one project in one range.
+     * @param {unknown} projects - range project list.
+     * @returns {Set<string>} duplicate names.
+     */
+    function duplicateProjectNames(projects) {
+      const counts = new Map()
+      for (const project of Array.isArray(projects) ? projects : []) {
+        if (project === null || typeof project !== 'object' || project.unassigned === true) continue
+        if (typeof project.name !== 'string' || project.name.length === 0) continue
+        counts.set(project.name, (counts.get(project.name) ?? 0) + 1)
+      }
+      return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([name]) => name))
+    }
+
+    /**
+     * Display name for one project row, adding a short key suffix for
+     * duplicate basenames.
+     * @param {object} project - project row.
+     * @param {Set<string>} duplicates - duplicate names in the same range.
+     * @param {Function} t - translator.
+     * @returns {string} display name.
+     */
+    function projectDisplayName(project, duplicates, t) {
+      if (project.unassigned === true) return t('project.unassigned')
+      const name = typeof project.name === 'string' && project.name.length > 0
+        ? project.name
+        : (typeof project.key === 'string' ? `#${project.key.slice(0, 8)}` : '—')
+      if (duplicates.has(name) && typeof project.key === 'string' && project.key.length >= 4) {
+        return t('project.duplicate', { name, suffix: project.key.slice(0, 4) })
+      }
+      return name
+    }
+
+    /**
      * Accept both the v2 snapshot and the v1 flat snapshot while a page reload
      * crosses a plugin update.
      * @param {unknown} raw - decoded response.
@@ -1504,6 +1582,9 @@ window.__ModuleLoader__.load({
       }
       if (typeof options.detailSession === 'string' && options.detailSession.length > 0) {
         query.push(`detailSession=${encodeURIComponent(options.detailSession)}`)
+      }
+      if (typeof options.detailProject === 'string' && options.detailProject.length > 0) {
+        query.push(`detailProject=${encodeURIComponent(options.detailProject)}`)
       }
       if (typeof options.from === 'string' && options.from.length > 0) {
         query.push(`from=${encodeURIComponent(options.from)}`)
@@ -1804,6 +1885,140 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Read-only detail for one project across the current history window.
+     * @param {{ detail: object | undefined, loading: boolean, failed: boolean, t: Function, copied: string | null, onBack: Function, onCopy: Function, onOpen: Function, canOpenSession: boolean, sessionError: string | null }} props - detail props.
+     */
+    function ProjectDetail({ detail, displayName, loading, failed, t, copied, onBack, onCopy, onOpen, canOpenSession, sessionError }) {
+      const back = h('div', { style: style.actions },
+        h('button', { type: 'button', style: style.linkButton, onClick: onBack }, `← ${t('detail.back')}`),
+      )
+      if (loading || detail === undefined) {
+        return h('div', null, back, h('div', { style: { ...style.muted, marginTop: '8px' } },
+          failed ? t('readError') : t('loading')))
+      }
+      const project = detail.project ?? {}
+      const name = typeof displayName === 'string' && displayName.length > 0
+        ? displayName
+        : typeof project.name === 'string' && project.name.length > 0
+          ? project.name
+          : (typeof project.key === 'string' ? `#${project.key.slice(0, 8)}` : '—')
+      const models = Array.isArray(detail.models) ? detail.models : []
+      const purposes = Array.isArray(detail.purposes) ? detail.purposes : []
+      const sessions = Array.isArray(detail.topSessions) ? detail.topSessions : []
+      const showCache = detail.cacheHitRate > 0
+      const showPeak = (detail.peak?.calls ?? 0) > 0 || (detail.offpeak?.calls ?? 0) > 0
+      const empty = !(detail.calls > 0)
+      return h('div', null,
+        back,
+        failed
+          ? h('div', { style: { ...style.muted, ...style.error, marginTop: '6px' } }, t('stale'))
+          : null,
+        h('div', { style: { ...style.modelName, marginTop: '6px', fontSize: '13px' } }, name),
+        h('div', { style: style.detailId },
+          h('span', { style: style.muted }, typeof project.key === 'string' ? project.key : ''),
+        ),
+        h('div', { style: style.amountBig }, `≈${money(detail.totalCNY)}`),
+        h('div', { style: style.muted },
+          `${detail.from === detail.to ? detail.from : `${detail.from} – ${detail.to}`}`
+          + ` · ${t('tokens', { tokens: tokens(detail.totalTokens) })}`
+          + ` · ${t('calls', { count: String(detail.calls) })}`
+          + (detail.share > 0 ? ` · ${t('detail.share', { percent: percent(detail.share) })}` : '')),
+        showCache || showPeak
+          ? h('div', { style: style.stats },
+            showCache
+              ? h('span', null, t('stats.cache', {
+                rate: percent(detail.cacheHitRate),
+                amount: money(detail.cacheSavedCNY),
+              }))
+              : null,
+            showPeak
+              ? h('span', null, t('stats.peak', {
+                peak: money(detail.peak?.costCNY ?? 0),
+                offpeak: money(detail.offpeak?.costCNY ?? 0),
+              }))
+              : null,
+          )
+          : null,
+        sessionError !== null
+          ? h('div', { style: { ...style.muted, ...style.error, marginTop: '4px' } }, t('session.openFailed'))
+          : null,
+        empty
+          ? h('div', { style: { ...style.muted, marginTop: '8px' } }, t('detail.projectEmpty'))
+          : h(React.Fragment, null,
+            h(DailyChart, { daily: Array.isArray(detail.daily) ? detail.daily : [], from: detail.from, to: detail.to, t }),
+            purposes.length > 0
+              ? h('div', null,
+                h('div', { style: style.sectionTitle }, t('section.purposes')),
+                purposes.map(purpose => h('div', { key: purpose.purpose, style: style.row },
+                  h('span', { style: style.rowLabel }, purposeLabel(purpose.purpose, t)),
+                  h('span', { style: style.rowValue }, purpose.costCNY > 0 ? money(purpose.costCNY) : '—'),
+                )),
+              )
+              : null,
+            h('div', null,
+              h('div', { style: style.sectionTitle }, t('section.models')),
+              models.length === 0
+                ? h('div', { style: style.muted }, t('noUsage'))
+                : models.map(model => h('div', { key: `${model.provider}/${model.model}` },
+                  h('div', { style: style.row },
+                    h('span', { style: style.modelName }, modelLabel(model.model)),
+                    h('span', { style: style.rowValue }, model.priced ? money(model.costCNY) : '—'),
+                  ),
+                  h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
+                    `${t('input')} ${tokens(model.inputTokens)} · ${t('cacheHit')} ${tokens(model.cacheHitTokens)}`
+                    + ` · ${t('output')} ${tokens(model.outputTokens)}`
+                    + (model.cacheHitRate > 0 ? ` · ${t('cache.rate', { rate: percent(model.cacheHitRate) })}` : '')),
+                )),
+            ),
+            sessions.length > 0
+              ? h('div', null,
+                h('div', { style: style.sectionTitle }, t('section.sessions')),
+                sessions.map(session => {
+                  const id = typeof session.id === 'string' ? session.id : String(session.id)
+                  const sessionModels = Array.isArray(session.models) ? session.models : []
+                  const label = typeof session.title === 'string' && session.title.length > 0
+                    ? session.title
+                    : id.slice(0, 10)
+                  return h('div', { key: id, style: style.sessionRow },
+                    h('div', { style: { ...style.sessionMain, cursor: 'default' } },
+                      h('div', { style: style.row },
+                        h('span', { style: style.modelName }, label),
+                        h('span', { style: style.rowValue }, session.costCNY > 0 ? money(session.costCNY) : '—')),
+                      h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
+                        t('session.meta', { calls: String(session.calls), tokens: tokens(session.tokens) })
+                        + (sessionModels.length > 0 ? ` · ${sessionModels.map(modelLabel).join(' / ')}` : '')
+                        + (session.share > 0 ? ` · ${t('session.share', { percent: percent(session.share) })}` : '')
+                        + ` · ${relativeTime(session.lastTime, t)}`),
+                    ),
+                    canOpenSession
+                      ? h('button', {
+                        type: 'button',
+                        style: style.copyButton,
+                        title: t('session.open'),
+                        'aria-label': t('session.open'),
+                        onClick: () => onOpen(id),
+                      }, '↗')
+                      : null,
+                    h('button', {
+                      type: 'button',
+                      style: style.copyButton,
+                      title: t('session.copy'),
+                      'aria-label': t('session.copy'),
+                      onClick: () => onCopy(id),
+                    }, copied === id ? '✓' : t('detail.copy')),
+                  )
+                }),
+              )
+              : null,
+          ),
+        detail.unpricedTokens > 0
+          ? h('div', { style: { ...style.muted, marginTop: '4px' } },
+            t('unpriced', { tokens: tokens(detail.unpricedTokens) }))
+          : null,
+      )
+    }
+
+    /**
      * One ambient composer-dock strip plus its expandable breakdown card.
      * @param {{ t: (key: string, params?: Record<string, string>) => string }} props - locale seat.
      */
@@ -1831,6 +2046,7 @@ window.__ModuleLoader__.load({
       const [restoringBackup, setRestoringBackup] = React.useState(null)
       const [now, setNow] = React.useState(() => Date.now())
       const [rangeNotice, setRangeNotice] = React.useState(null)
+      const [detailProject, setDetailProject] = React.useState(null)
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
       const cardRef = React.useRef(null)
@@ -1851,6 +2067,7 @@ window.__ModuleLoader__.load({
             const value = await readSnapshot(controller.signal, {
               sessionId,
               detailSession,
+              detailProject,
               from: customRange?.from,
               to: customRange?.to,
             })
@@ -1880,7 +2097,7 @@ window.__ModuleLoader__.load({
           clearInterval(timer)
           window.removeEventListener('focus', onFocus)
         }
-      }, [attempt, sessionId, detailSession, customRange])
+      }, [attempt, sessionId, detailSession, detailProject, customRange])
 
       React.useEffect(() => {
         if (!open) return undefined
@@ -1948,6 +2165,9 @@ window.__ModuleLoader__.load({
       const detail = detailSession !== null && value?.ranges?.detail?.id === detailSession
         ? value.ranges.detail
         : undefined
+      const projectDetail = detailProject !== null && value?.ranges?.projectDetail?.project?.key === detailProject
+        ? value.ranges.projectDetail
+        : undefined
       const today = value?.ranges?.today
       const tabs = ['today', 'week', 'month']
       if (value?.ranges?.session !== undefined) tabs.push('session')
@@ -1958,6 +2178,8 @@ window.__ModuleLoader__.load({
       const models = Array.isArray(selected?.models) ? selected.models : []
       const purposes = Array.isArray(selected?.purposes) ? selected.purposes : []
       const topSessions = Array.isArray(selected?.topSessions) ? selected.topSessions : []
+      const projects = visibleProjects(selected?.projects)
+      const duplicateProjects = duplicateProjectNames(selected?.projects)
       const daily = Array.isArray(value?.daily) ? value.daily : []
       const currentSession = value?.currentSession
       const trend = value?.trend
@@ -2000,7 +2222,11 @@ window.__ModuleLoader__.load({
         ? (result.status === 'error' ? t('error') : t('loading'))
         : `≈${money(today.totalCNY)}`
       const active = open || hovered
-      const heading = detailSession === null ? t(`heading.${period}`) : t('detail.title')
+      const heading = detailSession !== null
+        ? t('detail.title')
+        : detailProject !== null
+          ? t('detail.projectTitle')
+          : t(`heading.${period}`)
       const stale = failed && value !== undefined
       const readOnly = value?.readOnly === true
       const hasDailyBudget = dailyBudget !== undefined && dailyBudget.limitCNY > 0
@@ -2311,6 +2537,7 @@ window.__ModuleLoader__.load({
         setRangeError(null)
         setRangeOpen(false)
         setDetailSession(null)
+        if (detailProject !== null) setDetailProject(null)
         setRangeNotice(null)
         pendingCustomKeyRef.current = `${rangeFrom}\u0000${rangeTo}`
         setCustomRange({ from: rangeFrom, to: rangeTo })
@@ -2386,7 +2613,7 @@ window.__ModuleLoader__.load({
                   style: { ...style.badge, color: periodColor, borderColor: periodColor },
                   title: periodBadgeTitle,
                 }, periodBadgeText),
-                detailSession === null
+                detailSession === null && detailProject === null
                   ? h('button', {
                     type: 'button',
                     style: style.linkButton,
@@ -2400,7 +2627,7 @@ window.__ModuleLoader__.load({
           readOnly
             ? h('div', { role: 'status', style: style.readOnlyBanner }, t('readOnly.warning'))
             : null,
-          detailSession === null && rangeOpen
+          detailSession === null && detailProject === null && rangeOpen
             ? h('div', { style: style.rangeForm },
               h('div', { style: style.rangeRow },
                 h('label', { style: style.rangeField },
@@ -2451,7 +2678,27 @@ window.__ModuleLoader__.load({
               onBack: () => { setDetailSession(null) },
               onCopy: id => { void copySession(id) },
             })
-            : h(React.Fragment, null,
+            : detailProject !== null
+              ? h(ProjectDetail, {
+                detail: projectDetail,
+                displayName: projectDetail === undefined
+                  ? undefined
+                  : projectDisplayName(
+                    { ...(projectDetail.project ?? {}), unassigned: false },
+                    duplicateProjects,
+                    t,
+                  ),
+                loading: projectDetail === undefined && !failed,
+                failed,
+                t,
+                copied: copiedSession,
+                onBack: () => { setDetailProject(null) },
+                onCopy: id => { void copySession(id) },
+                onOpen: id => { openSession(id) },
+                canOpenSession,
+                sessionError,
+              })
+              : h(React.Fragment, null,
           h('div', { style: style.tabs, role: 'group', 'aria-label': heading },
             tabs.map(id => h('button', {
               key: id,
@@ -2460,6 +2707,7 @@ window.__ModuleLoader__.load({
               style: period === id ? { ...style.tab, ...style.tabActive } : style.tab,
               onClick: () => {
                 setRangeNotice(null)
+                if (detailProject !== null) setDetailProject(null)
                 setPeriod(id)
               },
             }, t(`tab.${id}`))),
@@ -2596,11 +2844,15 @@ window.__ModuleLoader__.load({
                     tabIndex: 0,
                     title: `${id} · ${t('detail.open')}`,
                     style: style.sessionMain,
-                    onClick: () => { setDetailSession(id) },
+                    onClick: () => {
+                      if (detailProject !== null) setDetailProject(null)
+                      setDetailSession(id)
+                    },
                     onKeyDown: event => {
                       if (event.target !== event.currentTarget) return
                       if (event.key !== 'Enter' && event.key !== ' ') return
                       event.preventDefault()
+                      if (detailProject !== null) setDetailProject(null)
                       setDetailSession(id)
                     },
                   },
@@ -2641,6 +2893,51 @@ window.__ModuleLoader__.load({
               }),
             )
             : null,
+          selectedAvailable && Array.isArray(selected.projects)
+            ? h('div', null,
+              h('div', { style: style.sectionTitle }, t('section.projects')),
+              projects.length === 0
+                ? h('div', { style: style.muted }, t('project.empty'))
+                : projects.map(project => {
+                  const unassigned = project.unassigned === true
+                  const key = unassigned ? 'unassigned' : String(project.key)
+                  const label = projectDisplayName(project, duplicateProjects, t)
+                  const open = () => {
+                    if (unassigned) return
+                    if (detailSession !== null) setDetailSession(null)
+                    setDetailProject(project.key)
+                  }
+                  return h('div', { key, style: style.sessionRow },
+                    h('div', {
+                      role: unassigned ? undefined : 'button',
+                      tabIndex: unassigned ? undefined : 0,
+                      title: unassigned ? undefined : t('project.open'),
+                      style: unassigned ? { ...style.sessionMain, cursor: 'default' } : style.sessionMain,
+                      onClick: unassigned ? undefined : open,
+                      onKeyDown: unassigned
+                        ? undefined
+                        : event => {
+                          if (event.target !== event.currentTarget) return
+                          if (event.key !== 'Enter' && event.key !== ' ') return
+                          event.preventDefault()
+                          open()
+                        },
+                    },
+                      h('div', { style: style.row },
+                        h('span', { style: style.modelName }, label),
+                        h('span', { style: style.rowValue }, project.totalCNY > 0 ? money(project.totalCNY) : '—')),
+                      h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
+                        t('project.meta', {
+                          sessions: String(project.sessions ?? 0),
+                          calls: String(project.calls ?? 0),
+                        })
+                        + (project.share > 0 ? ` · ${t('session.share', { percent: percent(project.share) })}` : '')
+                        + (unassigned ? ` · ${t('project.unassignedHint')}` : '')),
+                    ),
+                  )
+                }),
+            )
+            : null,
           selectedAvailable && selected.unpricedTokens > 0
             ? h('div', { style: { ...style.muted, marginTop: '4px' } },
               t('unpriced', { tokens: tokens(selected.unpricedTokens) }))
@@ -2669,19 +2966,19 @@ window.__ModuleLoader__.load({
               h('button', {
                 type: 'button',
                 style: style.linkButton,
-                disabled: !selectedAvailable,
+                disabled: !selectedAvailable || detailProject !== null,
                 onClick: exportCsv,
               }, t('export.csv')),
               h('button', {
                 type: 'button',
                 style: style.linkButton,
-                disabled: !selectedAvailable,
+                disabled: !selectedAvailable || detailProject !== null,
                 onClick: exportJson,
               }, t('export.json')),
               h('button', {
                 type: 'button',
                 style: style.linkButton,
-                disabled: !selectedAvailable,
+                disabled: !selectedAvailable || detailProject !== null,
                 onClick: copyReport,
               },
                 copyState === 'done' ? t('export.copied') : copyState === 'error' ? t('export.failed') : t('export.copy')),

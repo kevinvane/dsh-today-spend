@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { apply } from '../index.js'
+import { projectInfo } from '../session-meta.js'
 import { DAY_MS, beijingDate, startOfBeijingDay } from '../pricing.js'
 
 function context(home, routes, tools, disposers, query) {
@@ -56,13 +57,13 @@ function context(home, routes, tools, disposers, query) {
   }
 }
 
-async function withRoute(fn, config = {}) {
+async function withRoute(fn, config = {}, query = undefined) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'today-spend-route-'))
   const routes = []
   const tools = {}
   const disposers = []
   try {
-    await apply(context(home, routes, tools, disposers), config)
+    await apply(context(home, routes, tools, disposers, query), config)
     // The initial scan runs in the background; let the fixture's immediate
     // session reads settle before asserting route output.
     await new Promise(resolve => setTimeout(resolve, 0))
@@ -387,4 +388,55 @@ test('apply registers routes and tools before the initial scan completes', { tim
     for (const dispose of disposers.reverse()) await dispose()
     await fs.rm(home, { recursive: true, force: true })
   }
+})
+
+test('snapshot route aggregates projects, resolves detailProject, and never exposes cwd', async () => {
+  const query = {
+    async listSessions() {
+      return [{ header: { id: 'session-route', cwd: '/work/demo/' } }]
+    },
+    async readSession() {
+      return {
+        inheritedEventCount: 0,
+        events: [
+          {
+            seq: 1,
+            time: startOfBeijingDay(Date.now()) + 10 * 60 * 60 * 1000,
+            type: 'assistant/message',
+            data: {
+              message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+              usage: { inputTokens: 1_000_000, outputTokens: 100_000 },
+            },
+          },
+        ],
+      }
+    },
+  }
+  await withRoute(async route => {
+    const info = projectInfo('/work/demo/')
+    const detail = await route.fetch(new Request(
+      `http://localhost/api/today-spend?detailProject=${info.key}&sessions=all`,
+    )).then(response => response.json())
+    const project = detail.ranges.today.projects.find(entry => entry.key === info.key)
+    assert.equal(project.name, 'demo')
+    assert.equal(project.unassigned, false)
+    assert.equal(detail.ranges.projectDetail.project.key, info.key)
+    assert.equal(detail.ranges.projectDetail.project.name, 'demo')
+    assert.equal(detail.ranges.projectDetail.topSessions[0].project, 'demo')
+    assert.equal(detail.ranges.projectDetail.allSessions[0].id, 'session-route')
+    assert.ok(!JSON.stringify(detail).includes('/work/demo'))
+
+    const malformed = await route.fetch(new Request(
+      'http://localhost/api/today-spend?detailProject=../../etc/passwd',
+    )).then(response => response.json())
+    assert.equal(malformed.ranges.projectDetail, undefined)
+
+    const unknown = await route.fetch(new Request(
+      'http://localhost/api/today-spend?detailProject=ffffffffffff',
+    )).then(response => response.json())
+    assert.equal(unknown.ranges.projectDetail.project.key, 'ffffffffffff')
+    assert.equal(unknown.ranges.projectDetail.project.name, null)
+    assert.equal(unknown.ranges.projectDetail.totalCNY, 0)
+    assert.equal(unknown.ranges.projectDetail.calls, 0)
+  }, {}, query)
 })

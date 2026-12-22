@@ -323,7 +323,7 @@ test('metadata caches shrink when sessions leave the ledger and host list', asyn
   assert.equal(cache.metaFor('session-a').project, 'one')
 })
 
-test('metadata maps stay bounded by maxEntries', async () => {
+test('metadata titles stay bounded while ledger project mappings are retained', async () => {
   const records = ['a', 'b', 'c', 'd', 'e'].map(id => ({ header: { id, cwd: `/work/${id}` } }))
   const cache = new SessionMetaCache({
     sessionQuery: {
@@ -338,5 +338,65 @@ test('metadata maps stay bounded by maxEntries', async () => {
   })
   await cache.refresh(['a', 'b', 'c', 'd', 'e'])
   assert.equal(cache.titles.size, 2)
-  assert.equal(cache.projects.size, 2)
+  assert.equal(cache.projects.size, 5)
+  assert.equal(cache.resolveProject('e').name, 'e')
+})
+
+test('canonical working directories produce stable keys and root labels', async () => {
+  const { canonicalCwd, projectName, projectInfo } = await import('../session-meta.js')
+  assert.equal(canonicalCwd('/Users/kevin/work/demo/'), '/Users/kevin/work/demo')
+  assert.equal(canonicalCwd('C:\\Work\\Other\\'), 'c:/Work/Other')
+  assert.equal(canonicalCwd('C:\\'), 'c:')
+  assert.equal(canonicalCwd('\\\\server\\share\\'), '//server/share')
+  assert.equal(canonicalCwd('relative\\path\\'), 'relative/path')
+  assert.equal(projectName('/Users/kevin/work/demo'), 'demo')
+  assert.equal(projectName('C:\\work\\other'), 'other')
+  assert.equal(projectName('/'), '/')
+  assert.equal(projectName('C:\\'), 'C:')
+  assert.equal(projectName('\\\\server\\share'), '//server/share')
+  assert.equal(projectName(''), undefined)
+  const first = projectInfo('C:\\Work\\Other')
+  const second = projectInfo('c:/Work/Other/')
+  assert.equal(first.key, second.key)
+  assert.equal(first.name, 'Other')
+  assert.match(first.key, /^[0-9a-f]{12}$/)
+  assert.notEqual(projectInfo('/work/demo').key, projectInfo('/other/demo').key)
+})
+
+test('resolveProject never throws and temporary list omissions keep ledger mappings', async () => {
+  let records = [
+    { header: { id: 'session-a', cwd: '/work/one' } },
+    { header: { id: 'session-b', cwd: '/work/two' } },
+  ]
+  let fail = false
+  let now = Date.parse('2026-12-16T10:00:00+08:00')
+  const cache = new SessionMetaCache({
+    sessionQuery: {
+      async listSessions() {
+        if (fail) throw new Error('temporary failure')
+        return records
+      },
+      async readTitle() {
+        return { title: 'Title' }
+      },
+    },
+    now: () => now,
+  })
+  await cache.refresh(['session-a', 'session-b'])
+  const first = cache.resolveProject('session-b')
+  assert.equal(first.name, 'two')
+
+  records = [{ header: { id: 'session-a', cwd: '/work/one' } }]
+  now += 61_000
+  await cache.refresh(['session-a', 'session-b'])
+  assert.deepEqual(cache.resolveProject('session-b'), first, 'ledger session keeps its project when list omits it')
+
+  fail = true
+  now += 61_000
+  await cache.refresh(['session-a', 'session-b'])
+  assert.deepEqual(cache.resolveProject('session-b'), first, 'failed list refresh keeps the previous mapping')
+
+  assert.equal(cache.resolveProject(null), null)
+  assert.equal(cache.resolveProject('missing'), null)
+  assert.equal(cache.resolveProject('session-a').key, cache.resolveProject('session-a').key)
 })

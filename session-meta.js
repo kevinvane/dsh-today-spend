@@ -6,6 +6,8 @@
  * fallback to the session id, and a failed read is retried later.
  */
 
+import { createHash } from 'node:crypto'
+
 const LIST_TTL_MS = 60_000
 const TITLE_TTL_MS = 10 * 60 * 1000
 const FAILURE_TTL_MS = 60_000
@@ -35,14 +37,70 @@ async function mapLimit(items, limit, mapper) {
 }
 
 /**
- * Last path segment of a working directory.
+ * Canonicalize a working directory without touching the filesystem or the
+ * process working directory. Backslashes become slashes, duplicate separators
+ * collapse, Windows drives are lower-cased, and trailing separators are
+ * removed except for roots. Relative paths stay relative.
+ * @param {unknown} cwd - session working directory.
+ * @returns {string | undefined} canonical path, or undefined when unknown.
+ */
+export function canonicalCwd(cwd) {
+  if (typeof cwd !== 'string') return undefined
+  const raw = cwd.trim()
+  if (raw.length === 0) return undefined
+  let text = raw.replace(/\\/g, '/')
+  const unc = text.startsWith('//')
+  if (unc) {
+    text = `//${text.slice(2).replace(/\/+/g, '/')}`
+  } else {
+    text = text.replace(/\/+/g, '/')
+  }
+  const drive = /^([A-Za-z]):(?:\/|$)/.exec(text)
+  if (drive !== null) {
+    const rest = text.slice(2).replace(/^\/+/, '').replace(/\/+$/, '')
+    return `${drive[1].toLowerCase()}:${rest.length > 0 ? `/${rest}` : ''}`
+  }
+  if (text === '/') return '/'
+  if (unc) {
+    const parts = text.slice(2).split('/').filter(part => part.length > 0)
+    if (parts.length === 0) return '//'
+    return `//${parts.join('/')}`
+  }
+  const trimmed = text.replace(/\/+$/, '')
+  return trimmed.length > 0 ? trimmed : '/'
+}
+
+/**
+ * Display name for a working directory. Keeps the historical cross-platform
+ * basename behavior and adds explicit names for roots.
  * @param {unknown} cwd - session working directory.
  * @returns {string | undefined} project name, or undefined when unknown.
  */
-function projectName(cwd) {
-  if (typeof cwd !== 'string' || cwd.length === 0) return undefined
-  const parts = cwd.split(/[\\/]+/).filter(part => part.length > 0)
+export function projectName(cwd) {
+  const canonical = canonicalCwd(cwd)
+  if (canonical === undefined) return undefined
+  if (canonical === '/') return '/'
+  if (/^[a-z]:$/.test(canonical)) return canonical.toUpperCase()
+  if (canonical.startsWith('//')) {
+    const parts = canonical.slice(2).split('/').filter(part => part.length > 0)
+    if (parts.length <= 2) return `//${parts.join('/')}`
+    return parts[parts.length - 1]
+  }
+  const parts = canonical.split('/').filter(part => part.length > 0)
   return parts.length === 0 ? undefined : parts[parts.length - 1]
+}
+
+/**
+ * Stable public project identity for one working directory.
+ * @param {unknown} cwd - session working directory.
+ * @returns {{ key: string, name: string } | undefined} project identity.
+ */
+export function projectInfo(cwd) {
+  const canonical = canonicalCwd(cwd)
+  const name = projectName(cwd)
+  if (canonical === undefined || name === undefined) return undefined
+  const key = createHash('sha256').update(canonical, 'utf8').digest('hex').slice(0, 12)
+  return { key, name }
 }
 
 export class SessionMetaCache {
@@ -64,7 +122,7 @@ export class SessionMetaCache {
     this.refreshIds = new Set()
     /** @type {Set<string>} */
     this.listIds = new Set()
-    /** @type {Map<string, string | undefined>} */
+    /** @type {Map<string, { key: string, name: string }>} */
     this.projects = new Map()
     /** @type {Map<string, { title?: string, at?: number, failedAt?: number }>} */
     this.titles = new Map()
@@ -136,7 +194,8 @@ export class SessionMetaCache {
    * Drop metadata for sessions that appear in neither the ledger nor the last
    * known Host session list. Entries whose last failure is still inside the
    * retry window are kept briefly so a flickering list does not cause an
-   * immediate reread; every map is capped to `maxEntries`.
+   * immediate reread. Titles are capped to `maxEntries`; project mappings are
+   * only removed once absent from both the ledger and the latest list.
    * @param {readonly string[]} wanted - ledger session ids.
    */
   prune(wanted) {
@@ -152,7 +211,6 @@ export class SessionMetaCache {
       if (!keep.has(id)) this.projects.delete(id)
     }
     this.trimTitles()
-    this.trimProjects()
   }
 
   /** @param {Map<string, object>} map - titles map to cap. */
@@ -169,20 +227,10 @@ export class SessionMetaCache {
     }
   }
 
-  /** Cap the project map, keeping the most recently listed entries. */
-  trimProjects() {
-    if (this.projects.size <= this.maxEntries) return
-    const removeCount = this.projects.size - this.maxEntries
-    let removed = 0
-    for (const id of this.projects.keys()) {
-      if (removed >= removeCount) break
-      this.projects.delete(id)
-      removed += 1
-    }
-  }
-
   /**
    * Refresh the id → project map from `listSessions()` at most once per minute.
+   * A temporary missing session does not erase a project mapping that the
+   * ledger still needs; a failed list refresh keeps the previous map intact.
    * @returns {Promise<boolean>} whether the list is usable.
    */
   async refreshList() {
@@ -193,15 +241,14 @@ export class SessionMetaCache {
     this.listPromise = (async () => {
       try {
         const records = await this.sessionQuery.listSessions()
-        const projects = new Map()
         const listIds = new Set()
         for (const record of Array.isArray(records) ? records : []) {
           const id = record?.header?.id
           if (typeof id !== 'string' || id.length === 0) continue
           listIds.add(id)
-          if (!projects.has(id)) projects.set(id, projectName(record.header.cwd))
+          const info = projectInfo(record.header.cwd)
+          if (info !== undefined) this.projects.set(id, info)
         }
-        this.projects = projects
         this.listIds = listIds
         return true
       } catch (error) {
@@ -256,6 +303,26 @@ export class SessionMetaCache {
   }
 
   /**
+   * Resolve one session to its stable project identity. This is called by the
+   * ledger while building a snapshot, so it must never throw and must not
+   * expose the working directory.
+   * @param {string} id - session id.
+   * @returns {{ key: string, name: string } | null} project identity.
+   */
+  resolveProject(id) {
+    try {
+      if (typeof id !== 'string' || id.length === 0) return null
+      const project = this.projects.get(id)
+      if (project === undefined) return null
+      if (!/^[0-9a-f]{12}$/.test(project.key)) return null
+      if (typeof project.name !== 'string' || project.name.length === 0) return null
+      return { key: project.key, name: project.name }
+    } catch {
+      return null
+    }
+  }
+
+  /**
    * Cached title and project for one session.
    * @param {string} id - session id.
    * @returns {{ title?: string, project?: string }} metadata, possibly empty.
@@ -265,7 +332,7 @@ export class SessionMetaCache {
     const project = this.projects.get(id)
     const meta = {}
     if (typeof entry?.title === 'string' && entry.title.length > 0) meta.title = entry.title
-    if (typeof project === 'string' && project.length > 0) meta.project = project
+    if (typeof project?.name === 'string' && project.name.length > 0) meta.project = project.name
     return meta
   }
 
