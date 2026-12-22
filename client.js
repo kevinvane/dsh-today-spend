@@ -881,6 +881,34 @@ window.__ModuleLoader__.load({
         fontSize: '12px',
         cursor: 'pointer',
       },
+      settingsButton: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '4px',
+        boxSizing: 'border-box',
+        minHeight: '26px',
+        padding: '0 8px',
+        margin: '0 0 0 2px',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-secondary)',
+        font: 'inherit',
+        fontSize: '12px',
+        fontWeight: '500',
+        lineHeight: '18px',
+        whiteSpace: 'nowrap',
+        cursor: 'pointer',
+        transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
+      },
+      settingsButtonActive: {
+        background: 'var(--dsw-alias-interactive-bg-hover)',
+        borderColor: 'var(--dsw-alias-brand-primary)',
+        color: 'var(--dsw-alias-brand-primary)',
+        fontWeight: '600',
+      },
+      settingsButtonBusy: { opacity: 0.55, cursor: 'default' },
       linkButtonBusy: { opacity: 0.55, cursor: 'default' },
       error: { color: 'var(--dsw-alias-state-error-primary)' },
       warn: { color: 'var(--dsw-alias-state-warn-primary)' },
@@ -4105,6 +4133,14 @@ window.__ModuleLoader__.load({
       const sessionHint = currentSession?.today !== undefined && currentSession.today.calls > 0
         ? `${t('session.current')} ≈${money(currentSession.today.totalCNY)}`
         : ''
+      const setSettingsButtonHover = (event, active) => {
+        const node = event?.currentTarget
+        if (node?.style === undefined || node.style === null) return
+        const highlighted = active || settingsOpen
+        node.style.background = highlighted ? 'var(--dsw-alias-interactive-bg-hover)' : 'transparent'
+        node.style.borderColor = highlighted ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l2)'
+        node.style.color = highlighted ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-secondary)'
+      }
       const rangeNoticeText = outOfRetention
         ? t('range.outside', { from: value?.retention?.from ?? todayString })
         : rangeNotice !== null
@@ -4191,13 +4227,41 @@ window.__ModuleLoader__.load({
                 : null,
               h('button', {
                 type: 'button',
-                style: { ...style.linkButton, ...(settingsOpen ? { fontWeight: '600' } : null) },
+                style: {
+                  ...style.settingsButton,
+                  ...(settingsOpen ? style.settingsButtonActive : null),
+                  ...(settingsOpen && settingsSaving ? style.settingsButtonBusy : null),
+                },
                 'aria-label': t('settings.open'),
                 'aria-expanded': settingsOpen,
                 title: t('settings.open'),
                 disabled: settingsOpen && settingsSaving,
+                onMouseEnter: event => { setSettingsButtonHover(event, true) },
+                onMouseLeave: event => { setSettingsButtonHover(event, false) },
+                onFocus: event => { setSettingsButtonHover(event, true) },
+                onBlur: event => { setSettingsButtonHover(event, false) },
                 onClick: openSettings,
-              }, h('span', { 'aria-hidden': true }, '⚙'), ` ${t('settings.open')}`),
+              },
+              h('svg', {
+                viewBox: '0 0 24 24',
+                width: 14,
+                height: 14,
+                fill: 'none',
+                stroke: 'currentColor',
+                strokeWidth: 1.8,
+                strokeLinecap: 'round',
+                strokeLinejoin: 'round',
+                'aria-hidden': true,
+                focusable: false,
+                style: { flex: '0 0 auto' },
+              },
+              h('path', {
+                d: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z',
+              }),
+              h('circle', { cx: 12, cy: 12, r: 3 }),
+              ),
+              h('span', null, t('settings.open')),
+              ),
             ),
           ),
           readOnly

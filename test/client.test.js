@@ -3580,6 +3580,13 @@ test('settings warnings banner lists fields and sources without leaking paths or
 test('settings fields have labels and sticky save footer, and Escape confirms before closing', async () => {
   const { harness, tree } = await openLoadedSettings()
   const dialog = findNode(tree, node => node.props?.role === 'dialog')
+  const settingsButton = findNode(dialog, node => node.type === 'button' && node.props?.['aria-label'] === '设置')
+  assert.ok(settingsButton)
+  assert.ok(findNode(settingsButton, node => node.type === 'svg'), 'settings uses a real vector icon')
+  assert.equal(nodeText(settingsButton).includes('⚙'), false, 'no glyph-dependent gear icon')
+  assert.equal(settingsButton.props.style.fontWeight, '600', 'open settings entry has a selected state')
+  assert.ok(settingsButton.props.style.borderColor.includes('brand-primary'))
+  assert.equal(settingsButton.props['aria-expanded'], true)
   for (const key of ['dailyBudgetCNY', 'historyDays', 'anomalyAlerts', 'peakMultiplier', 'holidayCalendar']) {
     const input = findNode(dialog, node => node.props?.id === `today-spend-setting-${key}`)
     assert.ok(input, `input ${key} exists`)
