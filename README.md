@@ -46,7 +46,7 @@
 dsh plugin --profile web add dsh-today-spend
 ```
 
-> npm 刚发布的版本 24 小时内可能被 pnpm 跳过，若装到的不是最新版，可写明确版本号：`dsh-today-spend@2.4.0`。
+> npm 刚发布的版本 24 小时内可能被 pnpm 跳过，若装到的不是最新版，可写明确版本号：`dsh-today-spend@2.5.0`。
 
 ### 从 GitHub 源码安装
 
@@ -69,17 +69,17 @@ dsh plugin --profile web add github:kevinvane/dsh-today-spend
 下载或直接使用 Release 附件地址：
 
 ```text
-https://github.com/kevinvane/dsh-today-spend/releases/download/v2.4.0/local-today-spend-2.4.0.tgz
+https://github.com/kevinvane/dsh-today-spend/releases/download/v2.5.0/local-today-spend-2.5.0.tgz
 ```
 
 在 **插件 → 添加插件** 中粘贴该地址，或执行：
 
 ```bash
 dsh plugin --profile web add -w \
-  "https://github.com/kevinvane/dsh-today-spend/releases/download/v2.4.0/local-today-spend-2.4.0.tgz"
+  "https://github.com/kevinvane/dsh-today-spend/releases/download/v2.5.0/local-today-spend-2.5.0.tgz"
 ```
 
-也可以先下载 `local-today-spend-2.4.0.tgz`，再在「添加插件」中填写该文件的绝对路径。
+也可以先下载 `local-today-spend-2.5.0.tgz`，再在「添加插件」中填写该文件的绝对路径。
 
 ### 启用后的效果
 
