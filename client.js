@@ -271,6 +271,7 @@ window.__ModuleLoader__.load({
         'settings.holidays.invalid': 'Enter a real date in YYYY-MM-DD format',
         'settings.holidays.duplicate': 'Date is already in the list',
         'settings.holidays.tooMany': 'At most 1000 dates',
+        'settings.holidays.pending': 'Click Add to include the date you typed before saving.',
         'settings.holidays.count': '{count} dates',
         'settings.resetAll': 'Clear all panel overrides',
         'settings.resetAllHint': '{count} panel override(s) currently active',
@@ -526,6 +527,7 @@ window.__ModuleLoader__.load({
         'settings.holidays.invalid': '请输入真实日期，格式 YYYY-MM-DD',
         'settings.holidays.duplicate': '日期已存在',
         'settings.holidays.tooMany': '最多 1000 项',
+        'settings.holidays.pending': '请先点击「添加」把已输入的日期加入列表，再保存。',
         'settings.holidays.count': '共 {count} 项',
         'settings.resetAll': '清除全部面板覆盖',
         'settings.resetAllHint': '当前有 {count} 项面板覆盖',
@@ -2028,6 +2030,15 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Whether a value is a non-array JSON object (the only valid prices shape).
+     * @param {unknown} value - candidate value.
+     * @returns {boolean} true for plain objects.
+     */
+    function isPlainObjectValue(value) {
+      return value !== null && typeof value === 'object' && !Array.isArray(value)
+    }
+
+    /**
      * Whether a string is a real calendar day in YYYY-MM-DD form.
      * @param {unknown} value - candidate date.
      * @returns {boolean} true for an existing calendar day.
@@ -2059,7 +2070,7 @@ window.__ModuleLoader__.load({
      */
     function formatPercentValue(ratio) {
       if (!Number.isFinite(ratio)) return ''
-      return String(Number((ratio * 100).toFixed(6)))
+      return String(Number((ratio * 100).toPrecision(15)))
     }
 
     /**
@@ -2101,7 +2112,9 @@ window.__ModuleLoader__.load({
           if (typeof draft !== 'string') return { ok: false, code: 'type' }
           const value = parseSettingNumber(draft)
           if (value === null) return { ok: false, code: 'type' }
-          const ratio = value / 100
+          const decimals = draft.trim().split('.')[1] ?? ''
+          if (decimals.length > 2) return { ok: false, code: 'format' }
+          const ratio = Math.round(value * 100) / 10000
           if (!(ratio > 0 && ratio < 1)) return { ok: false, code: 'range' }
           return { ok: true, value: ratio }
         }
@@ -2134,14 +2147,15 @@ window.__ModuleLoader__.load({
         }
         case 'prices': {
           if (typeof draft === 'string') {
+            let parsed
             try {
-              return { ok: true, value: JSON.parse(draft) }
+              parsed = JSON.parse(draft)
             } catch {
               return { ok: false, code: 'json' }
             }
+            return isPlainObjectValue(parsed) ? { ok: true, value: parsed } : { ok: false, code: 'type' }
           }
-          if (draft !== null && typeof draft === 'object') return { ok: true, value: draft }
-          return { ok: false, code: 'type' }
+          return isPlainObjectValue(draft) ? { ok: true, value: draft } : { ok: false, code: 'type' }
         }
         default:
           return { ok: false, code: 'unknown-key' }
@@ -2852,6 +2866,9 @@ window.__ModuleLoader__.load({
 
       const conflictVisible = message?.kind === 'conflict' || (staleRevision && hasUnsaved)
       const hasErrors = Object.keys(errors ?? {}).length > 0
+      const hasPendingDates = ['holidays', 'makeupWorkdays'].some(key => (
+        String(dateInputs?.[key] ?? '').trim() !== ''
+      ))
       const disabled = saving
       const smallLink = { ...style.linkButton, margin: 0, padding: '2px 4px' }
       const overrideKeys = Object.keys(config.overrides ?? {}).filter(key => CONFIG_KEYS.includes(key))
@@ -2951,7 +2968,9 @@ window.__ModuleLoader__.load({
         const hintId = `${id}-hint`
         const errorId = hasError ? `${id}-error` : undefined
         const listErrorId = listError !== undefined ? `${inputId}-error` : undefined
-        const describedBy = [hintId, listErrorId, errorId].filter(Boolean).join(' ')
+        const pending = String(dateInputs?.[key] ?? '').trim() !== ''
+        const pendingId = pending ? `${inputId}-pending` : undefined
+        const describedBy = [hintId, listErrorId, errorId, pendingId].filter(Boolean).join(' ')
         const listErrorText = listError === 'duplicate'
           ? t('settings.holidays.duplicate')
           : listError === 'too-many'
@@ -2991,6 +3010,9 @@ window.__ModuleLoader__.load({
               'aria-live': 'polite',
               style: style.settingsError,
             }, listErrorText)
+            : null,
+          pending
+            ? h('div', { id: pendingId, style: style.settingsHint }, t('settings.holidays.pending'))
             : null,
           h('div', { id: hintId, style: style.settingsHint }, t(`settings.hint.${key}`)),
           h('div', { style: style.settingsHint }, t('settings.hint.calendarPrecedence')),
@@ -3157,9 +3179,9 @@ window.__ModuleLoader__.load({
             type: 'button',
             style: {
               ...style.settingsSave,
-              ...(disabled || !hasUnsaved || hasErrors ? style.settingsSaveDisabled : null),
+              ...(disabled || !hasUnsaved || hasErrors || hasPendingDates ? style.settingsSaveDisabled : null),
             },
-            disabled: disabled || !hasUnsaved || hasErrors,
+            disabled: disabled || !hasUnsaved || hasErrors || hasPendingDates,
             'aria-busy': saving,
             onClick: onSave,
           }, saving ? t('settings.saving') : t('settings.save')),
@@ -3381,10 +3403,13 @@ window.__ModuleLoader__.load({
       const settingsDirtyKeys = settingsOpen
         ? dirtyConfigKeys(configData, settingsDraft, settingsClears)
         : []
-      const settingsHasUnsaved = settingsDirtyKeys.length > 0
+      const settingsPendingDateKeys = settingsOpen
+        ? ['holidays', 'makeupWorkdays'].filter(key => String(settingsDateInputs?.[key] ?? '').trim() !== '')
+        : []
+      const settingsHasUnsaved = settingsDirtyKeys.length > 0 || settingsPendingDateKeys.length > 0
       const settingsStaleRevision = settingsOpen
         && configData !== null
-        && (value?.configRevision ?? 0) !== configData.revision
+        && (value?.configRevision ?? 0) > configData.revision
       const stale = failed && value !== undefined
       const readOnly = value?.readOnly === true
       const hasDailyBudget = dailyBudget !== undefined && dailyBudget.limitCNY > 0
@@ -3757,6 +3782,8 @@ window.__ModuleLoader__.load({
         if (!confirmDiscardSettings()) return false
         cancelSettingsRequest()
         setSettingsOpen(false)
+        setConfigData(null)
+        setSettingsDraft(null)
         setSettingsMessage(null)
         setSettingsErrors({})
         setSettingsClears({})
@@ -3805,6 +3832,8 @@ window.__ModuleLoader__.load({
         if (detailProject !== null) setDetailProject(null)
         if (rangeOpen) setRangeOpen(false)
         settingsAutoReloadRef.current = null
+        setConfigData(null)
+        setSettingsDraft(null)
         setSettingsMessage(null)
         setSettingsErrors({})
         setSettingsClears({})
@@ -3814,14 +3843,17 @@ window.__ModuleLoader__.load({
         void loadConfig()
       }
 
-      const changeSettingField = (key, value) => {
+      const changeSettingField = (key, value, options = {}) => {
         setSettingsDraft(previous => ({ ...(previous ?? {}), [key]: value }))
-        setSettingsClears(previous => {
-          if (previous?.[key] !== true) return previous ?? {}
-          const next = { ...previous }
-          delete next[key]
-          return next
-        })
+        setSettingsMessage(null)
+        if (options.preserveClear !== true) {
+          setSettingsClears(previous => {
+            if (previous?.[key] !== true) return previous ?? {}
+            const next = { ...previous }
+            delete next[key]
+            return next
+          })
+        }
         const checked = validateSettingDraft(key, value)
         setSettingsErrors(previous => {
           const next = { ...(previous ?? {}) }
@@ -3833,6 +3865,7 @@ window.__ModuleLoader__.load({
 
       const changeSettingDateInput = (key, text) => {
         if (key !== 'holidays' && key !== 'makeupWorkdays') return
+        setSettingsMessage(null)
         setSettingsDateInputs(previous => ({ ...(previous ?? {}), [key]: text }))
         setSettingsDateErrors(previous => {
           if (previous?.[key] === undefined) return previous ?? {}
@@ -3885,7 +3918,7 @@ window.__ModuleLoader__.load({
         if (settingsSaving) return
         try {
           const parsed = JSON.parse(String(settingsDraft?.prices ?? ''))
-          changeSettingField('prices', JSON.stringify(parsed, null, 2))
+          changeSettingField('prices', JSON.stringify(parsed, null, 2), { preserveClear: true })
         } catch {
           setSettingsErrors(previous => ({ ...(previous ?? {}), prices: 'json' }))
         }
@@ -3907,6 +3940,7 @@ window.__ModuleLoader__.load({
         if (hasOverride) {
           setSettingsClears(previous => ({ ...(previous ?? {}), [key]: true }))
         }
+        setSettingsMessage(null)
         setSettingsErrors(previous => {
           if (previous?.[key] === undefined) return previous ?? {}
           const next = { ...previous }
@@ -3975,6 +4009,7 @@ window.__ModuleLoader__.load({
 
       const submitSettings = async () => {
         if (settingsSaving || configData === null) return
+        if (settingsPendingDateKeys.length > 0) return
         const dirtyKeys = dirtyConfigKeys(configData, settingsDraft, settingsClears)
         if (dirtyKeys.length === 0) return
         const overrides = configData.overrides ?? {}
@@ -4019,16 +4054,16 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (!settingsOpen || configData === null) return
         const snapshotRevision = value?.configRevision ?? 0
-        if (snapshotRevision === configData.revision) {
+        if (snapshotRevision <= configData.revision) {
           settingsAutoReloadRef.current = null
           return
         }
         if (settingsSaving || settingsLoad?.status === 'loading') return
-        if (settingsDirtyKeys.length > 0) return
+        if (settingsHasUnsaved) return
         if (settingsAutoReloadRef.current === snapshotRevision) return
         settingsAutoReloadRef.current = snapshotRevision
         void loadConfig()
-      }, [settingsOpen, value?.configRevision, configData, settingsDirtyKeys.length, settingsSaving, settingsLoad?.status])
+      }, [settingsOpen, value?.configRevision, configData, settingsHasUnsaved, settingsSaving, settingsLoad?.status])
 
       const openRange = () => {
         if (rangeOpen) {

@@ -2461,6 +2461,8 @@ test('settings draft helpers convert percentages, budgets, and dirty fields', ()
   assert.equal(validateSettingDraft('historyDays', '35.5').code, 'integer')
   assert.deepEqual({ ...validateSettingDraft('budgetWarnRatio', '80') }, { ok: true, value: 0.8 })
   assert.deepEqual({ ...validateSettingDraft('budgetWarnRatio', '87.5') }, { ok: true, value: 0.875 })
+  assert.deepEqual({ ...validateSettingDraft('budgetWarnRatio', '87.12') }, { ok: true, value: 0.8712 })
+  assert.equal(validateSettingDraft('budgetWarnRatio', '33.333').code, 'format')
   assert.equal(validateSettingDraft('budgetWarnRatio', '100').code, 'range')
   assert.equal(validateSettingDraft('budgetWarnRatio', '0').code, 'range')
   assert.equal(validateSettingDraft('budgetWarnRatio', 'abc').code, 'type')
@@ -2477,6 +2479,7 @@ test('settings draft helpers convert percentages, budgets, and dirty fields', ()
   assert.equal(formatSettingValue('budgetWarnRatio', 0.8), '80')
   assert.equal(formatSettingValue('budgetWarnRatio', 0.875), '87.5')
   assert.equal(formatPercentValue(0.875), '87.5')
+  assert.equal(formatPercentValue(0.123456789), '12.3456789')
   assert.equal(formatSettingValue('historyDays', 35), '35')
   assert.equal(formatSettingValue('anomalyAlerts', false), false)
 
@@ -2492,6 +2495,11 @@ test('settings draft helpers convert percentages, budgets, and dirty fields', ()
   assert.equal(dirtyConfigKeys(config, draft).join(','), '')
   assert.equal(dirtyConfigKeys(config, { ...draft, dailyBudgetCNY: '9' }).join(','), 'dailyBudgetCNY')
   assert.equal(dirtyConfigKeys(config, draft, { dailyBudgetCNY: true }).join(','), 'dailyBudgetCNY')
+
+  const precise = makeConfigPayload({ effective: { budgetWarnRatio: 0.123456789 } })
+  const preciseDraft = draftFromConfig(precise)
+  assert.equal(preciseDraft.budgetWarnRatio, '12.3456789')
+  assert.equal(dirtyConfigKeys(precise, preciseDraft).join(','), '', 'untouched high-precision ratios stay clean')
 })
 
 test('config API client maps success, 400, 409, 500, network, and abort results', async () => {
@@ -3153,7 +3161,8 @@ test('advanced draft validation covers calendar dates, lists, and prices syntax'
 
   assert.equal(validateSettingDraft('prices', '{"deepseek-flash":{"output":4}}').value['deepseek-flash'].output, 4)
   assert.equal(validateSettingDraft('prices', '{').code, 'json')
-  assert.equal(validateSettingDraft('prices', '[]').ok, true)
+  assert.equal(validateSettingDraft('prices', '[]').code, 'type')
+  assert.equal(validateSettingDraft('prices', 'null').code, 'type')
   assert.equal(formatSettingValue('holidays', ['2026-10-02', '2026-10-01', '2026-10-01']).join(','), '2026-10-01,2026-10-02')
   assert.equal(formatSettingValue('prices', { 'deepseek-flash': { output: 4 } }), '{\n  "deepseek-flash": {\n    "output": 4\n  }\n}')
 
@@ -3220,6 +3229,7 @@ test('advanced form edits peak multiplier, calendar toggle, and sorted date list
   assert.equal(harness.states[31].holidays, 'duplicate')
   assert.equal(harness.states[25].holidays.join(','), '2026-10-01,2026-10-02')
 
+  settingDateInput(next, 'holidays').props.onChange({ target: { value: '' } })
   next = harness.render()
   const removeFirst = findNode(next, node => node.type === 'button' && node.props?.['aria-label'] === '删除 2026-10-01')
   assert.ok(removeFirst)
@@ -3642,4 +3652,112 @@ test('advanced reset per field restores inherited patch lists', async () => {
   next = harness.render()
   assert.equal(harness.states[25].holidays.join(','), '2026-09-01')
   assert.ok(nodeText(findNode(next, node => node.props?.role === 'dialog')).includes('配置文件（cordis.patch.yml）'))
+})
+
+test('prices JSON must be an object before save and null cannot become the clear sentinel', async () => {
+  const config = makeConfigPayload({
+    effective: { prices: { 'deepseek-flash': { output: 9 } } },
+    inherited: { prices: {} },
+    overrides: { prices: { 'deepseek-flash': { output: 9 } } },
+    sources: { prices: 'settings' },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  settingInput(tree, 'prices').props.onChange({ target: { value: 'null' } })
+  const next = harness.render()
+  const save = findNode(next, node => node.type === 'button' && nodeText(node) === '保存')
+  assert.equal(save.props.disabled, true, 'invalid prices cannot be submitted')
+  assert.equal(calls.length, 1, 'no PUT is sent')
+  assert.ok(nodeText(findNode(next, node => node.props?.role === 'dialog')).includes('类型不正确'))
+})
+
+test('formatting prices after clearing the override still sends null', async () => {
+  const { harness, calls, tree } = await openLoadedSettings({
+    config: makeConfigPayload({
+      effective: { prices: { 'deepseek-flash': { output: 9 } } },
+      inherited: { prices: { 'deepseek-flash': { output: 4 } } },
+      overrides: { prices: { 'deepseek-flash': { output: 9 } } },
+      sources: { prices: 'settings' },
+    }),
+  })
+  findButtons(tree, node => nodeText(node) === '清除价格覆盖')[0].props.onClick()
+  let next = harness.render()
+  findButtons(next, node => nodeText(node) === '格式化')[0].props.onClick()
+  next = harness.render()
+  const gate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => gate.promise })
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body), { revision: 2, overrides: { prices: null } })
+  gate.resolve(makeConfigPayload({ revision: 3 }))
+  await flush()
+})
+
+test('editing before the post-save snapshot refresh is not reported as an external conflict', async () => {
+  const { harness, calls, tree } = await openLoadedSettings()
+  settingInput(tree, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
+  let next = harness.render()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: async () => makeConfigPayload({
+        revision: 3,
+        effective: { dailyBudgetCNY: 9 },
+        overrides: { dailyBudgetCNY: 9 },
+        sources: { dailyBudgetCNY: 'settings' },
+      }),
+    })
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  await flush()
+  next = harness.render()
+  assert.equal(harness.states[0].value.configRevision, 2, 'snapshot refresh is still pending')
+  settingInput(next, 'monthlyBudgetCNY').props.onChange({ target: { value: '50' } })
+  next = harness.render()
+  const dialog = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.equal(dialog.includes('配置已在其他窗口更新'), false)
+})
+
+test('reopening settings after discarding does not confirm the stale draft while loading', async () => {
+  const { harness, tree } = await openLoadedSettings()
+  settingInput(tree, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
+  let next = harness.render()
+  harness.sandbox.window.confirm = () => true
+  findNode(next, node => node.type === 'button' && nodeText(node).includes('返回')).props.onClick()
+  assert.equal(harness.states[22], false)
+  const pending = deferred()
+  harness.sandbox.fetch = () => pending.promise
+  findNode(harness.render(), node => node.type === 'button' && node.props?.['aria-label'] === '设置').props.onClick()
+  const confirms = []
+  harness.sandbox.window.confirm = message => {
+    confirms.push(message)
+    return false
+  }
+  next = harness.render()
+  findNode(next, node => node.type === 'button' && nodeText(node).includes('返回')).props.onClick()
+  assert.equal(confirms.length, 0, 'a discarded draft is not an unsaved change')
+  assert.equal(harness.states[22], false)
+  pending.resolve({ ok: true, status: 200, json: async () => makeConfigPayload() })
+  await flush()
+})
+
+test('typed dates that were not added yet block save and count as unsaved', async () => {
+  const { harness, tree } = await openLoadedSettings()
+  settingDateInput(tree, 'holidays').props.onChange({ target: { value: '2026-10-01' } })
+  const next = harness.render()
+  const dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('请先点击「添加」'))
+  const save = findNode(next, node => node.type === 'button' && nodeText(node) === '保存')
+  assert.equal(save.props.disabled, true)
+  let confirms = 0
+  harness.sandbox.window.confirm = () => {
+    confirms += 1
+    return false
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node).includes('返回')).props.onClick()
+  assert.equal(confirms, 1)
+  assert.equal(harness.states[22], true)
 })

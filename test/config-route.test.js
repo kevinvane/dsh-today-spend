@@ -553,3 +553,41 @@ test('patch warnings are reported with source and survive later saves', async ()
     }
   })
 })
+
+test('a transient tool refresh failure still returns success and restores the previous tools', async () => {
+  await withTempDir(async home => {
+    const app = await startPlugin(home, { dailyBudgetCNY: 5 })
+    try {
+      const originalToday = app.tools.get('today_spend')
+      const originalReport = app.tools.get('spend_report')
+      const originalRegister = app.ctx.tools.register
+      let failOnce = true
+      app.ctx.tools.register = definition => {
+        if (failOnce) {
+          failOnce = false
+          throw new Error('transient registry failure')
+        }
+        return originalRegister(definition)
+      }
+
+      const { response, body } = await configPut(app, { revision: 0, overrides: { dailyBudgetCNY: 8 } })
+      assert.equal(response.status, 200)
+      assert.equal(body.revision, 1)
+      assert.equal(body.effective.dailyBudgetCNY, 8)
+
+      const file = await readConfigFile(configFileFor(home))
+      assert.equal(file.revision, 1)
+      assert.deepEqual(file.overrides, { dailyBudgetCNY: 8 })
+
+      assert.equal(app.tools.size, 2)
+      assert.equal(app.tools.get('today_spend'), originalToday)
+      assert.equal(app.tools.get('spend_report'), originalReport)
+      const snapshot = await app.snapshotRoute.fetch(new Request('http://localhost/api/today-spend'))
+        .then(res => res.json())
+      assert.equal(snapshot.configRevision, 1)
+      assert.equal(snapshot.budgets.daily.limitCNY, 8)
+    } finally {
+      await app.close()
+    }
+  })
+})

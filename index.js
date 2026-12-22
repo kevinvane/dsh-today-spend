@@ -296,17 +296,29 @@ class ConfigController {
 
     const previousHistoryDays = this.store !== null ? this.store.historyDays : effective.historyDays
     const historyDaysChanged = previousHistoryDays !== effective.historyDays
+    let runtimeApplied = true
     if (this.store !== null) {
-      this.store.reconfigure({
-        pricing,
-        historyDays: effective.historyDays,
-        dailyBudgetCNY: effective.dailyBudgetCNY,
-        monthlyBudgetCNY: effective.monthlyBudgetCNY,
-        alerts,
-      })
-      if (historyDaysChanged) this.store.requestScan(this.sessionQuery)
+      try {
+        this.store.reconfigure({
+          pricing,
+          historyDays: effective.historyDays,
+          dailyBudgetCNY: effective.dailyBudgetCNY,
+          monthlyBudgetCNY: effective.monthlyBudgetCNY,
+          alerts,
+        })
+        if (historyDaysChanged) this.store.requestScan(this.sessionQuery)
+      } catch (error) {
+        runtimeApplied = false
+        this.logger?.warn?.('today-spend: config persisted but store refresh failed', error)
+      }
     }
-    if (this.onApplied !== null) this.onApplied()
+    if (runtimeApplied && this.onApplied !== null) {
+      try {
+        this.onApplied()
+      } catch (error) {
+        this.logger?.warn?.('today-spend: config persisted but tool refresh failed', error)
+      }
+    }
     return { ok: true, payload: this.payload(), historyDaysChanged }
   }
 }
@@ -893,6 +905,7 @@ export async function apply(ctx, config) {
   ctx.effect(() => () => store.dispose(), 'today-spend: ledger flush')
 
   let toolDisposers = []
+  let toolDefinitions = []
   function disposeTools() {
     const current = toolDisposers
     toolDisposers = []
@@ -906,15 +919,17 @@ export async function apply(ctx, config) {
     }
   }
 
-  function registerTools() {
-    disposeTools()
+  /**
+   * Build both tool definitions for the current effective configuration.
+   * @returns {object[]} today_spend and spend_report definitions.
+   */
+  function buildToolDefinitions() {
     const currentEffective = controller.effective
     const currentPricing = resolvePricing(currentEffective)
     const currentAlerts = alertsConfig(currentEffective)
     const basis = pricingBasis(currentEffective, currentPricing)
     basis.footer += alertsFooter(currentAlerts)
-    const disposers = []
-    const disposeToday = ctx.tools.register({
+    return [{
       name: 'today_spend',
       description: basis.todayDescription,
       parameters: { type: 'object', properties: {}, additionalProperties: false },
@@ -925,9 +940,7 @@ export async function apply(ctx, config) {
       async execute() {
         return todayValue(store.snapshot(Date.now(), { resolveProject }))
       },
-    })
-    if (typeof disposeToday === 'function') disposers.push(disposeToday)
-    const disposeReport = ctx.tools.register({
+    }, {
       name: 'spend_report',
       description: basis.reportDescription,
       parameters: {
@@ -950,9 +963,51 @@ export async function apply(ctx, config) {
         const range = args?.period === 'week' || args?.period === 'month' ? args.period : 'today'
         return reportValue(store.snapshot(Date.now(), { resolveProject }), range)
       },
-    })
-    if (typeof disposeReport === 'function') disposers.push(disposeReport)
-    toolDisposers = disposers
+    }]
+  }
+
+  /**
+   * Register a pair of tools, rolling back a partial registration on failure.
+   * @param {object[]} definitions - complete tool definitions to register.
+   * @returns {Function[]} disposers for the registered definitions.
+   */
+  function registerToolDefinitions(definitions) {
+    const disposers = []
+    try {
+      for (const definition of definitions) {
+        const dispose = ctx.tools.register(definition)
+        if (typeof dispose === 'function') disposers.push(dispose)
+      }
+      return disposers
+    } catch (error) {
+      for (const dispose of disposers.reverse()) {
+        try {
+          dispose()
+        } catch {
+          // Ignore rollback failures while recovering the previous tools.
+        }
+      }
+      throw error
+    }
+  }
+
+  function registerTools() {
+    const previousDefinitions = toolDefinitions
+    disposeTools()
+    const nextDefinitions = buildToolDefinitions()
+    try {
+      toolDisposers = registerToolDefinitions(nextDefinitions)
+      toolDefinitions = nextDefinitions
+    } catch (error) {
+      ctx.logger?.warn?.('today-spend: could not refresh tools; restoring previous definitions', error)
+      toolDefinitions = []
+      try {
+        toolDisposers = registerToolDefinitions(previousDefinitions)
+        toolDefinitions = previousDefinitions
+      } catch (restoreError) {
+        ctx.logger?.warn?.('today-spend: could not restore tools', restoreError)
+      }
+    }
   }
 
   controller.attach({

@@ -67,7 +67,7 @@
 | --- | --- | --- | --- |
 | 基础 | `dailyBudgetCNY` / `monthlyBudgetCNY` | 非负数字（¥） | 填 `0` 保存为 `0`（隐藏预算）；清除面板覆盖用「恢复继承值」发送 `null` |
 | 基础 | `historyDays` | 整数 31–365 | 增大时后台重建历史，减小时立即裁剪 |
-| 基础 | `budgetWarnRatio` | 百分比（如 `80`、`87.5`） | 换算为比例保存（`0.8`、`0.875`） |
+| 基础 | `budgetWarnRatio` | 百分比（如 `80`、`87.5`，最多两位小数） | 换算为比例并保留四位小数保存（`0.8`、`0.875`） |
 | 基础 | `anomalyAlerts` | 开关 | 布尔值；关闭后其他异常参数仍可保存但不触发提醒 |
 | 基础 | `anomalyMultiplier` / `anomalyMinCNY` / `anomalyLookbackDays` | 数字 / 整数 | 严格校验与接口一致；`anomalyMinCNY: 0` 表示不设金额下限 |
 | 高级 | `peakMultiplier` | 正数 | 高峰相对空闲倍率 |
