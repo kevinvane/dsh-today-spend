@@ -2385,44 +2385,50 @@ test('custom warning ratio drives budget colors, pill status, and notification t
   const highMonthly = findNode(renderedHigh.tree, node => node.props?.role === 'progressbar' && node.props?.['aria-label'] === '本月预算')
   assert.equal(highMonthly.children[0].props.style.background, 'var(--dsw-alias-state-warn-primary)')
 
-  const shown = []
-  class FakeNotification {
-    static permission = 'granted'
-    constructor(title, options) {
-      shown.push({ title, options })
+  const realNow = Date.now
+  Date.now = () => now
+  try {
+    const shown = []
+    class FakeNotification {
+      static permission = 'granted'
+      constructor(title, options) {
+        shown.push({ title, options })
+      }
+      close() {}
     }
-    close() {}
-  }
-  const storage = fakeStorage()
-  const first = renderTodaySpend(high, {
-    0: { status: 'ready', value: high },
-    1: true,
-    4: 'today',
-    19: now,
-  }, { notification: FakeNotification, storage })
-  const firstEffect = first.effects.find(effect => (
-    String(effect.fn).includes('notificationsFor(value)') && String(effect.fn).includes('pruneNotified()')
-  ))
-  assert.ok(firstEffect, 'notification effect exists')
-  firstEffect.fn()
-  assert.equal(shown.length, 2)
-  assert.ok(shown.some(item => item.title === '今日消耗已达预算的 87.5%'))
-  const dailyNotice = shown.find(item => item.title === '今日消耗已达预算的 87.5%')
-  assert.equal(dailyNotice.options.body, '今日已用 ¥4.40 / ¥5.00（88.0%）。')
-  assert.ok(shown.some(item => item.title === '本月消耗已达预算的 87.5%'))
-  assert.equal(storage.getItem('today-spend:notified:2026-12-15'), '{"daily:warn":true}')
+    const storage = fakeStorage()
+    const first = renderTodaySpend(high, {
+      0: { status: 'ready', value: high },
+      1: true,
+      4: 'today',
+      19: now,
+    }, { notification: FakeNotification, storage })
+    const firstEffect = first.effects.find(effect => (
+      String(effect.fn).includes('notificationsFor(value)') && String(effect.fn).includes('pruneNotified()')
+    ))
+    assert.ok(firstEffect, 'notification effect exists')
+    firstEffect.fn()
+    assert.equal(shown.length, 2)
+    assert.ok(shown.some(item => item.title === '今日消耗已达预算的 87.5%'))
+    const dailyNotice = shown.find(item => item.title === '今日消耗已达预算的 87.5%')
+    assert.equal(dailyNotice.options.body, '今日已用 ¥4.40 / ¥5.00（88.0%）。')
+    assert.ok(shown.some(item => item.title === '本月消耗已达预算的 87.5%'))
+    assert.equal(storage.getItem('today-spend:notified:2026-12-15'), '{"daily:warn":true}')
 
-  const second = renderTodaySpend(high, {
-    0: { status: 'ready', value: high },
-    1: true,
-    4: 'today',
-    19: now,
-  }, { notification: FakeNotification, storage })
-  const secondEffect = second.effects.find(effect => (
-    String(effect.fn).includes('notificationsFor(value)') && String(effect.fn).includes('pruneNotified()')
-  ))
-  secondEffect.fn()
-  assert.equal(shown.length, 2, 'crossing the same threshold again does not resend')
+    const second = renderTodaySpend(high, {
+      0: { status: 'ready', value: high },
+      1: true,
+      4: 'today',
+      19: now,
+    }, { notification: FakeNotification, storage })
+    const secondEffect = second.effects.find(effect => (
+      String(effect.fn).includes('notificationsFor(value)') && String(effect.fn).includes('pruneNotified()')
+    ))
+    secondEffect.fn()
+    assert.equal(shown.length, 2, 'crossing the same threshold again does not resend')
+  } finally {
+    Date.now = realNow
+  }
 })
 
 const flush = async () => {

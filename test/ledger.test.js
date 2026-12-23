@@ -620,43 +620,49 @@ test('splits cache hits by period and projects the day spend', async () => {
 test('trend summarizes recent months inside retention and counts over-budget days', async () => {
   await withTempDir(async dir => {
     const filePath = path.join(dir, 'ledger.json')
-    await writeLedger(filePath, {
-      historyDays: 120,
-      days: {
-        '2026-08-25': { buckets: { a: bucket() } },
-        '2026-10-15': { buckets: { a: bucket() } },
-        '2026-11-01': { buckets: { a: bucket() } },
-        '2026-11-30': { buckets: { a: bucket() } },
-        '2026-12-01': { buckets: { a: bucket() } },
-        '2026-12-16': { buckets: { a: bucket() } },
-      },
-    })
     const now = Date.parse('2026-12-16T12:00:00+08:00')
-    const store = new LedgerStore(storeOptions(filePath, {
-      historyDays: 120,
-      dailyBudgetCNY: 0.000001,
-    }))
-    await store.load()
-    const snapshot = store.snapshot(now)
-    const months = snapshot.trend.months
-    assert.deepEqual(months.map(month => month.month), ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12'])
-    assert.equal(months[0].partial, true)
-    assert.equal(months[3].partial, false)
-    const december = months.find(month => month.month === '2026-12')
-    const november = months.find(month => month.month === '2026-11')
-    assert.equal(december.current, true)
-    assert.equal(december.from, '2026-12-01')
-    assert.equal(december.to, '2026-12-16')
-    assert.equal(december.days, 16)
+    const realNow = Date.now
+    Date.now = () => now
+    try {
+      await writeLedger(filePath, {
+        historyDays: 120,
+        days: {
+          '2026-08-25': { buckets: { a: bucket() } },
+          '2026-10-15': { buckets: { a: bucket() } },
+          '2026-11-01': { buckets: { a: bucket() } },
+          '2026-11-30': { buckets: { a: bucket() } },
+          '2026-12-01': { buckets: { a: bucket() } },
+          '2026-12-16': { buckets: { a: bucket() } },
+        },
+      })
+      const store = new LedgerStore(storeOptions(filePath, {
+        historyDays: 120,
+        dailyBudgetCNY: 0.000001,
+      }))
+      await store.load()
+      const snapshot = store.snapshot(now)
+      const months = snapshot.trend.months
+      assert.deepEqual(months.map(month => month.month), ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12'])
+      assert.equal(months[0].partial, true)
+      assert.equal(months[3].partial, false)
+      const december = months.find(month => month.month === '2026-12')
+      const november = months.find(month => month.month === '2026-11')
+      assert.equal(december.current, true)
+      assert.equal(december.from, '2026-12-01')
+      assert.equal(december.to, '2026-12-16')
+      assert.equal(december.days, 16)
 
-    const novemberRows = snapshot.daily.filter(row => row.day.startsWith('2026-11'))
-    const novemberTotal = novemberRows.reduce((sum, row) => sum + row.totalCNY, 0)
-    assert.ok(Math.abs(november.totalCNY - novemberTotal) < 1e-6)
-    assert.equal(november.days, 30)
-    assert.ok(Math.abs(november.averageCNY - novemberTotal / 30) < 1e-6)
-    assert.equal(november.overDays, 2)
-    assert.equal(snapshot.trend.overDays, 6)
-    assert.equal(months.at(-1).from.slice(0, 7), '2026-12')
+      const novemberRows = snapshot.daily.filter(row => row.day.startsWith('2026-11'))
+      const novemberTotal = novemberRows.reduce((sum, row) => sum + row.totalCNY, 0)
+      assert.ok(Math.abs(november.totalCNY - novemberTotal) < 1e-6)
+      assert.equal(november.days, 30)
+      assert.ok(Math.abs(november.averageCNY - novemberTotal / 30) < 1e-6)
+      assert.equal(november.overDays, 2)
+      assert.equal(snapshot.trend.overDays, 6)
+      assert.equal(months.at(-1).from.slice(0, 7), '2026-12')
+    } finally {
+      Date.now = realNow
+    }
   })
 })
 

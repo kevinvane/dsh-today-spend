@@ -112,6 +112,7 @@ dsh plugin --profile web add -w \
 
 - [使用说明](docs/USAGE.md)：面板视图、会话明细、导出、备份恢复、提醒与峰谷提示
 - [配置与计算口径](docs/CONFIGURATION.md)：完整配置、价格与节假日规则、计量范围、账本存储和数据隐私
+- [发布流程](docs/RELEASING.md)：维护者发布新版本的版本准备、校验、发布与失败处理
 - [变更记录](CHANGELOG.md)
 
 ## 兼容性与开发
