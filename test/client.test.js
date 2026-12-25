@@ -4065,6 +4065,9 @@ test('settings fields have labels and sticky save footer, and Escape confirms be
   const sticky = findNode(dialog, node => node.props?.style?.position === 'sticky')
   assert.ok(sticky, 'save footer is sticky')
   assert.ok(nodeText(sticky).includes('保存'))
+  const saveButton = findNode(sticky, node => node.type === 'button' && nodeText(node) === '保存')
+  assert.equal(saveButton.props.style.background, 'var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary))')
+  assert.equal(saveButton.props.style.color, 'var(--dsw-alias-label-primary-foreground, #fff)')
 
   const listeners = {}
   harness.sandbox.document.addEventListener = (type, handler) => { listeners[type] = handler }
@@ -4969,7 +4972,10 @@ test('import paste validates packages, previews diffs, switches modes, and never
   })
   const { harness, calls, tree } = await openLoadedSettings({ config })
   let next = harness.render()
-  assert.equal(settingsButton(next, '应用导入').props.disabled, true)
+  const disabledApplyButton = settingsButton(next, '应用导入')
+  assert.equal(disabledApplyButton.props.disabled, true)
+  assert.equal(disabledApplyButton.props.style.background, 'var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary))')
+  assert.equal(disabledApplyButton.props.style.color, 'var(--dsw-alias-label-primary-foreground, #fff)')
   assert.equal(settingsButton(next, '清空导入输入').props.disabled, true)
 
   importTextarea(next).props.onChange({ target: { value: '{' } })
