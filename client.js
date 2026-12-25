@@ -185,6 +185,10 @@ window.__ModuleLoader__.load({
         'notify.monthly.warnBody': '{spent} of {limit} used this month ({percent}).',
         'notify.monthly.overTitle': 'This month\'s budget exceeded',
         'notify.monthly.overBody': '{spent} of {limit} used this month ({percent}).',
+        'notify.forecastTitle': 'Today is projected to exceed budget',
+        'notify.forecastBody': '{spent} of {limit} used so far; current pace projects {projected}.',
+        'notify.monthly.forecastTitle': 'This month is projected to exceed budget',
+        'notify.monthly.forecastBody': '{spent} of {limit} used so far; current pace projects {projected}.',
         'notify.anomalyTitle': 'Spending spike today',
         'notify.anomalyBody': 'Today {spent}, about {ratio}× the recent median of {baseline}.',
         'updated': 'Updated {time}',
@@ -453,6 +457,10 @@ window.__ModuleLoader__.load({
         'notify.monthly.warnBody': '本月已用 {spent} / {limit}（{percent}）。',
         'notify.monthly.overTitle': '本月预算已用完',
         'notify.monthly.overBody': '本月已用 {spent} / {limit}（{percent}）。',
+        'notify.forecastTitle': '今日预计将超预算',
+        'notify.forecastBody': '当前已用 {spent} / {limit}，按当前速度预计 {projected}。',
+        'notify.monthly.forecastTitle': '本月预计将超预算',
+        'notify.monthly.forecastBody': '当前已用 {spent} / {limit}，按当前速度预计 {projected}。',
         'notify.anomalyTitle': '今日消耗异常升高',
         'notify.anomalyBody': '今日已用 {spent}，约为近期中位数 {baseline} 的 {ratio} 倍。',
         'updated': '更新于 {time}',
@@ -1548,6 +1556,44 @@ window.__ModuleLoader__.load({
           tag: `today-spend-${scope}-${threshold}-${scope === 'daily' ? day : month}`,
           spentCNY: budget.spentCNY,
           limitCNY: budget.limitCNY,
+          ratio: budget.ratio,
+        })
+      }
+      return items
+    }
+
+    /**
+     * Forecast over-budget notifications owed by one snapshot. Each scope is
+     * independent and only fires while actual spend is still below the warning
+     * ratio, so the regular budget alerts take over once the threshold is hit.
+     * @param {object} value - normalized snapshot.
+     * @param {object} [alerts] - raw or normalized alert settings.
+     * @returns {Array<{ scope: 'daily'|'monthly', key: string, tag: string, spentCNY: number, limitCNY: number, projectedCNY: number, ratio: number }>} pending forecast alerts.
+     */
+    function forecastNotificationsFor(value, alerts = DEFAULT_ALERTS) {
+      if (value === null || typeof value !== 'object') return []
+      const settings = normalizeAlerts(alerts)
+      if (!settings.forecast.enabled) return []
+      const now = Date.now()
+      const day = typeof value.day === 'string' ? value.day : beijingDate(now)
+      const month = typeof day === 'string' && day.length >= 7 ? day.slice(0, 7) : beijingDate(now).slice(0, 7)
+      const items = []
+      for (const scope of ['daily', 'monthly']) {
+        const budget = value.budgets?.[scope]
+        const forecast = scope === 'daily' ? value.forecast?.day : value.forecast?.month
+        if (budget === null || typeof budget !== 'object') continue
+        if (forecast === null || typeof forecast !== 'object') continue
+        if (!(budget.limitCNY > 0) || !Number.isFinite(budget.limitCNY)) continue
+        if (!Number.isFinite(budget.ratio) || !Number.isFinite(budget.spentCNY)) continue
+        if (budget.ratio >= settings.budgetWarnRatio) continue
+        if (forecast.overBudget !== true || !Number.isFinite(forecast.projectedCNY)) continue
+        items.push({
+          scope,
+          key: `${scope}:forecast`,
+          tag: `today-spend-${scope}-forecast-${scope === 'daily' ? day : month}`,
+          spentCNY: budget.spentCNY,
+          limitCNY: budget.limitCNY,
+          projectedCNY: forecast.projectedCNY,
           ratio: budget.ratio,
         })
       }
@@ -3643,8 +3689,9 @@ window.__ModuleLoader__.load({
         const alertSettings = normalizeAlerts(value.alerts)
         if (inQuietHours(Date.now(), alertSettings.quietHours)) return
         const items = notificationsFor(value)
+        const forecasts = forecastNotificationsFor(value, alertSettings)
         const spike = anomalyFor(value, alertSettings)
-        if (items.length === 0 && spike === null) return
+        if (items.length === 0 && forecasts.length === 0 && spike === null) return
         const day = typeof value.day === 'string' ? value.day : beijingDate(Date.now())
         const month = day.slice(0, 7)
         const dailyFlags = readNotified(day)
@@ -3666,6 +3713,31 @@ window.__ModuleLoader__.load({
               }),
               { body, tag: item.tag },
             )
+            notification.onclick = () => {
+              window.focus()
+              notification.close()
+            }
+            flags[item.key] = true
+            if (item.scope === 'monthly') writeMonthlyNotified(month, flags)
+            else writeNotified(day, flags)
+          } catch {
+            // Some webviews expose Notification but refuse to display it.
+          }
+        }
+        for (const item of forecasts) {
+          const flags = item.scope === 'monthly' ? monthlyFlags : dailyFlags
+          if (flags[item.key] === true) continue
+          const prefix = prefixFor(item)
+          const body = t(`${prefix}.forecastBody`, {
+            spent: money(item.spentCNY),
+            limit: money(item.limitCNY),
+            projected: money(item.projectedCNY),
+          })
+          try {
+            const notification = new Notification(t(`${prefix}.forecastTitle`), {
+              body,
+              tag: item.tag,
+            })
             notification.onclick = () => {
               window.focus()
               notification.close()

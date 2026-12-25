@@ -102,7 +102,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage, navigator, document } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, money, notificationFor, notificationsFor, anomalyFor, normalizeAlerts, thresholdPercent, median, monthCutoff, pruneNotified, parseClockMinutes, inQuietHours, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice, normalizeSnapshot, normalizeFieldErrorCode, isCalendarDateText, parseSettingNumber, formatPercentValue, validateSettingDraft, formatSettingValue, draftFromConfig, dirtyConfigKeys, normalizeConfigPayload, readConfig, saveConfig }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, money, notificationFor, notificationsFor, forecastNotificationsFor, anomalyFor, normalizeAlerts, thresholdPercent, median, monthCutoff, pruneNotified, parseClockMinutes, inQuietHours, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice, normalizeSnapshot, normalizeFieldErrorCode, isCalendarDateText, parseSettingNumber, formatPercentValue, validateSettingDraft, formatSettingValue, draftFromConfig, dirtyConfigKeys, normalizeConfigPayload, readConfig, saveConfig }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -410,6 +410,102 @@ test('daily and monthly budgets produce independent notifications', () => {
     },
   })
   assert.deepEqual([...monthlyOnly.map(item => item.key)], ['monthly:warn'])
+})
+
+test('forecast alerts fire per scope only while actual spend stays below the warning ratio', () => {
+  const { forecastNotificationsFor } = helperClient()
+  const day = '2026-12-15'
+  const enabled = { forecast: { enabled: true } }
+  const make = (overrides = {}) => ({
+    day,
+    budgets: {
+      daily: { limitCNY: 5, spentCNY: 1, ratio: 0.2 },
+      monthly: { limitCNY: 100, spentCNY: 20, ratio: 0.2 },
+    },
+    forecast: {
+      day: { spentCNY: 1, projectedCNY: 9, limitCNY: 5, overBudget: true },
+      month: { spentCNY: 20, projectedCNY: 150, limitCNY: 100, overBudget: true },
+    },
+    ...overrides,
+  })
+
+  assert.equal(forecastNotificationsFor(undefined, enabled).length, 0)
+  assert.equal(forecastNotificationsFor(make(), undefined).length, 0, 'disabled by default')
+  assert.equal(forecastNotificationsFor(make(), { forecast: { enabled: false } }).length, 0)
+  assert.equal(forecastNotificationsFor(make(), { forecast: { enabled: 'true' } }).length, 0)
+  assert.equal(forecastNotificationsFor(make({ forecast: undefined }), enabled).length, 0, 'old snapshots degrade safely')
+  assert.equal(forecastNotificationsFor(make({ budgets: undefined }), enabled).length, 0, 'missing budgets are safe')
+
+  const both = forecastNotificationsFor(make(), enabled)
+  assert.deepEqual([...both.map(item => item.key)], ['daily:forecast', 'monthly:forecast'])
+  assert.deepEqual([...both.map(item => item.scope)], ['daily', 'monthly'])
+  assert.equal(both[0].tag, 'today-spend-daily-forecast-2026-12-15')
+  assert.equal(both[1].tag, 'today-spend-monthly-forecast-2026-12')
+  assert.equal(both[0].spentCNY, 1)
+  assert.equal(both[0].limitCNY, 5)
+  assert.equal(both[0].projectedCNY, 9)
+  assert.equal(both[0].ratio, 0.2)
+  assert.equal(both[1].projectedCNY, 150)
+
+  const atWarn = make({
+    budgets: {
+      daily: { limitCNY: 5, spentCNY: 4, ratio: 0.8 },
+      monthly: { limitCNY: 100, spentCNY: 20, ratio: 0.2 },
+    },
+  })
+  assert.deepEqual([...forecastNotificationsFor(atWarn, enabled).map(item => item.key)], ['monthly:forecast'], 'daily hands off to budget alerts at the warning ratio')
+
+  const customWarn = { budgetWarnRatio: 0.9, forecast: { enabled: true } }
+  const belowCustom = make({
+    budgets: {
+      daily: { limitCNY: 5, spentCNY: 4.4, ratio: 0.88 },
+      monthly: { limitCNY: 100, spentCNY: 90, ratio: 0.9 },
+    },
+  })
+  assert.deepEqual([...forecastNotificationsFor(belowCustom, customWarn).map(item => item.key)], ['daily:forecast'])
+
+  const notOver = make({
+    forecast: {
+      day: { spentCNY: 1, projectedCNY: 4, limitCNY: 5, overBudget: false },
+      month: { spentCNY: 20, projectedCNY: 99, limitCNY: 100, overBudget: false },
+    },
+  })
+  assert.equal(forecastNotificationsFor(notOver, enabled).length, 0)
+  assert.equal(forecastNotificationsFor(make({
+    budgets: {
+      daily: { limitCNY: 0, spentCNY: 0, ratio: 0 },
+      monthly: { limitCNY: -1, spentCNY: 0, ratio: 0 },
+    },
+  }), enabled).length, 0, 'zero or negative budgets do not forecast')
+
+  for (const projectedCNY of [Number.NaN, Number.POSITIVE_INFINITY, '9', null, undefined]) {
+    const bad = make({
+      forecast: {
+        day: { spentCNY: 1, projectedCNY, limitCNY: 5, overBudget: true },
+        month: { spentCNY: 20, projectedCNY, limitCNY: 100, overBudget: true },
+      },
+    })
+    assert.equal(forecastNotificationsFor(bad, enabled).length, 0, `rejects projected ${String(projectedCNY)}`)
+  }
+  for (const bad of [Number.NaN, undefined, '0.2', null]) {
+    const badValue = make({
+      budgets: {
+        daily: { limitCNY: 5, spentCNY: 1, ratio: bad },
+        monthly: { limitCNY: 100, spentCNY: 20, ratio: 0.2 },
+      },
+    })
+    assert.deepEqual([...forecastNotificationsFor(badValue, enabled).map(item => item.key)], ['monthly:forecast'], `ignores invalid ratio ${String(bad)}`)
+  }
+  const badSpent = make({
+    budgets: {
+      daily: { limitCNY: 5, spentCNY: Number.NaN, ratio: 0.2 },
+      monthly: { limitCNY: 100, spentCNY: 20, ratio: 0.2 },
+    },
+  })
+  assert.deepEqual([...forecastNotificationsFor(badSpent, enabled).map(item => item.key)], ['monthly:forecast'])
+  const missingAlerts = make()
+  missingAlerts.alerts = null
+  assert.equal(forecastNotificationsFor(missingAlerts, null).length, 0)
 })
 
 test('anomaly detection needs enough baseline days, a real jump, and no budget warning', () => {
@@ -1856,7 +1952,7 @@ test('notification history is pruned on load even without pending notifications'
   assert.equal(storage.getItem('today-spend:notified-month:2099-01'), '{}')
 })
 
-test('quiet hours suppress budget and anomaly notifications without consuming markers', () => {
+test('quiet hours suppress budget, forecast, and anomaly notifications without consuming markers', () => {
   const realNow = Date.now
   let now = Date.parse('2026-12-15T23:00:00+08:00')
   Date.now = () => now
@@ -1876,12 +1972,16 @@ test('quiet hours suppress budget and anomaly notifications without consuming ma
       alerts: {
         budgetWarnRatio: 0.8,
         anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 },
-        forecast: { enabled: false },
+        forecast: { enabled: true },
         quietHours: { enabled: true, start: '22:00', end: '08:00' },
       },
       budgets: {
         daily: { limitCNY: 100, spentCNY: 4.4, ratio: 0.044 },
         monthly: { limitCNY: 100, spentCNY: 90, ratio: 0.9 },
+      },
+      forecast: {
+        day: { spentCNY: 4.4, projectedCNY: 100, limitCNY: 100, overBudget: true },
+        month: { spentCNY: 90, projectedCNY: 140, limitCNY: 100, overBudget: true },
       },
       daily: [
         { day: '2026-12-10', totalCNY: 1 },
@@ -1917,15 +2017,114 @@ test('quiet hours suppress budget and anomaly notifications without consuming ma
     const awake = render()
     const secondEffect = notifyEffect(awake)
     secondEffect.fn()
-    assert.equal(shown.length, 2, 'pending budget and anomaly alerts catch up after the window')
+    assert.equal(shown.length, 3, 'pending budget, forecast, and anomaly alerts catch up after the window')
     assert.ok(shown.some(item => item.title === '本月消耗已达预算的 80%'))
+    assert.ok(shown.some(item => item.title === '今日预计将超预算'))
     assert.ok(shown.some(item => item.title === '今日消耗异常升高'))
-    assert.equal(storage.getItem('today-spend:notified:2026-12-15'), '{"spike":true}')
+    assert.equal(storage.getItem('today-spend:notified:2026-12-15'), '{"daily:forecast":true,"spike":true}')
     assert.equal(storage.getItem('today-spend:notified-month:2026-12'), '{"monthly:warn":true}')
 
     const repeated = render()
     notifyEffect(repeated).fn()
-    assert.equal(shown.length, 2, 'catch-up marks prevent duplicate sends')
+    assert.equal(shown.length, 3, 'catch-up marks prevent duplicate sends')
+  } finally {
+    Date.now = realNow
+  }
+})
+
+test('forecast alerts send once per scope and coexist with budget and anomaly notifications', () => {
+  const realNow = Date.now
+  Date.now = () => Date.parse('2026-12-15T12:00:00+08:00')
+  try {
+    const shown = []
+    class FakeNotification {
+      static permission = 'granted'
+      constructor(title, options) {
+        shown.push({ title, options })
+      }
+      close() {}
+    }
+    const alerts = {
+      budgetWarnRatio: 0.8,
+      anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 },
+      forecast: { enabled: true },
+      quietHours: { enabled: false, start: '22:00', end: '08:00' },
+    }
+    const storage = fakeStorage()
+    const value = {
+      ...snapshot,
+      day: '2026-12-15',
+      alerts,
+      budgets: {
+        daily: { limitCNY: 100, spentCNY: 4.4, ratio: 0.044 },
+        monthly: { limitCNY: 100, spentCNY: 90, ratio: 0.9 },
+      },
+      forecast: {
+        day: { spentCNY: 4.4, projectedCNY: 120, limitCNY: 100, overBudget: true },
+        month: { spentCNY: 90, projectedCNY: 140, limitCNY: 100, overBudget: true },
+      },
+      daily: [
+        { day: '2026-12-10', totalCNY: 1 },
+        { day: '2026-12-11', totalCNY: 1 },
+        { day: '2026-12-12', totalCNY: 1 },
+        { day: '2026-12-13', totalCNY: 1 },
+        { day: '2026-12-15', totalCNY: 4.4 },
+      ],
+      ranges: {
+        ...snapshot.ranges,
+        today: { ...snapshot.ranges.today, totalCNY: 4.4 },
+      },
+    }
+    const render = (snapshotValue, targetStorage) => renderTodaySpend(snapshotValue, {
+      0: { status: 'ready', value: snapshotValue },
+      1: true,
+      4: 'today',
+      19: Date.now(),
+    }, { notification: FakeNotification, storage: targetStorage })
+    const notifyEffect = rendered => rendered.effects.find(effect => (
+      String(effect.fn).includes('notificationsFor(value)') && String(effect.fn).includes('pruneNotified()')
+    ))
+
+    const first = render(value, storage)
+    notifyEffect(first).fn()
+    assert.equal(shown.length, 3, 'monthly warning, daily forecast, and anomaly fire together')
+    assert.ok(shown.some(item => item.title === '本月消耗已达预算的 80%'))
+    assert.ok(shown.some(item => item.title === '今日消耗异常升高'))
+    const forecastNotice = shown.find(item => item.title === '今日预计将超预算')
+    assert.ok(forecastNotice, 'daily forecast notification exists')
+    assert.equal(forecastNotice.options.body, '当前已用 ¥4.40 / ¥100.00，按当前速度预计 ¥120.00。')
+    assert.equal(forecastNotice.options.tag, 'today-spend-daily-forecast-2026-12-15')
+    assert.equal(storage.getItem('today-spend:notified:2026-12-15'), '{"daily:forecast":true,"spike":true}')
+    assert.equal(storage.getItem('today-spend:notified-month:2026-12'), '{"monthly:warn":true}')
+
+    notifyEffect(render(value, storage)).fn()
+    assert.equal(shown.length, 3, 'forecast markers dedupe repeated renders')
+
+    const monthlyStorage = fakeStorage()
+    const monthlyValue = {
+      ...snapshot,
+      day: '2026-12-15',
+      alerts: { ...alerts, anomaly: { ...alerts.anomaly, enabled: false } },
+      budgets: {
+        daily: { limitCNY: 100, spentCNY: 50, ratio: 0.5 },
+        monthly: { limitCNY: 100, spentCNY: 50, ratio: 0.5 },
+      },
+      forecast: {
+        day: { spentCNY: 50, projectedCNY: 95, limitCNY: 100, overBudget: false },
+        month: { spentCNY: 50, projectedCNY: 150, limitCNY: 100, overBudget: true },
+      },
+    }
+    notifyEffect(render(monthlyValue, monthlyStorage)).fn()
+    assert.equal(shown.length, 4)
+    const monthlyNotice = shown[3]
+    assert.equal(monthlyNotice.title, '本月预计将超预算')
+    assert.equal(monthlyNotice.options.body, '当前已用 ¥50.00 / ¥100.00，按当前速度预计 ¥150.00。')
+    assert.equal(monthlyNotice.options.tag, 'today-spend-monthly-forecast-2026-12')
+    assert.equal(monthlyStorage.getItem('today-spend:notified-month:2026-12'), '{"monthly:forecast":true}')
+    assert.equal(monthlyStorage.getItem('today-spend:notified:2026-12-15'), null)
+
+    notifyEffect(render(monthlyValue, monthlyStorage)).fn()
+    assert.equal(shown.length, 4, 'monthly forecast dedupes independently')
   } finally {
     Date.now = realNow
   }
