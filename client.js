@@ -1201,6 +1201,38 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Parse an HH:MM clock text into minutes since midnight.
+     * @param {unknown} value - candidate clock text.
+     * @returns {number | null} minutes, or null for invalid input.
+     */
+    function parseClockMinutes(value) {
+      if (!isClockText(value)) return null
+      return Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5))
+    }
+
+    /**
+     * Whether one instant falls inside the configured Beijing-time quiet
+     * window. Start is inclusive, end is exclusive; overnight ranges wrap
+     * midnight and equal start/end mutes the whole day.
+     * @param {number} time - epoch milliseconds.
+     * @param {object} [quietHours] - raw or normalized quiet-hours settings.
+     * @returns {boolean} true when notifications should be suppressed.
+     */
+    function inQuietHours(time, quietHours) {
+      const settings = quietHours !== null && typeof quietHours === 'object' ? quietHours : {}
+      if (settings.enabled !== true) return false
+      const current = parseClockMinutes(beijingClock(time))
+      if (current === null) return false
+      const start = parseClockMinutes(settings.start)
+      const end = parseClockMinutes(settings.end)
+      const startMinute = start ?? parseClockMinutes(DEFAULT_ALERTS.quietHours.start)
+      const endMinute = end ?? parseClockMinutes(DEFAULT_ALERTS.quietHours.end)
+      if (startMinute === endMinute) return true
+      if (startMinute < endMinute) return current >= startMinute && current < endMinute
+      return current >= startMinute || current < endMinute
+    }
+
+    /**
      * Validate and normalise one snapshot's next-period boundary.
      * @param {unknown} next - raw `nextPeriod`.
      * @returns {{ at: number, period: 'peak' | 'offpeak' } | null} valid boundary.
@@ -3608,8 +3640,10 @@ window.__ModuleLoader__.load({
         pruneNotified()
         if (typeof Notification === 'undefined') return
         if (Notification.permission !== 'granted') return
+        const alertSettings = normalizeAlerts(value.alerts)
+        if (inQuietHours(Date.now(), alertSettings.quietHours)) return
         const items = notificationsFor(value)
-        const spike = anomalyFor(value, normalizeAlerts(value.alerts))
+        const spike = anomalyFor(value, alertSettings)
         if (items.length === 0 && spike === null) return
         const day = typeof value.day === 'string' ? value.day : beijingDate(Date.now())
         const month = day.slice(0, 7)

@@ -102,7 +102,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage, navigator, document } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, money, notificationFor, notificationsFor, anomalyFor, normalizeAlerts, thresholdPercent, median, monthCutoff, pruneNotified, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice, normalizeSnapshot, normalizeFieldErrorCode, isCalendarDateText, parseSettingNumber, formatPercentValue, validateSettingDraft, formatSettingValue, draftFromConfig, dirtyConfigKeys, normalizeConfigPayload, readConfig, saveConfig }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, money, notificationFor, notificationsFor, anomalyFor, normalizeAlerts, thresholdPercent, median, monthCutoff, pruneNotified, parseClockMinutes, inQuietHours, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice, normalizeSnapshot, normalizeFieldErrorCode, isCalendarDateText, parseSettingNumber, formatPercentValue, validateSettingDraft, formatSettingValue, draftFromConfig, dirtyConfigKeys, normalizeConfigPayload, readConfig, saveConfig }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -506,6 +506,42 @@ test('Beijing clock and boundary labels ignore the host timezone', () => {
   assert.equal(formatBeijingBoundary(at('2027-01-04T09:00:00'), at('2026-12-31T19:00:00'), zh), '2027年1月4日 09:00')
   assert.equal(formatBeijingBoundary(at('2027-01-04T09:00:00'), at('2026-12-31T19:00:00'), en), '2027/1/4 09:00')
   assert.equal(formatBeijingBoundary(Number.NaN, at('2026-12-15T10:30:00'), zh), '')
+})
+
+test('quiet hours follow Beijing wall-clock windows including overnight boundaries', () => {
+  const { parseClockMinutes, inQuietHours } = helperClient()
+  const at = text => Date.parse(`${text}+08:00`)
+  const overnight = { enabled: true, start: '22:00', end: '08:00' }
+
+  assert.equal(parseClockMinutes('00:00'), 0)
+  assert.equal(parseClockMinutes('09:05'), 545)
+  assert.equal(parseClockMinutes('23:59'), 1439)
+  for (const bad of ['24:00', '8:00', '08:60', '', null, 800, undefined]) {
+    assert.equal(parseClockMinutes(bad), null)
+  }
+
+  assert.equal(inQuietHours(at('2026-12-15T23:00:00'), { ...overnight, enabled: false }), false)
+  assert.equal(inQuietHours(at('2026-12-15T21:59:59'), overnight), false)
+  assert.equal(inQuietHours(at('2026-12-15T22:00:00'), overnight), true)
+  assert.equal(inQuietHours(at('2026-12-15T23:30:00'), overnight), true)
+  assert.equal(inQuietHours(at('2026-12-16T00:00:00'), overnight), true)
+  assert.equal(inQuietHours(at('2026-12-16T07:59:59'), overnight), true)
+  assert.equal(inQuietHours(at('2026-12-16T08:00:00'), overnight), false)
+  assert.equal(inQuietHours(Date.parse('2026-12-15T15:00:00Z'), overnight), true, 'UTC instant maps to 23:00 Beijing')
+
+  const daytime = { enabled: true, start: '09:00', end: '17:30' }
+  assert.equal(inQuietHours(at('2026-12-15T08:59:59'), daytime), false)
+  assert.equal(inQuietHours(at('2026-12-15T09:00:00'), daytime), true)
+  assert.equal(inQuietHours(at('2026-12-15T17:29:59'), daytime), true)
+  assert.equal(inQuietHours(at('2026-12-15T17:30:00'), daytime), false)
+
+  assert.equal(inQuietHours(at('2026-12-15T03:00:00'), { enabled: true, start: '08:00', end: '08:00' }), true)
+
+  assert.equal(inQuietHours(at('2026-12-15T23:00:00'), { enabled: true }), true, 'defaults apply to missing times')
+  assert.equal(inQuietHours(at('2026-12-15T23:00:00'), { enabled: true, start: 'bad', end: 'bad' }), true)
+  assert.equal(inQuietHours(Number.NaN, overnight), false)
+  assert.equal(inQuietHours(at('2026-12-15T23:00:00'), undefined), false)
+  assert.equal(inQuietHours(at('2026-12-15T23:00:00'), null), false)
 })
 
 test('duration formatting rounds up to minutes and rolls up to days', () => {
@@ -1818,6 +1854,81 @@ test('notification history is pruned on load even without pending notifications'
   assert.equal(storage.getItem('today-spend:notified-month:2000-01'), null)
   assert.equal(storage.getItem('today-spend:notified:2099-01-01'), '{}')
   assert.equal(storage.getItem('today-spend:notified-month:2099-01'), '{}')
+})
+
+test('quiet hours suppress budget and anomaly notifications without consuming markers', () => {
+  const realNow = Date.now
+  let now = Date.parse('2026-12-15T23:00:00+08:00')
+  Date.now = () => now
+  try {
+    const shown = []
+    class FakeNotification {
+      static permission = 'granted'
+      constructor(title, options) {
+        shown.push({ title, options })
+      }
+      close() {}
+    }
+    const storage = fakeStorage()
+    const value = {
+      ...snapshot,
+      day: '2026-12-15',
+      alerts: {
+        budgetWarnRatio: 0.8,
+        anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 },
+        forecast: { enabled: false },
+        quietHours: { enabled: true, start: '22:00', end: '08:00' },
+      },
+      budgets: {
+        daily: { limitCNY: 100, spentCNY: 4.4, ratio: 0.044 },
+        monthly: { limitCNY: 100, spentCNY: 90, ratio: 0.9 },
+      },
+      daily: [
+        { day: '2026-12-10', totalCNY: 1 },
+        { day: '2026-12-11', totalCNY: 1 },
+        { day: '2026-12-12', totalCNY: 1 },
+        { day: '2026-12-13', totalCNY: 1 },
+        { day: '2026-12-15', totalCNY: 4.4 },
+      ],
+      ranges: {
+        ...snapshot.ranges,
+        today: { ...snapshot.ranges.today, totalCNY: 4.4 },
+      },
+    }
+    const render = () => renderTodaySpend(value, {
+      0: { status: 'ready', value },
+      1: true,
+      4: 'today',
+      19: now,
+    }, { notification: FakeNotification, storage })
+    const notifyEffect = rendered => rendered.effects.find(effect => (
+      String(effect.fn).includes('notificationsFor(value)') && String(effect.fn).includes('pruneNotified()')
+    ))
+
+    const quiet = render()
+    const firstEffect = notifyEffect(quiet)
+    assert.ok(firstEffect, 'notification effect exists')
+    firstEffect.fn()
+    assert.equal(shown.length, 0, 'nothing is shown during quiet hours')
+    assert.equal(storage.getItem('today-spend:notified:2026-12-15'), null)
+    assert.equal(storage.getItem('today-spend:notified-month:2026-12'), null)
+
+    now = Date.parse('2026-12-15T08:00:00+08:00')
+    const awake = render()
+    const secondEffect = notifyEffect(awake)
+    secondEffect.fn()
+    assert.equal(shown.length, 2, 'pending budget and anomaly alerts catch up after the window')
+    assert.ok(shown.some(item => item.title === '本月消耗已达预算的 80%'))
+    assert.ok(shown.some(item => item.title === '今日消耗异常升高'))
+    assert.equal(storage.getItem('today-spend:notified:2026-12-15'), '{"spike":true}')
+    assert.equal(storage.getItem('today-spend:notified-month:2026-12'), '{"monthly:warn":true}')
+
+    const repeated = render()
+    notifyEffect(repeated).fn()
+    assert.equal(shown.length, 2, 'catch-up marks prevent duplicate sends')
+  } finally {
+    Date.now = realNow
+  }
 })
 
 test('clipboard failures fall back to the textarea path and surface only when both fail', async () => {
