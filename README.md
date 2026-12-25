@@ -29,8 +29,8 @@
 - 日 / 月预算进度与余量、日均可用额度、花费预测、近几个月预算趋势和超日预算天数
 - 缓存命中率与节省金额、高峰 / 空闲时段费用拆分及峰谷提示
 - CSV / JSON 导出、文字报告复制、5 份滚动账本备份、时间戳故障副本上限清理与面板内恢复
-- 可配置预算警戒线与单日消耗异常提醒（倍数、金额下限、回看有消费日数可调，可关闭）
-- 面板内「设置」可直接编辑全部 13 项配置（预算、历史、提醒、峰谷倍率、节假日、价格覆盖），支持逐项恢复继承与清除全部面板覆盖，保存后立即生效，无需手改 `cordis.patch.yml`
+- 可配置预算警戒线、单日消耗异常提醒与预测超支提醒（倍数、金额下限、回看有消费日数、预测开关可调），并支持按北京时间的免打扰时段（静默期间不丢失待发提醒，窗口结束后补发）
+- 面板内「设置」可直接编辑全部 17 项配置（预算、历史、提醒、免打扰、预测提醒、峰谷倍率、节假日、价格覆盖），支持逐项恢复继承与清除全部面板覆盖，保存后立即生效，无需手改 `cordis.patch.yml`
 
 ## 安装与启用
 
@@ -46,7 +46,7 @@
 dsh plugin --profile web add dsh-today-spend
 ```
 
-> npm 刚发布的版本 24 小时内可能被 pnpm 跳过，若装到的不是最新版，可写明确版本号：`dsh-today-spend@2.5.1`。
+> npm 刚发布的版本 24 小时内可能被 pnpm 跳过，若装到的不是最新版，可写明确版本号：`dsh-today-spend@2.6.0`。
 
 ### 从 GitHub 源码安装
 
@@ -69,17 +69,17 @@ dsh plugin --profile web add github:kevinvane/dsh-today-spend
 下载或直接使用 Release 附件地址：
 
 ```text
-https://github.com/kevinvane/dsh-today-spend/releases/download/v2.5.1/local-today-spend-2.5.1.tgz
+https://github.com/kevinvane/dsh-today-spend/releases/download/v2.6.0/local-today-spend-2.6.0.tgz
 ```
 
 在 **插件 → 添加插件** 中粘贴该地址，或执行：
 
 ```bash
 dsh plugin --profile web add -w \
-  "https://github.com/kevinvane/dsh-today-spend/releases/download/v2.5.1/local-today-spend-2.5.1.tgz"
+  "https://github.com/kevinvane/dsh-today-spend/releases/download/v2.6.0/local-today-spend-2.6.0.tgz"
 ```
 
-也可以先下载 `local-today-spend-2.5.1.tgz`，再在「添加插件」中填写该文件的绝对路径。
+也可以先下载 `local-today-spend-2.6.0.tgz`，再在「添加插件」中填写该文件的绝对路径。
 
 ### 启用后的效果
 
@@ -106,6 +106,10 @@ dsh plugin --profile web add -w \
     anomalyMultiplier: 3    # 异常倍数，默认 3
     anomalyMinCNY: 1        # 异常金额下限，默认 1；0 表示不设下限
     anomalyLookbackDays: 7  # 最近 N 个有消费日，默认 7（3–30）
+    forecastAlerts: false   # 开启预测超支提醒（实际未达警戒线且预测将超预算时提醒）
+    quietHoursEnabled: false # 开启北京时间免打扰时段
+    quietHoursStart: '22:00' # 免打扰开始（含），默认 22:00
+    quietHoursEnd: '08:00'   # 免打扰结束（不含），默认 08:00；起止相同表示全天
 ```
 
 ## 文档

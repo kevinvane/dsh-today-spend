@@ -17,6 +17,10 @@
     anomalyMultiplier: 3    # 今日金额 ≥ 倍数 × 近期有消费日中位数
     anomalyMinCNY: 1        # 异常提醒金额下限；0 表示不设下限
     anomalyLookbackDays: 7  # 最近 N 个有消费日，整数 3–30
+    forecastAlerts: false   # 开启预测超支提醒；默认 false，实际达警戒线后让位预算提醒
+    quietHoursEnabled: false # 开启免打扰；默认 false
+    quietHoursStart: '22:00' # 免打扰开始（北京时间，含），默认 22:00
+    quietHoursEnd: '08:00'   # 免打扰结束（北京时间，不含），默认 08:00；起止相同表示全天
     peakMultiplier: 2
     holidayCalendar: true   # 默认使用内置 2025–2027 节假日日历；false 时只用下面的列表
     holidays:               # 额外假日（高峰时段不生效）；可覆盖内置调休日
@@ -56,8 +60,12 @@
 | `anomalyMultiplier` | `3` | 有限数字且 `> 1`；今日金额 ≥ 倍数 × 最近 N 个有消费日中位数时触发。 |
 | `anomalyMinCNY` | `1` | 有限数字且 `>= 0`；今日金额的绝对下限，`0` 表示不设金额下限。 |
 | `anomalyLookbackDays` | `7` | 整数且 `3–30`；取今日之前**最近 N 个有消费日**（过滤零消费日后从最新往前取 N 天）的中位数，仍要求至少 3 个有消费日。不是「最近 N 个自然日」。 |
+| `forecastAlerts` | `false` | 仅显式 `true` 开启预测超支提醒；开启后日 / 月预测超过预算且实际比例仍低于 `budgetWarnRatio` 时各发送一次，实际达到警戒线后让位给预算提醒。 |
+| `quietHoursEnabled` | `false` | 仅显式 `true` 开启免打扰；时段内不发送任何浏览器通知，也不写入已通知标记。 |
+| `quietHoursStart` | `'22:00'` | 免打扰开始时刻，北京时间 24 小时制 `HH:MM`（`00:00`–`23:59`），包含该时刻。 |
+| `quietHoursEnd` | `'08:00'` | 免打扰结束时刻，北京时间 24 小时制 `HH:MM`（`00:00`–`23:59`），不包含该时刻；早于开始时刻时跨午夜，与开始相同表示全天免打扰。 |
 
-在 `cordis.patch.yml` 中非法或缺失的配置会保持 v2.4.0 的宽松回退语义，静默回退默认值，不抛出、不中断插件加载；被忽略的字段会通过配置接口的 `warnings` 提示。面板保存使用严格校验，任何非法字段都会返回字段级错误，文件与内存保持不变。生效口径会写入快照与工具结果的 `alerts` 字段（`{ budgetWarnRatio, anomaly: { enabled, multiplier, minCNY, lookbackDays } }`）；工具页脚只在非默认配置时追加实际提醒口径，默认配置下页脚与既有输出逐字一致。
+在 `cordis.patch.yml` 中非法或缺失的配置会保持 v2.4.0 的宽松回退语义，静默回退默认值，不抛出、不中断插件加载；被忽略的字段会通过配置接口的 `warnings` 提示。面板保存使用严格校验，任何非法字段都会返回字段级错误，文件与内存保持不变。生效口径会写入快照与工具结果的 `alerts` 字段（`{ budgetWarnRatio, anomaly: { enabled, multiplier, minCNY, lookbackDays }, forecast: { enabled }, quietHours: { enabled, start, end } }`）；当新增开关关闭时，即使时间不是默认值也不追加对应说明。工具页脚只在非默认配置时追加实际提醒口径，默认配置下页脚与既有输出逐字一致。
 
 ### 面板设置页与字段对应
 
@@ -70,6 +78,9 @@
 | 基础 | `budgetWarnRatio` | 百分比（如 `80`、`87.5`，最多两位小数） | 换算为比例并保留四位小数保存（`0.8`、`0.875`） |
 | 基础 | `anomalyAlerts` | 开关 | 布尔值；关闭后其他异常参数仍可保存但不触发提醒 |
 | 基础 | `anomalyMultiplier` / `anomalyMinCNY` / `anomalyLookbackDays` | 数字 / 整数 | 严格校验与接口一致；`anomalyMinCNY: 0` 表示不设金额下限 |
+| 基础 | `forecastAlerts` | 开关 | 开启后日 / 月预测超支提醒；默认关闭 |
+| 基础 | `quietHoursEnabled` | 开关 | 开启后按北京时间静默所有浏览器通知；关闭时下方时间仍可编辑但不生效 |
+| 基础 | `quietHoursStart` / `quietHoursEnd` | 时间输入（`HH:MM`） | 严格 24 小时制 `00:00`–`23:59`；开始包含、结束不包含；支持跨午夜，起止相同表示全天 |
 | 高级 | `peakMultiplier` | 正数 | 高峰相对空闲倍率 |
 | 高级 | `holidayCalendar` | 开关 | 关闭后只用下方两个日期列表判定峰谷 |
 | 高级 | `holidays` / `makeupWorkdays` | 日期列表（`YYYY-MM-DD`） | 去重并升序保存；同一天同时在两个列表时以调休上班日为准 |
@@ -113,9 +124,9 @@
 ```json
 {
   "revision": 3,
-  "effective": { "dailyBudgetCNY": 8, "historyDays": 35, "...": "共 13 项规范值" },
+  "effective": { "dailyBudgetCNY": 8, "historyDays": 35, "...": "共 17 项规范值" },
   "inherited": { "dailyBudgetCNY": 5, "...": "去除面板覆盖后的生效值" },
-  "defaults": { "dailyBudgetCNY": 5, "...": "13 项内置默认值" },
+  "defaults": { "dailyBudgetCNY": 5, "...": "17 项内置默认值" },
   "sources": { "dailyBudgetCNY": "settings", "historyDays": "default" },
   "overrides": { "dailyBudgetCNY": 8 },
   "resolvedPrices": { "deepseek-flash": { "cacheHit": 0.02, "cacheMiss": 1, "cacheWrite": 1, "output": 4 } },
@@ -127,7 +138,7 @@
 
 `PUT` 请求体为 `{ "revision": 3, "overrides": { "dailyBudgetCNY": 8, "anomalyMinCNY": null } }`：
 
-- 只允许 `revision` 与 `overrides` 两个顶层键；`overrides` 只允许 13 项配置键；值为 `null` 表示清除该项面板覆盖，空对象表示无改动；请求体上限 64 KiB。非对象、缺失或非安全非负整数 `revision`、未知顶层键 / 配置键、原型污染键或超限请求体返回 `400 { "error": "invalid-request" }`。
+- 只允许 `revision` 与 `overrides` 两个顶层键；`overrides` 只允许 17 项配置键；值为 `null` 表示清除该项面板覆盖，空对象表示无改动；请求体上限 64 KiB。非对象、缺失或非安全非负整数 `revision`、未知顶层键 / 配置键、原型污染键或超限请求体返回 `400 { "error": "invalid-request" }`。
 - 字段严格校验失败会收集全部错误并返回 `400 { "error": "invalid-config", "fields": [{ "key": "historyDays", "code": "range" }] }`；错误码为 `type` / `range` / `integer` / `format` / `unknown-key` / `too-many` / `unknown-field`。
 - `revision` 与当前值不一致返回 `409 { "error": "revision-conflict", "revision": <当前值> }`；磁盘内容被外部修改返回 `409 { "error": "external-change" }`；写入失败返回 `500 { "error": "write-failed" }`。所有校验先于写文件和修改内存，失败时文件与内存均保持旧值。
 - 成功返回 `200` 与 `GET` 同形状的最新载荷，`revision` 递增。保存后工具描述与页脚会按最新配置重新注册，快照顶层 `configRevision` 同步递增；默认配置下的既有输出不变。
@@ -179,6 +190,8 @@
 - **峰谷判定时间基准**：DeepSeek 官方价格页（2026-12 核对，<https://api-docs.deepseek.com/zh-cn/quick_start/pricing/>）只规定高峰时段为北京时间周一至周五（不含法定节假日）09:00–12:00、14:00–18:00，未说明跨时段请求按请求开始、完成还是其他时刻判定，也未给出账单级判定说明。本插件按来源时间戳近似：会话内事件使用 `assistant/message` / `compaction/summary` 事件自身的 `time`；会话外 `llm/stream` 调用使用流开始时间（`Date.now()`），而非 usage 返回或流结束时间。跨时段请求可能被整体归入单一时段，面板与工具结果为估算，不是官方账单；在官方明确口径前不切换基准，也不重算历史桶。
 - **月度趋势**：按北京时间自然月汇总保留窗口内最多近 6 个月；月初早于保留窗口时标记为部分月份。历史月份统一按当前 `dailyBudgetCNY` 统计超日预算天数，日预算为 0 时不统计；日均 = 月内金额 / 月内可用天数。
 - **异常提醒**：取今日之前**最近 `anomalyLookbackDays`（默认 7）个有消费日**（`day < 今日` 且 `totalCNY > 0`，零消费日不占额度，按日期升序取最后 N 天）的中位数，至少需要 3 个有消费日；今日金额 ≥ `anomalyMultiplier`（默认 3）× 中位数且 ≥ `anomalyMinCNY`（默认 ¥1；`0` 表示不设下限）时提醒。日预算已达 `budgetWarnRatio`（默认 80%）时抑制，让位给预算提醒；`anomalyAlerts: false` 时完全关闭。每天最多一次，仅基于日级总额，不定位到具体调用。例如 `anomalyLookbackDays: 7` 下，若今日之前 10 天中有 5 天消费、中间夹着零消费日，只取其中最近 5 个有消费日（不足 7 个）；若最近 7 个有消费日为 `[1, 1, 1, 1, 1, 1, 10]`，中位数为 1。
+- **预测超支提醒**：`forecastAlerts: true` 时，日 / 月两个维度独立判定：对应预算 `limitCNY > 0`、预测 `overBudget === true`、预测金额有限、当前实际进度 `ratio < budgetWarnRatio`（默认 80%）；实际达到警戒线或已超预算时不再发送预测提醒，由日 / 月预算提醒接管。日 / 月分别每天 / 每月最多一次，使用现有 `notified` 对象中的 `daily:forecast` / `monthly:forecast` 标记，通知 tag 为 `today-spend-daily-forecast-<day>` / `today-spend-monthly-forecast-<month>`；与预算通知、异常提醒可同时触发。旧快照缺少 `forecast` 或预算 / 预测字段非法时不触发。
+- **免打扰时段**：`quietHoursEnabled: true` 时按北京时间判断当前是否处于 `quietHoursStart`（含）至 `quietHoursEnd`（不含）之间；`start < end` 为当天区间，`start > end` 跨午夜，`start === end` 表示全天免打扰。命中时段时所有浏览器通知（预算、预测超支、异常）都暂停发送，且不写入当天 / 当月已通知标记；关闭免打扰或时段结束后，下一次快照刷新会补发仍待触发的提醒且每项只发一次。`quietHoursEnabled: false` 时不静默，即使时间字段被修改也不影响通知。
 - **已知限制**：内置节假日日历只覆盖 2025–2027 年，之后需要随版本更新；图片、搜索/抓取等非模型费用不计入；没有价格配置的模型只统计 tokens，金额显示「—」；升级前的历史账本缺少会话级 tokens 或 `sessionUsage` 时，本会话视图、会话明细、项目明细和全量导出只覆盖升级后记录的部分，旧桶用量在项目聚合里全部归入未归属，不猜测项目；不同路径写法（如大小写差异或符号链接）可能成为不同项目，同名目录不会自动合并。
 
 ## 账本存储
@@ -211,5 +224,6 @@
 - v2.4.0 快照顶层与 `today_spend` / `spend_report` 始终包含 `alerts` 生效提醒口径；旧客户端忽略该字段。修改 `budgetWarnRatio` 等配置后只影响之后的阈值判定与尚未触发的级别；已保存在浏览器 `localStorage` 的当天 / 当月已通知级别不会补发或迁移。
 - `today_spend` / `spend_report` 增量返回 `nextPeriod`：形状为 `{ at, period }` 或 `null`，仅当 `at` 为有限数字、`period` 为 `'peak' | 'offpeak'` 且 `at > snapshot.generatedAt` 时有效；它表示快照生成时刻的下一时段边界，与 `week` / `month` 的统计范围无关。工具文字以 `generatedAt` 为基准按北京时间显示「今天 / 明天 / 日期」与切换时段，边界已过期或缺失时省略切换说明而不编造时间。
 - v2.5.0 快照顶层增量提供非负整数 `configRevision`（无设置文件时为 `0`，持久化后重启保留），旧客户端忽略该字段。配置文件独立于账本，`LEDGER_VERSION` 仍为 2；回滚到 v2.4.0 后配置文件被忽略但保留在磁盘，`cordis.patch.yml` 从未被插件修改。
+- v2.6.0 将配置扩展为 17 项（新增 `forecastAlerts` / `quietHoursEnabled` / `quietHoursStart` / `quietHoursEnd`），快照与工具结果 `alerts` 增量提供 `forecast: { enabled }` 与 `quietHours: { enabled, start, end }`；旧客户端忽略新字段。两项新开关默认 `false`，未开启时通知行为、去重标记与工具页脚与 v2.5.1 一致；回滚到 v2.5.1 后这四个配置键被忽略但保留在磁盘，账本 `LEDGER_VERSION` 仍为 2。已发送通知的 `localStorage` 标记继续沿用，不补发也不重复。
 - 配置读写路由与既有路由均声明 `requestBody: 'buffered'`，与 DSH `^0.3.0-rc.2` 的 `ConnectionFetchRoute` 类型一致。
 - 详细使用说明见 [使用说明](USAGE.md)。
