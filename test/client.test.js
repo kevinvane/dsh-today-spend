@@ -4339,6 +4339,7 @@ test('footer actions share secondary button styling and reminder status stays a 
     null,
   )
 })
+
 const plain = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value))
 
 const ALL_CONFIG_KEYS = [
@@ -5245,3 +5246,403 @@ test('import draft participates in discard confirmation but stays out of normal 
   assert.equal(harness.states[S.importMode], 'merge')
 })
 
+test('merge import applies only package keys, refreshes config and snapshot, and reports history rebuild', async () => {
+  const config = makeConfigPayload({
+    overrides: { dailyBudgetCNY: 8, historyDays: 35 },
+    effective: { dailyBudgetCNY: 8, historyDays: 35 },
+    inherited: { dailyBudgetCNY: 5, historyDays: 35 },
+    sources: { dailyBudgetCNY: 'settings', historyDays: 'settings' },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  const pkgText = configPackageText({
+    dailyBudgetCNY: 9,
+    monthlyBudgetCNY: 50,
+    holidays: ['2026-10-02', '2026-10-01'],
+  })
+  let next = previewImport(harness, tree, pkgText)
+  const gate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => gate.promise })
+  }
+  settingsButton(next, '应用导入').props.onClick()
+  assert.equal(harness.states[S.saving], true)
+  next = harness.render()
+  assert.equal(settingsButton(next, '应用导入').props.disabled, true)
+  assert.equal(settingsButton(next, '校验并预览').props.disabled, true)
+  assert.equal(settingsButton(next, '复制配置 JSON').props.disabled, true)
+  assert.equal(settingsButton(next, '下载配置 JSON').props.disabled, true)
+  assert.equal(importTextarea(next).props.disabled, true)
+  assert.equal(importFileInput(next).props.disabled, true)
+  assert.equal(importRadio(next, 'merge').props.disabled, true)
+  assert.equal(importRadio(next, 'replace').props.disabled, true)
+  assert.equal(settingsButton(next, '应用导入').props['aria-busy'], true)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].options.method, 'PUT')
+  assert.deepEqual(JSON.parse(calls[1].options.body), {
+    revision: 2,
+    overrides: {
+      dailyBudgetCNY: 9,
+      monthlyBudgetCNY: 50,
+      holidays: ['2026-10-01', '2026-10-02'],
+    },
+  })
+
+  gate.resolve(makeConfigPayload({
+    revision: 3,
+    overrides: {
+      dailyBudgetCNY: 9,
+      monthlyBudgetCNY: 50,
+      holidays: ['2026-10-01', '2026-10-02'],
+      historyDays: 35,
+    },
+    effective: {
+      dailyBudgetCNY: 9,
+      monthlyBudgetCNY: 50,
+      holidays: ['2026-10-01', '2026-10-02'],
+      historyDays: 60,
+    },
+    inherited: {
+      dailyBudgetCNY: 5,
+      monthlyBudgetCNY: 100,
+      holidays: [],
+      historyDays: 60,
+    },
+    sources: {
+      dailyBudgetCNY: 'settings',
+      monthlyBudgetCNY: 'settings',
+      holidays: 'settings',
+      historyDays: 'settings',
+    },
+  }))
+  await flush()
+  assert.equal(harness.states[S.saving], false)
+  assert.equal(harness.states[S.config].revision, 3)
+  assert.equal(harness.states[S.draft].dailyBudgetCNY, '9')
+  assert.equal(harness.states[S.draft].monthlyBudgetCNY, '50')
+  assert.equal(harness.states[S.draft].historyDays, '60')
+  assert.equal(harness.states[S.draft].holidays.join(','), '2026-10-01,2026-10-02')
+  assert.equal(harness.states[S.importText], '')
+  assert.equal(harness.states[S.importPreview], null)
+  assert.equal(harness.states[S.importError], null)
+  assert.equal(harness.states[S.importMode], 'merge')
+  assert.equal(harness.states[S.importMessage].kind, 'done')
+  assert.equal(harness.states[S.importMessage].historyRebuild, true)
+  assert.equal(harness.states[S.message], null)
+  assert.deepEqual(plain(harness.states[S.dateErrors]), {})
+  assert.equal(harness.states[5], 1, 'successful import refreshes the snapshot')
+  next = harness.render()
+  const dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('已导入并立即生效；正在后台重建历史'))
+  assert.equal(findNode(next, node => node.props?.['aria-label'] === '差异预览'), null)
+  assert.equal(settingsButton(next, '保存').props.disabled, true)
+  assert.equal(importTextarea(next).props.value, '')
+})
+
+test('replace import lists cleared fields, confirms, sends nulls, and reports no rebuild when unchanged', async () => {
+  const config = makeConfigPayload({
+    overrides: { dailyBudgetCNY: 8, historyDays: 40 },
+    effective: { dailyBudgetCNY: 8, historyDays: 40 },
+    inherited: { dailyBudgetCNY: 5, historyDays: 60 },
+    sources: { dailyBudgetCNY: 'settings', historyDays: 'settings' },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  const pkgText = configPackageText({ historyDays: 40, monthlyBudgetCNY: 50 })
+  let next = previewImport(harness, tree, pkgText, 'replace')
+  assert.deepEqual(plain(harness.states[S.importPreview].counts), {
+    new: 1, changed: 0, unchanged: 1, cleared: 1, invalid: 0,
+  })
+  let confirmMessage = null
+  harness.sandbox.window.confirm = message => {
+    confirmMessage = message
+    return false
+  }
+  settingsButton(next, '应用导入').props.onClick()
+  assert.ok(confirmMessage.includes('1'))
+  assert.ok(confirmMessage.includes('今日预算'))
+  assert.equal(calls.length, 1, 'cancelling replace sends no PUT')
+  assert.equal(harness.states[S.saving], false)
+  assert.equal(harness.states[S.importPreview] !== null, true)
+
+  harness.sandbox.window.confirm = message => {
+    confirmMessage = message
+    return true
+  }
+  harness.sandbox.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return {
+      ok: true,
+      status: 200,
+      json: async () => makeConfigPayload({
+        revision: 3,
+        overrides: { historyDays: 40, monthlyBudgetCNY: 50 },
+        effective: { dailyBudgetCNY: 5, historyDays: 40, monthlyBudgetCNY: 50 },
+        inherited: { dailyBudgetCNY: 5, historyDays: 60, monthlyBudgetCNY: 100 },
+        sources: {
+          dailyBudgetCNY: 'default',
+          historyDays: 'settings',
+          monthlyBudgetCNY: 'settings',
+        },
+      }),
+    }
+  }
+  next = harness.render()
+  settingsButton(next, '应用导入').props.onClick()
+  await flush()
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].options.method, 'PUT')
+  assert.deepEqual(JSON.parse(calls[1].options.body), {
+    revision: 2,
+    overrides: {
+      dailyBudgetCNY: null,
+      historyDays: 40,
+      monthlyBudgetCNY: 50,
+    },
+  })
+  assert.equal(harness.states[S.config].revision, 3)
+  assert.equal(harness.states[S.draft].dailyBudgetCNY, '5')
+  assert.equal(harness.states[S.draft].historyDays, '40')
+  assert.equal(harness.states[S.draft].monthlyBudgetCNY, '50')
+  assert.equal(harness.states[S.importMessage].kind, 'done')
+  assert.equal(harness.states[S.importMessage].historyRebuild, false)
+  assert.equal(harness.states[5], 1)
+  next = harness.render()
+  const dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('已导入并立即生效'))
+  assert.equal(dialogText.includes('正在后台重建历史'), false)
+})
+
+test('replace import with an empty package clears all current overrides after confirmation', async () => {
+  const config = makeConfigPayload({
+    overrides: { dailyBudgetCNY: 8, historyDays: 40 },
+    effective: { dailyBudgetCNY: 8, historyDays: 40 },
+    inherited: { dailyBudgetCNY: 5, historyDays: 60 },
+    sources: { dailyBudgetCNY: 'settings', historyDays: 'settings' },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  let next = previewImport(harness, tree, configPackageText({}), 'replace')
+  assert.deepEqual(plain(harness.states[S.importPreview].counts), {
+    new: 0, changed: 0, unchanged: 0, cleared: 2, invalid: 0,
+  })
+  let confirmMessage = null
+  harness.sandbox.window.confirm = message => {
+    confirmMessage = message
+    return true
+  }
+  harness.sandbox.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return {
+      ok: true,
+      status: 200,
+      json: async () => makeConfigPayload({
+        revision: 3,
+        overrides: {},
+        effective: { dailyBudgetCNY: 5, historyDays: 60 },
+        inherited: { dailyBudgetCNY: 5, historyDays: 60 },
+        sources: { dailyBudgetCNY: 'default', historyDays: 'default' },
+      }),
+    }
+  }
+  next = harness.render()
+  settingsButton(next, '应用导入').props.onClick()
+  await flush()
+  assert.ok(confirmMessage.includes('2'))
+  assert.ok(confirmMessage.includes('今日预算'))
+  assert.ok(confirmMessage.includes('历史保留天数'))
+  assert.deepEqual(JSON.parse(calls[1].options.body), {
+    revision: 2,
+    overrides: { dailyBudgetCNY: null, historyDays: null },
+  })
+  assert.equal(harness.states[S.importMessage].historyRebuild, true)
+})
+
+test('import 400 maps server field errors into preview rows and preserves input', async () => {
+  const { harness, calls, tree } = await openLoadedSettings()
+  const pkgText = configPackageText({ dailyBudgetCNY: 9, historyDays: 45 })
+  let next = previewImport(harness, tree, pkgText)
+  harness.sandbox.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return {
+      ok: false,
+      status: 400,
+      json: async () => ({
+        error: 'invalid-config',
+        fields: [
+          { key: 'dailyBudgetCNY', code: 'range' },
+          { key: 'historyDays', code: 'weird-code' },
+        ],
+      }),
+    }
+  }
+  settingsButton(next, '应用导入').props.onClick()
+  await flush()
+  assert.equal(harness.states[S.saving], false)
+  assert.equal(harness.states[S.config].revision, 2)
+  assert.equal(harness.states[S.importText], pkgText)
+  assert.deepEqual(plain(harness.states[S.importPreview].counts), {
+    new: 0, changed: 0, unchanged: 0, cleared: 0, invalid: 2,
+  })
+  assert.equal(harness.states[S.importPreview].canApply, false)
+  assert.deepEqual(plain(harness.states[S.importPreview].rows.map(row => [row.key, row.status, row.error])), [
+    ['dailyBudgetCNY', 'invalid', 'range'],
+    ['historyDays', 'invalid', 'generic'],
+  ])
+  assert.equal(harness.states[S.importMessage].kind, 'error')
+  assert.equal(harness.states[S.importMessage].code, 'invalid-config')
+  assert.equal(harness.states[5], 0, 'failed import does not refresh snapshot')
+  next = harness.render()
+  const dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('导入内容未通过服务端校验'))
+  assert.ok(dialogText.includes('今日预算：超出允许范围'))
+  assert.ok(dialogText.includes('历史保留天数：输入无效'))
+  assert.equal(settingsButton(next, '应用导入').props.disabled, true)
+})
+
+test('import 500 and network failures preserve input and preview with actionable messages', async () => {
+  const { harness, calls, tree } = await openLoadedSettings()
+  const pkgText = configPackageText({ dailyBudgetCNY: 9 })
+  let next = previewImport(harness, tree, pkgText)
+  harness.sandbox.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return {
+      ok: false,
+      status: 500,
+      json: async () => ({ error: 'write-failed' }),
+    }
+  }
+  settingsButton(next, '应用导入').props.onClick()
+  await flush()
+  assert.equal(harness.states[S.config].revision, 2)
+  assert.equal(harness.states[S.importText], pkgText)
+  assert.equal(harness.states[S.importPreview].canApply, true)
+  assert.equal(harness.states[S.importMessage].kind, 'error')
+  assert.equal(harness.states[S.importMessage].code, 'write-failed')
+  assert.equal(harness.states[5], 0)
+  next = harness.render()
+  let dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('导入失败，配置未生效，请检查存储权限'))
+  assert.equal(settingsButton(next, '应用导入').props.disabled, false)
+
+  harness.sandbox.fetch = async () => { throw new TypeError('offline') }
+  settingsButton(next, '应用导入').props.onClick()
+  await flush()
+  assert.equal(harness.states[S.config].revision, 2)
+  assert.equal(harness.states[S.importText], pkgText)
+  assert.equal(harness.states[S.importPreview].canApply, true)
+  assert.equal(harness.states[S.importMessage].code, 'network')
+  next = harness.render()
+  dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('导入失败，请检查连接后重试'))
+  assert.equal(settingsButton(next, '应用导入').props.disabled, false)
+})
+
+test('import 409 preserves the draft and requires reload plus a fresh preview before applying', async () => {
+  const config = makeConfigPayload()
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  const pkgText = configPackageText({ dailyBudgetCNY: 9 })
+  let next = previewImport(harness, tree, pkgText)
+  harness.sandbox.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return {
+      ok: false,
+      status: 409,
+      json: async () => ({ error: 'revision-conflict', revision: 7 }),
+    }
+  }
+  settingsButton(next, '应用导入').props.onClick()
+  await flush()
+  assert.equal(harness.states[S.saving], false)
+  assert.equal(harness.states[S.config].revision, 2)
+  assert.equal(harness.states[S.importText], pkgText)
+  assert.equal(harness.states[S.importPreview].canApply, false)
+  assert.equal(harness.states[S.importMessage].kind, 'conflict')
+  assert.equal(harness.states[S.importMessage].code, 'revision-conflict')
+  assert.equal(harness.states[S.importMessage].revision, 7)
+  next = harness.render()
+  let dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('重新校验预览后再导入'))
+  assert.equal(settingsButton(next, '应用导入').props.disabled, true)
+  assert.equal(importTextarea(next).props.disabled, true)
+  assert.equal(settingsButton(next, '校验并预览').props.disabled, true)
+  assert.equal(settingsButton(next, '复制配置 JSON').props.disabled, true)
+  const reload = settingsButton(next, '重新加载（放弃修改）')
+  assert.ok(reload)
+
+  const reloaded = makeConfigPayload({
+    revision: 7,
+    overrides: { dailyBudgetCNY: 7 },
+    effective: { dailyBudgetCNY: 7 },
+    inherited: { dailyBudgetCNY: 5 },
+    sources: { dailyBudgetCNY: 'settings' },
+  })
+  harness.sandbox.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return { ok: true, status: 200, json: async () => reloaded }
+  }
+  reload.props.onClick()
+  await flush()
+  assert.equal(harness.states[S.load].status, 'ready')
+  assert.equal(harness.states[S.config].revision, 7)
+  assert.equal(harness.states[S.importText], pkgText, 'input survives reload for re-preview')
+  assert.equal(harness.states[S.importPreview], null, 'preview is invalidated by reload')
+  assert.equal(harness.states[S.importError], null)
+  assert.equal(harness.states[S.importMessage], null)
+  next = harness.render()
+  assert.equal(settingsButton(next, '应用导入').props.disabled, true)
+  assert.equal(importTextarea(next).props.disabled, false)
+  settingsButton(next, '校验并预览').props.onClick()
+  next = harness.render()
+  assert.equal(harness.states[S.importPreview].canApply, true)
+  assert.equal(harness.states[S.importPreview].rows[0].status, 'changed')
+  assert.equal(harness.states[S.importPreview].rows[0].currentValue, 7)
+
+  harness.sandbox.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return {
+      ok: true,
+      status: 200,
+      json: async () => makeConfigPayload({
+        revision: 8,
+        overrides: { dailyBudgetCNY: 9 },
+        effective: { dailyBudgetCNY: 9 },
+        inherited: { dailyBudgetCNY: 5 },
+        sources: { dailyBudgetCNY: 'settings' },
+      }),
+    }
+  }
+  settingsButton(next, '应用导入').props.onClick()
+  await flush()
+  const putCall = calls.filter(call => call.options.method === 'PUT').at(-1)
+  assert.deepEqual(JSON.parse(putCall.options.body), {
+    revision: 7,
+    overrides: { dailyBudgetCNY: 9 },
+  })
+  assert.equal(harness.states[S.config].revision, 8)
+  assert.equal(harness.states[S.importMessage].kind, 'done')
+})
+
+test('unmounting during import apply aborts the PUT and ignores late responses', async () => {
+  const { harness, calls, tree } = await openLoadedSettings()
+  let next = previewImport(harness, tree, configPackageText({ dailyBudgetCNY: 9 }))
+  const gate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => gate.promise })
+  }
+  settingsButton(next, '应用导入').props.onClick()
+  await flush()
+  const putCall = calls.find(call => call.options.method === 'PUT')
+  assert.ok(putCall)
+  assert.equal(putCall.options.signal.aborted, false)
+  const unmount = harness.effects.find(effect => String(effect.fn).includes('settingsSeqRef.current += 1'))
+  assert.ok(unmount)
+  const cleanup = unmount.fn()
+  cleanup()
+  assert.equal(putCall.options.signal.aborted, true)
+  const updatesBefore = harness.updates.length
+  gate.resolve(makeConfigPayload({ revision: 3, overrides: { dailyBudgetCNY: 9 } }))
+  await flush()
+  assert.equal(harness.updates.length, updatesBefore, 'late apply response after unmount changes no state')
+  assert.equal(harness.states[S.config].revision, 2)
+  assert.equal(harness.states[S.importMessage], null)
+})
