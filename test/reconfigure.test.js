@@ -27,6 +27,8 @@ function storeOptions(filePath, overrides = {}) {
     alerts: {
       budgetWarnRatio: 0.8,
       anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 },
+      forecast: { enabled: false },
+      quietHours: { enabled: false, start: '22:00', end: '08:00' },
     },
     filePath,
     ...overrides,
@@ -118,6 +120,8 @@ test('reconfigure applies budgets, alerts, prices and multiplier to match a rest
       const alerts = {
         budgetWarnRatio: 0.5,
         anomaly: { enabled: false, multiplier: 4, minCNY: 0, lookbackDays: 9 },
+        forecast: { enabled: true },
+        quietHours: { enabled: true, start: '23:30', end: '07:00' },
       }
       store.reconfigure({
         pricing,
@@ -134,6 +138,12 @@ test('reconfigure applies budgets, alerts, prices and multiplier to match a rest
       assert.equal(hot.alerts.anomaly.multiplier, 4)
       assert.equal(hot.alerts.anomaly.minCNY, 0)
       assert.equal(hot.alerts.anomaly.lookbackDays, 9)
+      assert.deepEqual(hot.alerts.forecast, { enabled: true })
+      assert.deepEqual(hot.alerts.quietHours, {
+        enabled: true,
+        start: '23:30',
+        end: '07:00',
+      })
       assert.equal(hot.peakMultiplier, 3)
       assert.notEqual(hot.ranges.today.totalCNY, before.ranges.today.totalCNY)
       assert.equal(hot.ranges.today.peak.calls, 1)

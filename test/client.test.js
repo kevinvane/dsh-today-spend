@@ -68,6 +68,10 @@ function makeConfigPayload(options = {}) {
     anomalyMultiplier: 3,
     anomalyMinCNY: 1,
     anomalyLookbackDays: 7,
+    forecastAlerts: false,
+    quietHoursEnabled: false,
+    quietHoursStart: '22:00',
+    quietHoursEnd: '08:00',
   }
   const effective = { ...defaults, ...(options.effective ?? {}) }
   const inherited = { ...defaults, ...(options.inherited ?? {}) }
@@ -2193,22 +2197,31 @@ test('budget rows show remaining, month allowance, used-up, and over states with
 
 test('normalizeAlerts validates each field and alert titles are parameterized', () => {
   const { normalizeAlerts, thresholdPercent, dictionaries } = helperClient()
-  const plain = alerts => ({ ...alerts, anomaly: { ...alerts.anomaly } })
-  assert.deepEqual(plain(normalizeAlerts(undefined)), {
+  const plain = alerts => ({
+    ...alerts,
+    anomaly: { ...alerts.anomaly },
+    forecast: { ...alerts.forecast },
+    quietHours: { ...alerts.quietHours },
+  })
+  const DEFAULT = {
     budgetWarnRatio: 0.8,
     anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 },
-  })
-  assert.deepEqual(plain(normalizeAlerts(null)), {
-    budgetWarnRatio: 0.8,
-    anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 },
-  })
+    forecast: { enabled: false },
+    quietHours: { enabled: false, start: '22:00', end: '08:00' },
+  }
+  assert.deepEqual(plain(normalizeAlerts(undefined)), DEFAULT)
+  assert.deepEqual(plain(normalizeAlerts(null)), DEFAULT)
   const custom = normalizeAlerts({
     budgetWarnRatio: 0.875,
     anomaly: { enabled: false, multiplier: 2.5, minCNY: 0, lookbackDays: 30 },
+    forecast: { enabled: true },
+    quietHours: { enabled: true, start: '23:30', end: '07:15' },
   })
-  assert.deepEqual({ ...custom, anomaly: { ...custom.anomaly } }, {
+  assert.deepEqual(plain(custom), {
     budgetWarnRatio: 0.875,
     anomaly: { enabled: false, multiplier: 2.5, minCNY: 0, lookbackDays: 30 },
+    forecast: { enabled: true },
+    quietHours: { enabled: true, start: '23:30', end: '07:15' },
   })
   for (const bad of [0, 1, -0.1, 1.2, Number.NaN, Number.POSITIVE_INFINITY, '0.9', null]) {
     assert.equal(normalizeAlerts({ budgetWarnRatio: bad }).budgetWarnRatio, 0.8)
@@ -2225,6 +2238,19 @@ test('normalizeAlerts validates each field and alert titles are parameterized', 
   assert.equal(normalizeAlerts({ anomaly: { enabled: 'false' } }).anomaly.enabled, true)
   assert.equal(normalizeAlerts({ anomaly: { enabled: false, multiplier: 'bad' } }).anomaly.enabled, false)
   assert.equal(normalizeAlerts({ anomaly: { enabled: false, multiplier: 'bad' } }).anomaly.multiplier, 3)
+  for (const bad of [1, 'true', null]) {
+    assert.equal(normalizeAlerts({ forecast: { enabled: bad } }).forecast.enabled, false)
+  }
+  assert.equal(normalizeAlerts({ forecast: { enabled: true } }).forecast.enabled, true)
+  for (const bad of [1, 'true', null]) {
+    assert.equal(normalizeAlerts({ quietHours: { enabled: bad } }).quietHours.enabled, false)
+  }
+  assert.equal(normalizeAlerts({ quietHours: { enabled: true } }).quietHours.enabled, true)
+  assert.equal(normalizeAlerts({ quietHours: { start: '24:00', end: '8:00' } }).quietHours.start, '22:00')
+  assert.equal(normalizeAlerts({ quietHours: { start: '24:00', end: '8:00' } }).quietHours.end, '08:00')
+  assert.equal(normalizeAlerts({ quietHours: { start: 23, end: null } }).quietHours.start, '22:00')
+  assert.equal(normalizeAlerts({ quietHours: { start: '23:59', end: '00:00' } }).quietHours.start, '23:59')
+  assert.equal(normalizeAlerts({ quietHours: { start: '23:59', end: '00:00' } }).quietHours.end, '00:00')
 
   assert.equal(thresholdPercent(0.8), '80%')
   assert.equal(thresholdPercent(0.875), '87.5%')
@@ -2498,6 +2524,15 @@ test('settings draft helpers convert percentages, budgets, and dirty fields', ()
   assert.equal(validateSettingDraft('anomalyLookbackDays', '7.5').code, 'integer')
   assert.deepEqual({ ...validateSettingDraft('anomalyAlerts', false) }, { ok: true, value: false })
   assert.equal(validateSettingDraft('anomalyAlerts', 'yes').code, 'type')
+  assert.deepEqual({ ...validateSettingDraft('forecastAlerts', true) }, { ok: true, value: true })
+  assert.equal(validateSettingDraft('forecastAlerts', 'yes').code, 'type')
+  assert.deepEqual({ ...validateSettingDraft('quietHoursEnabled', true) }, { ok: true, value: true })
+  assert.equal(validateSettingDraft('quietHoursEnabled', 1).code, 'type')
+  assert.deepEqual({ ...validateSettingDraft('quietHoursStart', '22:00') }, { ok: true, value: '22:00' })
+  assert.deepEqual({ ...validateSettingDraft('quietHoursEnd', '00:00') }, { ok: true, value: '00:00' })
+  assert.equal(validateSettingDraft('quietHoursStart', '24:00').code, 'format')
+  assert.equal(validateSettingDraft('quietHoursEnd', '8:00').code, 'format')
+  assert.equal(validateSettingDraft('quietHoursEnd', 800).code, 'type')
 
   assert.equal(formatSettingValue('budgetWarnRatio', 0.8), '80')
   assert.equal(formatSettingValue('budgetWarnRatio', 0.875), '87.5')
@@ -2505,6 +2540,9 @@ test('settings draft helpers convert percentages, budgets, and dirty fields', ()
   assert.equal(formatPercentValue(0.123456789), '12.3456789')
   assert.equal(formatSettingValue('historyDays', 35), '35')
   assert.equal(formatSettingValue('anomalyAlerts', false), false)
+  assert.equal(formatSettingValue('forecastAlerts', true), true)
+  assert.equal(formatSettingValue('quietHoursStart', '22:00'), '22:00')
+  assert.equal(formatSettingValue('quietHoursEnd', '8:00'), '')
 
   const config = makeConfigPayload({
     effective: { dailyBudgetCNY: 8 },
@@ -2621,9 +2659,17 @@ test('settings view loads config, renders sources, and saves only changed fields
   assert.equal(harness.states[25].budgetWarnRatio, '80')
 
   const text = nodeText(findNode(tree, node => node.props?.role === 'dialog'))
-  for (const label of ['今日预算', '本月预算', '历史保留天数', '预算警戒线', '异常提醒', '异常倍数', '异常金额下限', '异常回看天数', '默认值', '配置文件（cordis.patch.yml）', '面板设置']) {
+  for (const label of ['今日预算', '本月预算', '历史保留天数', '预算警戒线', '异常提醒', '异常倍数', '异常金额下限', '异常回看天数', '预测超支提醒', '免打扰时段', '免打扰开始时间', '免打扰结束时间', '默认值', '配置文件（cordis.patch.yml）', '面板设置']) {
     assert.ok(text.includes(label), `settings text includes ${label}`)
   }
+  assert.equal(harness.states[25].forecastAlerts, false)
+  assert.equal(harness.states[25].quietHoursEnabled, false)
+  assert.equal(harness.states[25].quietHoursStart, '22:00')
+  assert.equal(harness.states[25].quietHoursEnd, '08:00')
+  const timeStart = settingInput(tree, 'quietHoursStart')
+  const timeEnd = settingInput(tree, 'quietHoursEnd')
+  assert.equal(timeStart.props.type, 'time')
+  assert.equal(timeEnd.props.type, 'time')
   const saveDisabled = findNode(tree, node => node.type === 'button' && nodeText(node) === '保存')
   assert.equal(saveDisabled.props.disabled, true)
 
@@ -2696,6 +2742,68 @@ test('increasing historyDays shows the background rebuild notice and zero budget
   assert.equal(harness.states[29].historyRebuild, true)
   next = harness.render()
   assert.ok(nodeText(findNode(next, node => node.props?.role === 'dialog')).includes('已保存，立即生效；正在后台重建历史'))
+})
+
+test('settings view edits forecast and quiet-hours fields and saves only changed values', async () => {
+  const { harness, calls, tree } = await openLoadedSettings()
+  settingInput(tree, 'forecastAlerts').props.onChange({ target: { checked: true } })
+  settingInput(tree, 'quietHoursEnabled').props.onChange({ target: { checked: true } })
+  settingInput(tree, 'quietHoursStart').props.onChange({ target: { value: '23:30' } })
+  settingInput(tree, 'quietHoursEnd').props.onChange({ target: { value: '07:15' } })
+  let next = harness.render()
+  assert.equal(harness.states[25].forecastAlerts, true)
+  assert.equal(harness.states[25].quietHoursEnabled, true)
+  assert.equal(harness.states[25].quietHoursStart, '23:30')
+  assert.equal(harness.states[25].quietHoursEnd, '07:15')
+  const saveGate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url, options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => saveGate.promise })
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  saveGate.resolve(makeConfigPayload({
+    revision: 3,
+    effective: {
+      forecastAlerts: true,
+      quietHoursEnabled: true,
+      quietHoursStart: '23:30',
+      quietHoursEnd: '07:15',
+    },
+    inherited: {
+      forecastAlerts: false,
+      quietHoursEnabled: false,
+      quietHoursStart: '22:00',
+      quietHoursEnd: '08:00',
+    },
+    overrides: {
+      forecastAlerts: true,
+      quietHoursEnabled: true,
+      quietHoursStart: '23:30',
+      quietHoursEnd: '07:15',
+    },
+    sources: {
+      forecastAlerts: 'settings',
+      quietHoursEnabled: 'settings',
+      quietHoursStart: 'settings',
+      quietHoursEnd: 'settings',
+    },
+  }))
+  await flush()
+  assert.deepEqual(JSON.parse(calls[1].options.body), {
+    revision: 2,
+    overrides: {
+      forecastAlerts: true,
+      quietHoursEnabled: true,
+      quietHoursStart: '23:30',
+      quietHoursEnd: '07:15',
+    },
+  })
+  assert.equal(harness.states[29].kind, 'saved')
+  assert.equal(harness.states[24].revision, 3)
+  next = harness.render()
+  assert.equal(settingInput(next, 'forecastAlerts').props.checked, true)
+  assert.equal(settingInput(next, 'quietHoursStart').props.value, '23:30')
+  assert.equal(settingInput(next, 'quietHoursEnd').props.value, '07:15')
 })
 
 test('restoring an inherited field sends null and leaves other overrides untouched', async () => {

@@ -23,6 +23,8 @@ window.__ModuleLoader__.load({
     const DEFAULT_ALERTS = {
       budgetWarnRatio: 0.8,
       anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 },
+      forecast: { enabled: false },
+      quietHours: { enabled: false, start: '22:00', end: '08:00' },
     }
     let readWorkspace = () => null
 
@@ -209,6 +211,10 @@ window.__ModuleLoader__.load({
         'settings.field.anomalyMultiplier': 'Spike multiplier',
         'settings.field.anomalyMinCNY': 'Spike minimum amount',
         'settings.field.anomalyLookbackDays': 'Spike lookback days',
+        'settings.field.forecastAlerts': 'Forecast over-budget alerts',
+        'settings.field.quietHoursEnabled': 'Quiet hours',
+        'settings.field.quietHoursStart': 'Quiet hours start',
+        'settings.field.quietHoursEnd': 'Quiet hours end',
         'settings.hint.budget': '¥; 0 hides the budget',
         'settings.hint.historyDays': 'Integer 31–365; increasing it rescans history in the background',
         'settings.hint.budgetWarnRatio': 'Percent, e.g. 80 or 87.5; 100% is always the over-budget threshold',
@@ -216,6 +222,10 @@ window.__ModuleLoader__.load({
         'settings.hint.anomalyMinCNY': '¥; 0 means no minimum amount',
         'settings.hint.anomalyLookbackDays': 'Median of the most recent N spending days, not calendar days',
         'settings.hint.anomalyAlertsOff': 'Spike alerts are off; the settings below remain editable but will not trigger alerts',
+        'settings.hint.forecastAlerts': 'Notify once a day/month when projected spend exceeds budget but actual spend is still below the warning ratio',
+        'settings.hint.quietHours': 'Beijing time (UTC+8); overnight ranges are supported; notifications are paused during this window',
+        'settings.hint.quietHoursOff': 'Quiet hours are off; the times below remain editable but will not suppress alerts',
+        'settings.hint.quietHoursTime': 'Beijing time (UTC+8); the start is inclusive and the end exclusive; equal start and end mutes all day',
         'settings.unit.cny': '¥',
         'settings.unit.percent': '%',
         'settings.unit.days': 'd',
@@ -469,6 +479,10 @@ window.__ModuleLoader__.load({
         'settings.field.anomalyMultiplier': '异常倍数',
         'settings.field.anomalyMinCNY': '异常金额下限',
         'settings.field.anomalyLookbackDays': '异常回看天数',
+        'settings.field.forecastAlerts': '预测超支提醒',
+        'settings.field.quietHoursEnabled': '免打扰时段',
+        'settings.field.quietHoursStart': '免打扰开始时间',
+        'settings.field.quietHoursEnd': '免打扰结束时间',
         'settings.hint.budget': '¥；0 表示隐藏预算',
         'settings.hint.historyDays': '整数 31–365；增大后会后台重扫历史',
         'settings.hint.budgetWarnRatio': '百分比，例如 80 或 87.5；100% 始终是超预算阈值',
@@ -476,6 +490,10 @@ window.__ModuleLoader__.load({
         'settings.hint.anomalyMinCNY': '¥；0 表示不设金额下限',
         'settings.hint.anomalyLookbackDays': '最近 N 个有消费日的中位数，不是最近 N 个自然日',
         'settings.hint.anomalyAlertsOff': '异常提醒已关闭；下方参数仍可编辑，但当前不会触发异常提醒',
+        'settings.hint.forecastAlerts': '今日 / 本月预测超支且实际尚未达到预算警戒线时提醒，每天 / 每月最多一次',
+        'settings.hint.quietHours': '北京时间（UTC+8）；支持跨午夜；时段内暂停发送提醒，结束后可补发',
+        'settings.hint.quietHoursOff': '免打扰已关闭；下方时间仍可编辑，但当前不会静默提醒',
+        'settings.hint.quietHoursTime': '北京时间（UTC+8）；包含开始时刻、不包含结束时刻；起止相同表示全天免打扰',
         'settings.unit.cny': '¥',
         'settings.unit.percent': '%',
         'settings.unit.days': '天',
@@ -1115,14 +1133,25 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Whether a value is a strict 24-hour wall-clock time in HH:MM form.
+     * @param {unknown} value - candidate clock text.
+     * @returns {boolean} true for 00:00–23:59.
+     */
+    function isClockText(value) {
+      return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+    }
+
+    /**
      * Normalize alert settings field by field, falling back to defaults for
      * old snapshots or invalid server values.
      * @param {unknown} raw - snapshot `alerts` object.
-     * @returns {{ budgetWarnRatio: number, anomaly: { enabled: boolean, multiplier: number, minCNY: number, lookbackDays: number } }} normalized settings.
+     * @returns {{ budgetWarnRatio: number, anomaly: { enabled: boolean, multiplier: number, minCNY: number, lookbackDays: number }, forecast: { enabled: boolean }, quietHours: { enabled: boolean, start: string, end: string } }} normalized settings.
      */
     function normalizeAlerts(raw) {
       const source = raw !== null && typeof raw === 'object' ? raw : {}
       const anomaly = source.anomaly !== null && typeof source.anomaly === 'object' ? source.anomaly : {}
+      const forecast = source.forecast !== null && typeof source.forecast === 'object' ? source.forecast : {}
+      const quietHours = source.quietHours !== null && typeof source.quietHours === 'object' ? source.quietHours : {}
       return {
         budgetWarnRatio: typeof source.budgetWarnRatio === 'number'
           && Number.isFinite(source.budgetWarnRatio)
@@ -1147,6 +1176,14 @@ window.__ModuleLoader__.load({
             && anomaly.lookbackDays <= 30
             ? anomaly.lookbackDays
             : DEFAULT_ALERTS.anomaly.lookbackDays,
+        },
+        forecast: {
+          enabled: forecast.enabled === true,
+        },
+        quietHours: {
+          enabled: quietHours.enabled === true,
+          start: isClockText(quietHours.start) ? quietHours.start : DEFAULT_ALERTS.quietHours.start,
+          end: isClockText(quietHours.end) ? quietHours.end : DEFAULT_ALERTS.quietHours.end,
         },
       }
     }
@@ -2098,6 +2135,10 @@ window.__ModuleLoader__.load({
       'anomalyMultiplier',
       'anomalyMinCNY',
       'anomalyLookbackDays',
+      'forecastAlerts',
+      'quietHoursEnabled',
+      'quietHoursStart',
+      'quietHoursEnd',
     ]
     const KNOWN_FIELD_ERRORS = new Set([
       'type', 'range', 'integer', 'format', 'unknown-key', 'too-many', 'unknown-field',
@@ -2216,8 +2257,16 @@ window.__ModuleLoader__.load({
           return { ok: true, value }
         }
         case 'holidayCalendar':
-        case 'anomalyAlerts': {
+        case 'anomalyAlerts':
+        case 'forecastAlerts':
+        case 'quietHoursEnabled': {
           if (typeof draft !== 'boolean') return { ok: false, code: 'type' }
+          return { ok: true, value: draft }
+        }
+        case 'quietHoursStart':
+        case 'quietHoursEnd': {
+          if (typeof draft !== 'string') return { ok: false, code: 'type' }
+          if (!isClockText(draft)) return { ok: false, code: 'format' }
           return { ok: true, value: draft }
         }
         case 'holidays':
@@ -2253,7 +2302,13 @@ window.__ModuleLoader__.load({
      * @returns {unknown} form value.
      */
     function formatSettingValue(key, value) {
-      if (key === 'anomalyAlerts' || key === 'holidayCalendar') return value === true
+      if (key === 'anomalyAlerts'
+        || key === 'holidayCalendar'
+        || key === 'forecastAlerts'
+        || key === 'quietHoursEnabled') return value === true
+      if (key === 'quietHoursStart' || key === 'quietHoursEnd') {
+        return isClockText(value) ? value : ''
+      }
       if (key === 'holidays' || key === 'makeupWorkdays') {
         return Array.isArray(value) ? [...new Set(value.filter(isCalendarDateText))].sort() : []
       }
@@ -3023,9 +3078,11 @@ window.__ModuleLoader__.load({
             h('input', {
               id,
               ref: node => registerField(key, node),
-              type: 'number',
-              inputMode: options.integer === true ? 'numeric' : 'decimal',
-              step: options.integer === true ? 1 : 'any',
+              type: options.time === true ? 'time' : 'number',
+              inputMode: options.time === true
+                ? undefined
+                : (options.integer === true ? 'numeric' : 'decimal'),
+              step: options.time === true ? 60 : (options.integer === true ? 1 : 'any'),
               min: options.min,
               max: options.max,
               value: draft?.[key] ?? '',
@@ -3225,6 +3282,14 @@ window.__ModuleLoader__.load({
         renderInput('anomalyMultiplier', { unit: 'settings.unit.multiplier', hint: 'settings.hint.anomalyMultiplier' }),
         renderInput('anomalyMinCNY', { unit: 'settings.unit.cny', hint: 'settings.hint.anomalyMinCNY' }),
         renderInput('anomalyLookbackDays', { integer: true, min: 3, max: 30, unit: 'settings.unit.days', hint: 'settings.hint.anomalyLookbackDays' }),
+        renderInput('forecastAlerts', { checkbox: true, hint: 'settings.hint.forecastAlerts' }),
+        renderInput('quietHoursEnabled', {
+          checkbox: true,
+          hint: 'settings.hint.quietHours',
+          extraHint: draft?.quietHoursEnabled === false ? 'settings.hint.quietHoursOff' : undefined,
+        }),
+        renderInput('quietHoursStart', { time: true, hint: 'settings.hint.quietHoursTime' }),
+        renderInput('quietHoursEnd', { time: true, hint: 'settings.hint.quietHoursTime' }),
         h('div', { style: style.settingsSectionTitle }, t('settings.section.advanced')),
         renderInput('peakMultiplier', { unit: 'settings.unit.multiplier', hint: 'settings.hint.peakMultiplier' }),
         renderInput('holidayCalendar', { checkbox: true, hint: 'settings.hint.holidayCalendar' }),

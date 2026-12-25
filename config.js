@@ -23,6 +23,10 @@ export const CONFIG_KEYS = Object.freeze([
   'anomalyMultiplier',
   'anomalyMinCNY',
   'anomalyLookbackDays',
+  'forecastAlerts',
+  'quietHoursEnabled',
+  'quietHoursStart',
+  'quietHoursEnd',
 ])
 
 const CONFIG_KEY_SET = new Set(CONFIG_KEYS)
@@ -49,6 +53,10 @@ const DEFAULTS = Object.freeze({
   anomalyMultiplier: 3,
   anomalyMinCNY: 1,
   anomalyLookbackDays: 7,
+  forecastAlerts: false,
+  quietHoursEnabled: false,
+  quietHoursStart: '22:00',
+  quietHoursEnd: '08:00',
 })
 
 const writeChains = new Map()
@@ -135,8 +143,16 @@ export function validateField(key, value) {
       return { ok: true, value }
     }
     case 'holidayCalendar':
-    case 'anomalyAlerts': {
+    case 'anomalyAlerts':
+    case 'forecastAlerts':
+    case 'quietHoursEnabled': {
       if (typeof value !== 'boolean') return { ok: false, code: 'type' }
+      return { ok: true, value }
+    }
+    case 'quietHoursStart':
+    case 'quietHoursEnd': {
+      if (typeof value !== 'string') return { ok: false, code: 'type' }
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return { ok: false, code: 'format' }
       return { ok: true, value }
     }
     case 'holidays':
@@ -251,11 +267,11 @@ export function sanitizeLayer(raw, options = {}) {
         break
       }
       case 'holidayCalendar':
-      case 'anomalyAlerts': {
+      case 'anomalyAlerts':
+      case 'forecastAlerts':
+      case 'quietHoursEnabled': {
         if (typeof value !== 'boolean') {
           warn(key, 'type')
-        } else if (key === 'anomalyAlerts') {
-          values[key] = value
         } else {
           values[key] = value
         }
@@ -264,7 +280,9 @@ export function sanitizeLayer(raw, options = {}) {
       case 'budgetWarnRatio':
       case 'anomalyMultiplier':
       case 'anomalyMinCNY':
-      case 'anomalyLookbackDays': {
+      case 'anomalyLookbackDays':
+      case 'quietHoursStart':
+      case 'quietHoursEnd': {
         const checked = validateField(key, value)
         if (checked.ok) values[key] = checked.value
         else warn(key, checked.code)

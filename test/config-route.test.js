@@ -169,6 +169,10 @@ test('PUT config persists all fields, hot applies, rebuilds tools, and survives 
         anomalyMultiplier: 4,
         anomalyMinCNY: 0,
         anomalyLookbackDays: 9,
+        forecastAlerts: true,
+        quietHoursEnabled: true,
+        quietHoursStart: '23:15',
+        quietHoursEnd: '06:45',
       }
       const { response, body } = await configPut(app, { revision: 0, overrides })
       assert.equal(response.status, 200)
@@ -186,6 +190,10 @@ test('PUT config persists all fields, hot applies, rebuilds tools, and survives 
       assert.equal(body.effective.anomalyMultiplier, 4)
       assert.equal(body.effective.anomalyMinCNY, 0)
       assert.equal(body.effective.anomalyLookbackDays, 9)
+      assert.equal(body.effective.forecastAlerts, true)
+      assert.equal(body.effective.quietHoursEnabled, true)
+      assert.equal(body.effective.quietHoursStart, '23:15')
+      assert.equal(body.effective.quietHoursEnd, '06:45')
       assert.equal(body.inherited.dailyBudgetCNY, 7)
       assert.deepEqual(body.inherited.prices, patch.prices)
       assert.deepEqual(body.inherited.holidays, patch.holidays)
@@ -214,6 +222,12 @@ test('PUT config persists all fields, hot applies, rebuilds tools, and survives 
       assert.equal(snapshot.alerts.anomaly.multiplier, 4)
       assert.equal(snapshot.alerts.anomaly.minCNY, 0)
       assert.equal(snapshot.alerts.anomaly.lookbackDays, 9)
+      assert.deepEqual(snapshot.alerts.forecast, { enabled: true })
+      assert.deepEqual(snapshot.alerts.quietHours, {
+        enabled: true,
+        start: '23:15',
+        end: '06:45',
+      })
       assert.equal(snapshot.peakMultiplier, 3)
 
       assert.equal(app.tools.size, 2)
@@ -224,7 +238,7 @@ test('PUT config persists all fields, hot applies, rebuilds tools, and survives 
       assert.match(todayTool.description, /按当前配置价格（高峰 3 倍）计算/)
       assert.match(reportTool.description, /并应用配置的 holidays \/ makeupWorkdays 覆盖/)
       const rendered = todayTool.output.render(undefined, await todayTool.execute())[0].text
-      assert.match(rendered, /提醒设置：预算警戒线 50%；异常提醒已关闭。/)
+      assert.match(rendered, /提醒设置：预算警戒线 50%；异常提醒已关闭；预测超支提醒已开启；免打扰 23:15–06:45（北京时间）。/)
       assert.match(rendered, /金额按当前配置价格（高峰 3 倍）估算/)
 
       await app.close()
@@ -326,6 +340,10 @@ test('PUT rejects invalid fields with all field codes and leaves disk and memory
           historyDays: 5,
           peakMultiplier: 0,
           anomalyAlerts: 'yes',
+          forecastAlerts: 1,
+          quietHoursEnabled: 'false',
+          quietHoursStart: '24:00',
+          quietHoursEnd: '8:00',
           prices: { 'deepseek-flash': { output: 7, bogus: 1 } },
           holidays: ['2026-02-30'],
         },
@@ -337,6 +355,10 @@ test('PUT rejects invalid fields with all field codes and leaves disk and memory
           { key: 'historyDays', code: 'range' },
           { key: 'peakMultiplier', code: 'range' },
           { key: 'anomalyAlerts', code: 'type' },
+          { key: 'forecastAlerts', code: 'type' },
+          { key: 'quietHoursEnabled', code: 'type' },
+          { key: 'quietHoursStart', code: 'format' },
+          { key: 'quietHoursEnd', code: 'format' },
           { key: 'prices', code: 'unknown-field' },
           { key: 'holidays', code: 'format' },
         ],

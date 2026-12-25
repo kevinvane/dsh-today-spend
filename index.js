@@ -32,6 +32,9 @@ const DEFAULT_BUDGET_WARN_RATIO = 0.8
 const DEFAULT_ANOMALY_MULTIPLIER = 3
 const DEFAULT_ANOMALY_MIN_CNY = 1
 const DEFAULT_ANOMALY_LOOKBACK_DAYS = 7
+const DEFAULT_QUIET_HOURS_START = '22:00'
+const DEFAULT_QUIET_HOURS_END = '08:00'
+const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 const CONFIG_KEY_SET = new Set(CONFIG_KEYS)
 const MAX_CONFIG_BODY_BYTES = 64 * 1024
 const DANGEROUS_CONFIG_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
@@ -49,13 +52,15 @@ const PURPOSE_LABELS = {
  * Resolve alert thresholds and anomaly detection settings. Invalid values fall
  * back silently to the defaults so a typo never prevents plugin activation.
  * @param {Record<string, unknown>} [config] - patch-provided configuration.
- * @returns {{ budgetWarnRatio: number, anomaly: { enabled: boolean, multiplier: number, minCNY: number, lookbackDays: number } }} effective alerts.
+ * @returns {{ budgetWarnRatio: number, anomaly: { enabled: boolean, multiplier: number, minCNY: number, lookbackDays: number }, forecast: { enabled: boolean }, quietHours: { enabled: boolean, start: string, end: string } }} effective alerts.
  */
 function alertsConfig(config) {
   const ratio = config?.budgetWarnRatio
   const multiplier = config?.anomalyMultiplier
   const minCNY = config?.anomalyMinCNY
   const lookbackDays = config?.anomalyLookbackDays
+  const quietStart = config?.quietHoursStart
+  const quietEnd = config?.quietHoursEnd
   return {
     budgetWarnRatio: typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0 && ratio < 1
       ? ratio
@@ -71,6 +76,18 @@ function alertsConfig(config) {
       lookbackDays: Number.isInteger(lookbackDays) && lookbackDays >= 3 && lookbackDays <= 30
         ? lookbackDays
         : DEFAULT_ANOMALY_LOOKBACK_DAYS,
+    },
+    forecast: {
+      enabled: config?.forecastAlerts === true,
+    },
+    quietHours: {
+      enabled: config?.quietHoursEnabled === true,
+      start: typeof quietStart === 'string' && CLOCK_TIME.test(quietStart)
+        ? quietStart
+        : DEFAULT_QUIET_HOURS_START,
+      end: typeof quietEnd === 'string' && CLOCK_TIME.test(quietEnd)
+        ? quietEnd
+        : DEFAULT_QUIET_HOURS_END,
     },
   }
 }
@@ -94,11 +111,22 @@ function alertsFooter(alerts) {
   const defaults = alertsConfig({})
   const anomaly = alerts.anomaly
   const defaultAnomaly = defaults.anomaly
+  const forecastEnabled = alerts.forecast?.enabled === true
+  const quietHours = alerts.quietHours
+  const quietEnabled = quietHours?.enabled === true
+  const quietStart = typeof quietHours?.start === 'string' && CLOCK_TIME.test(quietHours.start)
+    ? quietHours.start
+    : DEFAULT_QUIET_HOURS_START
+  const quietEnd = typeof quietHours?.end === 'string' && CLOCK_TIME.test(quietHours.end)
+    ? quietHours.end
+    : DEFAULT_QUIET_HOURS_END
   const custom = alerts.budgetWarnRatio !== defaults.budgetWarnRatio
     || anomaly.enabled !== defaultAnomaly.enabled
     || anomaly.multiplier !== defaultAnomaly.multiplier
     || anomaly.minCNY !== defaultAnomaly.minCNY
     || anomaly.lookbackDays !== defaultAnomaly.lookbackDays
+    || forecastEnabled
+    || quietEnabled
   if (!custom) return ''
   const parts = [`预算警戒线 ${thresholdPercent(alerts.budgetWarnRatio)}`]
   if (!anomaly.enabled) {
@@ -107,6 +135,8 @@ function alertsFooter(alerts) {
     parts.push(`异常提醒 ${multiplierLabel(anomaly.multiplier)} 倍 / 下限 ${money(anomaly.minCNY)}`
       + ` / 回看 ${anomaly.lookbackDays} 个有消费日`)
   }
+  if (forecastEnabled) parts.push('预测超支提醒已开启')
+  if (quietEnabled) parts.push(`免打扰 ${quietStart}–${quietEnd}（北京时间）`)
   return `提醒设置：${parts.join('；')}。`
 }
 

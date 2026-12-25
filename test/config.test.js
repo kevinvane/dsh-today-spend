@@ -23,8 +23,8 @@ async function withTempDir(fn) {
   }
 }
 
-test('CONFIG_KEYS and defaultConfig expose all thirteen canonical fields', () => {
-  assert.equal(CONFIG_KEYS.length, 13)
+test('CONFIG_KEYS and defaultConfig expose all seventeen canonical fields', () => {
+  assert.equal(CONFIG_KEYS.length, 17)
   assert.deepEqual(new Set(CONFIG_KEYS), new Set([
     'dailyBudgetCNY',
     'monthlyBudgetCNY',
@@ -39,6 +39,10 @@ test('CONFIG_KEYS and defaultConfig expose all thirteen canonical fields', () =>
     'anomalyMultiplier',
     'anomalyMinCNY',
     'anomalyLookbackDays',
+    'forecastAlerts',
+    'quietHoursEnabled',
+    'quietHoursStart',
+    'quietHoursEnd',
   ]))
   const defaults = defaultConfig()
   assert.deepEqual(defaults, {
@@ -55,6 +59,10 @@ test('CONFIG_KEYS and defaultConfig expose all thirteen canonical fields', () =>
     anomalyMultiplier: 3,
     anomalyMinCNY: 1,
     anomalyLookbackDays: 7,
+    forecastAlerts: false,
+    quietHoursEnabled: false,
+    quietHoursStart: '22:00',
+    quietHoursEnd: '08:00',
   })
   defaults.holidays.push('2026-01-01')
   assert.deepEqual(defaultConfig().holidays, [])
@@ -103,11 +111,23 @@ test('strict validation accepts canonical values and reports stable codes', () =
   assert.deepEqual(validateField('anomalyLookbackDays', 31), { ok: false, code: 'range' })
   assert.deepEqual(validateField('anomalyLookbackDays', 7.5), { ok: false, code: 'integer' })
 
-  for (const key of ['holidayCalendar', 'anomalyAlerts']) {
+  for (const key of ['holidayCalendar', 'anomalyAlerts', 'forecastAlerts', 'quietHoursEnabled']) {
     assert.deepEqual(validateField(key, false), { ok: true, value: false })
     assert.deepEqual(validateField(key, true), { ok: true, value: true })
     assert.deepEqual(validateField(key, 'true'), { ok: false, code: 'type' })
     assert.deepEqual(validateField(key, null), { ok: false, code: 'type' })
+  }
+
+  for (const key of ['quietHoursStart', 'quietHoursEnd']) {
+    assert.deepEqual(validateField(key, '00:00'), { ok: true, value: '00:00' })
+    assert.deepEqual(validateField(key, '09:05'), { ok: true, value: '09:05' })
+    assert.deepEqual(validateField(key, '23:59'), { ok: true, value: '23:59' })
+    for (const bad of ['24:00', '9:05', '09:5', '09:60', '08:00:00', '', ' 08:00', '8:00']) {
+      assert.deepEqual(validateField(key, bad), { ok: false, code: 'format' }, `${key} rejects ${JSON.stringify(bad)}`)
+    }
+    for (const bad of [800, null, undefined, ['08:00'], { value: '08:00' }]) {
+      assert.deepEqual(validateField(key, bad), { ok: false, code: 'type' }, `${key} rejects non-string`)
+    }
   }
 
   assert.deepEqual(validateField('unknownKey', 1), { ok: false, code: 'unknown-key' })
@@ -174,6 +194,10 @@ test('patch loose validation keeps v2.4 fallback semantics and emits warnings', 
     anomalyMultiplier: '3',
     anomalyMinCNY: -1,
     anomalyLookbackDays: 3.5,
+    forecastAlerts: 'yes',
+    quietHoursEnabled: 1,
+    quietHoursStart: '24:00',
+    quietHoursEnd: '8:00',
     holidays: ['2026-01-01', 'bad', '2026-01-01'],
     makeupWorkdays: '2026-01-01',
   }, { strict: false })
@@ -183,8 +207,14 @@ test('patch loose validation keeps v2.4 fallback semantics and emits warnings', 
   assert.equal('monthlyBudgetCNY' in loose.values, false)
   assert.equal('holidayCalendar' in loose.values, false)
   assert.equal('anomalyAlerts' in loose.values, false)
+  assert.equal('forecastAlerts' in loose.values, false)
+  assert.equal('quietHoursEnabled' in loose.values, false)
+  assert.equal('quietHoursStart' in loose.values, false)
+  assert.equal('quietHoursEnd' in loose.values, false)
   assert.equal('makeupWorkdays' in loose.values, false)
   assert.ok(loose.warnings.some(item => item.key === 'monthlyBudgetCNY' && item.code === 'range'))
+  assert.ok(loose.warnings.some(item => item.key === 'quietHoursStart' && item.code === 'format'))
+  assert.ok(loose.warnings.some(item => item.key === 'forecastAlerts' && item.code === 'type'))
   assert.ok(loose.warnings.some(item => item.key === 'holidays' && item.code === 'format'))
 
   const raw = sanitizeLayer({
@@ -198,6 +228,9 @@ test('patch loose validation keeps v2.4 fallback semantics and emits warnings', 
     anomalyMultiplier: '3',
     anomalyMinCNY: -1,
     anomalyLookbackDays: 3.5,
+    forecastAlerts: 'yes',
+    quietHoursStart: '24:00',
+    quietHoursEnd: '8:00',
     holidays: ['2026-01-01', 'bad', '2026-01-01'],
     makeupWorkdays: '2026-01-01',
     prices: {

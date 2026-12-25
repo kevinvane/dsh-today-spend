@@ -189,6 +189,8 @@ function emptyData(historyDays, now) {
 const DEFAULT_ALERTS = {
   budgetWarnRatio: 0.8,
   anomaly: { enabled: true, multiplier: 3, minCNY: 1, lookbackDays: 7 },
+  forecast: { enabled: false },
+  quietHours: { enabled: false, start: '22:00', end: '08:00' },
 }
 
 export class LedgerStore {
@@ -2161,8 +2163,11 @@ export class LedgerStore {
       coverage: { liveSince: this.data.liveSince },
       readOnly: this.readOnly === true,
       alerts: {
+        ...DEFAULT_ALERTS,
         ...this.alerts,
-        anomaly: { ...this.alerts.anomaly },
+        anomaly: { ...DEFAULT_ALERTS.anomaly, ...this.alerts.anomaly },
+        forecast: { ...DEFAULT_ALERTS.forecast, ...this.alerts.forecast },
+        quietHours: { ...DEFAULT_ALERTS.quietHours, ...this.alerts.quietHours },
       },
       ranges,
       daily,
