@@ -300,6 +300,60 @@ window.__ModuleLoader__.load({
         'settings.warnings.item': '{field}: {reason} ({source})',
         'settings.warnings.note': 'Ignored values fall back to defaults or panel overrides.',
         'settings.warnings.config': 'configuration',
+        'settings.section.migration': 'Config portability',
+        'settings.migration.hint': 'Exports only panel overrides (no ledger, paths, profile, or cordis.patch.yml). Imports are validated and previewed before anything is written.',
+        'settings.migration.blocked': 'Save or discard your main form changes before exporting or importing a config package.',
+        'settings.export.title': 'Export panel overrides',
+        'settings.export.copy': 'Copy config JSON',
+        'settings.export.download': 'Download config JSON',
+        'settings.export.empty': 'No panel overrides to export.',
+        'settings.export.copied': 'Config JSON copied',
+        'settings.export.copyFailed': 'Copy failed; use Download JSON instead.',
+        'settings.import.title': 'Import config package',
+        'settings.import.file': 'Choose JSON file',
+        'settings.import.fileHint': 'Read locally; 64 KiB max',
+        'settings.import.text': 'Config package JSON',
+        'settings.import.textPlaceholder': 'Paste a config package JSON here',
+        'settings.import.preview': 'Validate and preview',
+        'settings.import.clear': 'Clear import input',
+        'settings.import.mode': 'Import mode',
+        'settings.import.mode.merge': 'Merge (change only fields in the package)',
+        'settings.import.mode.replace': 'Replace (remove current overrides missing from the package)',
+        'settings.import.apply': 'Apply import',
+        'settings.import.confirmReplace': 'Replace import will remove {count} current panel override(s): {fields}. Continue?',
+        'settings.import.done': 'Imported and applied immediately',
+        'settings.import.doneRebuild': 'Imported and applied immediately; rebuilding history in the background',
+        'settings.import.noChanges': 'The package matches the current configuration; nothing to apply.',
+        'settings.import.errorsTitle': 'Import validation failed',
+        'settings.import.fieldError': '{field}: {reason}',
+        'settings.import.previewTitle': 'Diff preview',
+        'settings.import.counts': 'New {new} · Changed {changed} · Unchanged {unchanged} · Cleared {cleared} · Errors {invalid}',
+        'settings.import.current': 'Current: {value} ({source})',
+        'settings.import.imported': 'Import: {value}',
+        'settings.import.cleared': 'Overrides cleared (inherited value applies)',
+        'settings.import.status.new': 'New',
+        'settings.import.status.changed': 'Changed',
+        'settings.import.status.unchanged': 'Unchanged',
+        'settings.import.status.cleared': 'Will clear',
+        'settings.import.status.invalid': 'Invalid',
+        'settings.import.exportedAt': 'Exported at {time}',
+        'settings.import.bool.true': 'On',
+        'settings.import.bool.false': 'Off',
+        'settings.import.error.empty': 'Paste or choose a config package JSON.',
+        'settings.import.error.too-large': 'Config package exceeds the 64 KiB limit.',
+        'settings.import.error.json': 'Invalid JSON syntax.',
+        'settings.import.error.format': 'Not a today-spend config package (format missing or different).',
+        'settings.import.error.version': 'Unsupported config package version.',
+        'settings.import.error.type': 'Invalid config package structure or field type.',
+        'settings.import.error.unknown-key': 'The package contains an unknown or dangerous key.',
+        'settings.import.error.file-type': 'Choose a text JSON file.',
+        'settings.import.error.file-read': 'Could not read the file.',
+        'settings.import.error.invalid-config': 'The server rejected imported fields; fix the marked fields and preview again.',
+        'settings.import.error.write-failed': 'Import failed; configuration is unchanged. Check storage permissions.',
+        'settings.import.error.invalid-request': 'Import request was invalid; configuration was not saved.',
+        'settings.import.error.network': 'Import failed; check the connection and try again.',
+        'settings.import.error.generic': 'Import failed; please try again.',
+        'settings.import.conflict': 'Configuration was updated in another window. Reload it, then validate and preview again before importing.',
       },
       zh: {
         'label': '今日消耗',
@@ -572,6 +626,60 @@ window.__ModuleLoader__.load({
         'settings.warnings.item': '{field}：{reason}（来源：{source}）',
         'settings.warnings.note': '被忽略的项已回退默认值或面板覆盖。',
         'settings.warnings.config': '配置',
+        'settings.section.migration': '配置迁移',
+        'settings.migration.hint': '只导出面板设置中的覆盖项，不包含账本、路径、profile 或 cordis.patch.yml。导入会先校验并显示差异，确认后才写入。',
+        'settings.migration.blocked': '请先保存或放弃当前表单修改，再导出或导入配置。',
+        'settings.export.title': '导出面板覆盖',
+        'settings.export.copy': '复制配置 JSON',
+        'settings.export.download': '下载配置 JSON',
+        'settings.export.empty': '当前没有面板覆盖可导出。',
+        'settings.export.copied': '配置 JSON 已复制',
+        'settings.export.copyFailed': '复制失败，请改用下载 JSON。',
+        'settings.import.title': '导入配置包',
+        'settings.import.file': '选择 JSON 文件',
+        'settings.import.fileHint': '本地读取，最大 64 KiB',
+        'settings.import.text': '配置包 JSON',
+        'settings.import.textPlaceholder': '在此粘贴配置包 JSON',
+        'settings.import.preview': '校验并预览',
+        'settings.import.clear': '清空导入输入',
+        'settings.import.mode': '导入模式',
+        'settings.import.mode.merge': '合并导入（只改包内字段）',
+        'settings.import.mode.replace': '替换导入（移除包内未出现的当前覆盖）',
+        'settings.import.apply': '应用导入',
+        'settings.import.confirmReplace': '替换导入将移除 {count} 项当前面板覆盖：{fields}。继续吗？',
+        'settings.import.done': '已导入并立即生效',
+        'settings.import.doneRebuild': '已导入并立即生效；正在后台重建历史',
+        'settings.import.noChanges': '导入内容与当前配置一致，无需应用。',
+        'settings.import.errorsTitle': '导入校验失败',
+        'settings.import.fieldError': '{field}：{reason}',
+        'settings.import.previewTitle': '差异预览',
+        'settings.import.counts': '新增 {new} · 修改 {changed} · 未变化 {unchanged} · 将清除 {cleared} · 错误 {invalid}',
+        'settings.import.current': '当前：{value}（{source}）',
+        'settings.import.imported': '导入：{value}',
+        'settings.import.cleared': '导入后清除面板覆盖（使用继承值）',
+        'settings.import.status.new': '新增',
+        'settings.import.status.changed': '修改',
+        'settings.import.status.unchanged': '未变化',
+        'settings.import.status.cleared': '将清除',
+        'settings.import.status.invalid': '无效',
+        'settings.import.exportedAt': '导出时间：{time}',
+        'settings.import.bool.true': '开启',
+        'settings.import.bool.false': '关闭',
+        'settings.import.error.empty': '请粘贴或选择配置包 JSON。',
+        'settings.import.error.too-large': '配置包超过 64 KiB 上限。',
+        'settings.import.error.json': 'JSON 语法不正确。',
+        'settings.import.error.format': '不是 today-spend 配置包（format 缺失或不匹配）。',
+        'settings.import.error.version': '不支持的配置包版本。',
+        'settings.import.error.type': '配置包结构或字段类型不正确。',
+        'settings.import.error.unknown-key': '配置包包含未知或危险键。',
+        'settings.import.error.file-type': '请选择文本 JSON 文件。',
+        'settings.import.error.file-read': '文件读取失败。',
+        'settings.import.error.invalid-config': '导入内容未通过服务端校验，请修正标出的字段并重新预览。',
+        'settings.import.error.write-failed': '导入失败，配置未生效，请检查存储权限。',
+        'settings.import.error.invalid-request': '导入请求无效，配置未保存。',
+        'settings.import.error.network': '导入失败，请检查连接后重试。',
+        'settings.import.error.generic': '导入失败，请稍后重试。',
+        'settings.import.conflict': '配置已在其他窗口更新；请重新加载配置并重新校验预览后再导入。',
       },
     }
 
@@ -1095,6 +1203,15 @@ window.__ModuleLoader__.load({
         marginTop: '12px',
         paddingTop: '8px',
         borderTop: '0.5px solid var(--dsw-alias-border-l2)',
+      },
+      settingsPreviewList: { marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '4px' },
+      settingsPreviewRow: {
+        padding: '4px 6px',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        fontSize: '11px',
+        lineHeight: '16px',
       },
     }
 
@@ -2222,6 +2339,15 @@ window.__ModuleLoader__.load({
       'type', 'range', 'integer', 'format', 'unknown-key', 'too-many', 'unknown-field',
     ])
     const MAX_DATE_ITEMS = 1000
+    const CONFIG_PACKAGE_FORMAT = 'dsh-today-spend-config'
+    const CONFIG_PACKAGE_VERSION = 1
+    const CONFIG_PACKAGE_KEYS = Object.freeze(['format', 'formatVersion', 'exportedAt', 'overrides'])
+    const MAX_CONFIG_PACKAGE_BYTES = 64 * 1024
+    const PRICE_FIELDS = Object.freeze(['cacheHit', 'cacheMiss', 'cacheWrite', 'output'])
+    const PRICE_FIELD_SET = new Set(PRICE_FIELDS)
+    const DANGEROUS_CONFIG_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+    const MAX_PRICE_KEYS = 100
+    const MAX_PRICE_KEY_LENGTH = 128
 
     /**
      * Normalize a server field error code to one with a local message.
@@ -2238,7 +2364,11 @@ window.__ModuleLoader__.load({
      * @returns {boolean} true for plain objects.
      */
     function isPlainObjectValue(value) {
-      return value !== null && typeof value === 'object' && !Array.isArray(value)
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+      const proto = Object.getPrototypeOf(value)
+      if (proto === null || proto === Object.prototype) return true
+      // Objects parsed with host intrinsics keep a foreign Object.prototype.
+      return Object.getPrototypeOf(proto) === null && Object.hasOwn(proto, 'constructor')
     }
 
     /**
@@ -2371,6 +2501,437 @@ window.__ModuleLoader__.load({
         default:
           return { ok: false, code: 'unknown-key' }
       }
+    }
+
+    /**
+     * Deep-clone JSON-like config data without touching prototypes.
+     * @param {unknown} value - candidate value.
+     * @returns {unknown} cloned value.
+     */
+    function cloneConfigValue(value) {
+      if (Array.isArray(value)) return value.map(cloneConfigValue)
+      if (isPlainObjectValue(value)) {
+        const out = {}
+        for (const key of Object.keys(value)) {
+          Object.defineProperty(out, key, {
+            value: cloneConfigValue(value[key]),
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          })
+        }
+        return out
+      }
+      return value
+    }
+
+    /**
+     * UTF-8 byte length without relying on TextEncoder (unavailable in some webviews).
+     * @param {string} text - candidate text.
+     * @returns {number} byte length.
+     */
+    function utf8ByteLength(text) {
+      let bytes = 0
+      for (let index = 0; index < text.length; index += 1) {
+        const code = text.charCodeAt(index)
+        if (code <= 0x7f) {
+          bytes += 1
+        } else if (code <= 0x7ff) {
+          bytes += 2
+        } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+          const next = text.charCodeAt(index + 1)
+          if (next >= 0xdc00 && next <= 0xdfff) {
+            bytes += 4
+            index += 1
+          } else {
+            bytes += 3
+          }
+        } else {
+          bytes += 3
+        }
+      }
+      return bytes
+    }
+
+    /**
+     * Stable semantic JSON text for equality checks (sorts object keys).
+     * @param {unknown} value - canonical value.
+     * @returns {string} stable text.
+     */
+    function canonicalConfigStringify(value) {
+      if (Array.isArray(value)) {
+        return `[${value.map(canonicalConfigStringify).join(',')}]`
+      }
+      if (isPlainObjectValue(value)) {
+        return `{${Object.keys(value).sort().map(key => (
+          `${JSON.stringify(key)}:${canonicalConfigStringify(value[key])}`
+        )).join(',')}}`
+      }
+      return JSON.stringify(value) ?? 'null'
+    }
+
+    /**
+     * Validate one config package field with the Host's strict rules.
+     * @param {string} key - one of CONFIG_KEYS.
+     * @param {unknown} value - candidate JSON value.
+     * @returns {{ ok: true, value: unknown } | { ok: false, code: string }} result.
+     */
+    function validateConfigValue(key, value) {
+      if (!CONFIG_KEYS.includes(key)) return { ok: false, code: 'unknown-key' }
+      if (value === null || value === undefined) return { ok: false, code: 'type' }
+      switch (key) {
+        case 'dailyBudgetCNY':
+        case 'monthlyBudgetCNY':
+        case 'anomalyMinCNY': {
+          if (typeof value !== 'number' || !Number.isFinite(value)) return { ok: false, code: 'type' }
+          if (value < 0) return { ok: false, code: 'range' }
+          return { ok: true, value: value === 0 ? 0 : value }
+        }
+        case 'historyDays': {
+          if (typeof value !== 'number' || !Number.isFinite(value)) return { ok: false, code: 'type' }
+          if (!Number.isInteger(value)) return { ok: false, code: 'integer' }
+          if (value < 31 || value > 365) return { ok: false, code: 'range' }
+          return { ok: true, value }
+        }
+        case 'peakMultiplier': {
+          if (typeof value !== 'number' || !Number.isFinite(value)) return { ok: false, code: 'type' }
+          if (!(value > 0)) return { ok: false, code: 'range' }
+          return { ok: true, value }
+        }
+        case 'budgetWarnRatio': {
+          if (typeof value !== 'number' || !Number.isFinite(value)) return { ok: false, code: 'type' }
+          if (!(value > 0 && value < 1)) return { ok: false, code: 'range' }
+          return { ok: true, value }
+        }
+        case 'anomalyMultiplier': {
+          if (typeof value !== 'number' || !Number.isFinite(value)) return { ok: false, code: 'type' }
+          if (!(value > 1)) return { ok: false, code: 'range' }
+          return { ok: true, value }
+        }
+        case 'anomalyLookbackDays': {
+          if (typeof value !== 'number' || !Number.isFinite(value)) return { ok: false, code: 'type' }
+          if (!Number.isInteger(value)) return { ok: false, code: 'integer' }
+          if (value < 3 || value > 30) return { ok: false, code: 'range' }
+          return { ok: true, value }
+        }
+        case 'holidayCalendar':
+        case 'anomalyAlerts':
+        case 'forecastAlerts':
+        case 'quietHoursEnabled': {
+          if (typeof value !== 'boolean') return { ok: false, code: 'type' }
+          return { ok: true, value }
+        }
+        case 'quietHoursStart':
+        case 'quietHoursEnd': {
+          if (typeof value !== 'string') return { ok: false, code: 'type' }
+          if (!isClockText(value)) return { ok: false, code: 'format' }
+          return { ok: true, value }
+        }
+        case 'holidays':
+        case 'makeupWorkdays': {
+          if (!Array.isArray(value)) return { ok: false, code: 'type' }
+          if (value.length > MAX_DATE_ITEMS) return { ok: false, code: 'too-many' }
+          for (const item of value) {
+            if (!isCalendarDateText(item)) return { ok: false, code: 'format' }
+          }
+          return { ok: true, value: [...new Set(value)].sort() }
+        }
+        case 'prices': {
+          if (!isPlainObjectValue(value)) return { ok: false, code: 'type' }
+          const keys = Object.keys(value)
+          if (keys.length > MAX_PRICE_KEYS) return { ok: false, code: 'too-many' }
+          const normalized = {}
+          for (const modelKey of keys) {
+            if (typeof modelKey !== 'string'
+              || modelKey.length === 0
+              || modelKey.length > MAX_PRICE_KEY_LENGTH
+              || /[\u0000-\u001f\u007f]/.test(modelKey)
+              || DANGEROUS_CONFIG_KEYS.has(modelKey)) {
+              return { ok: false, code: 'format' }
+            }
+            const price = value[modelKey]
+            if (!isPlainObjectValue(price)) return { ok: false, code: 'type' }
+            const entry = {}
+            for (const field of Object.keys(price)) {
+              if (!PRICE_FIELD_SET.has(field)) return { ok: false, code: 'unknown-field' }
+              const amount = price[field]
+              if (typeof amount !== 'number' || !Number.isFinite(amount)) return { ok: false, code: 'type' }
+              if (amount < 0) return { ok: false, code: 'range' }
+              entry[field] = amount === 0 ? 0 : amount
+            }
+            normalized[modelKey] = entry
+          }
+          return { ok: true, value: normalized }
+        }
+        default:
+          return { ok: false, code: 'unknown-key' }
+      }
+    }
+
+    /**
+     * Validate all overrides in a config package field by field.
+     * @param {unknown} raw - package overrides object.
+     * @returns {{ ok: boolean, values: Record<string, unknown>, errors: Array<{ key: string, code: string }> }} result.
+     */
+    function validateConfigOverrides(raw) {
+      if (!isPlainObjectValue(raw)) {
+        return { ok: false, values: {}, errors: [{ key: 'overrides', code: 'type' }] }
+      }
+      const values = {}
+      const errors = []
+      for (const key of Object.keys(raw)) {
+        if (DANGEROUS_CONFIG_KEYS.has(key) || !CONFIG_KEYS.includes(key)) {
+          errors.push({ key, code: 'unknown-key' })
+          continue
+        }
+        const checked = validateConfigValue(key, raw[key])
+        if (checked.ok) values[key] = checked.value
+        else errors.push({ key, code: checked.code })
+      }
+      const ordered = {}
+      for (const key of CONFIG_KEYS) {
+        if (Object.hasOwn(values, key)) ordered[key] = values[key]
+      }
+      return { ok: errors.length === 0, values: ordered, errors }
+    }
+
+    /**
+     * Build a portable config package object containing only panel overrides.
+     * @param {unknown} overrides - config overrides.
+     * @param {string} [exportedAt] - ISO timestamp; defaults to now.
+     * @returns {{ format: string, formatVersion: number, exportedAt: string, overrides: Record<string, unknown> }} package object.
+     */
+    function buildConfigPackage(overrides, exportedAt) {
+      const out = {}
+      if (isPlainObjectValue(overrides)) {
+        for (const key of CONFIG_KEYS) {
+          if (!Object.hasOwn(overrides, key)) continue
+          const value = overrides[key]
+          if (value === null || value === undefined) continue
+          out[key] = cloneConfigValue(value)
+        }
+      }
+      return {
+        format: CONFIG_PACKAGE_FORMAT,
+        formatVersion: CONFIG_PACKAGE_VERSION,
+        exportedAt: typeof exportedAt === 'string' && exportedAt.length > 0
+          ? exportedAt
+          : new Date().toISOString(),
+        overrides: out,
+      }
+    }
+
+    /**
+     * Parse and shape-check a config package JSON text.
+     * @param {unknown} text - pasted or file text.
+     * @returns {({ ok: true, overrides: Record<string, unknown>, exportedAt?: string } | { ok: false, error: string, key?: string })} result.
+     */
+    function parseConfigPackage(text) {
+      if (typeof text !== 'string') return { ok: false, error: 'type' }
+      if (text.trim() === '') return { ok: false, error: 'empty' }
+      if (utf8ByteLength(text) > MAX_CONFIG_PACKAGE_BYTES) return { ok: false, error: 'too-large' }
+      let body
+      try {
+        body = JSON.parse(text)
+      } catch {
+        return { ok: false, error: 'json' }
+      }
+      if (!isPlainObjectValue(body)) return { ok: false, error: 'type' }
+      for (const key of Object.keys(body)) {
+        if (DANGEROUS_CONFIG_KEYS.has(key) || !CONFIG_PACKAGE_KEYS.includes(key)) {
+          return { ok: false, error: 'unknown-key', key }
+        }
+      }
+      if (typeof body.format !== 'string' || body.format !== CONFIG_PACKAGE_FORMAT) {
+        return { ok: false, error: 'format' }
+      }
+      if (typeof body.formatVersion !== 'number' || !Number.isFinite(body.formatVersion)) {
+        return { ok: false, error: 'type' }
+      }
+      if (body.formatVersion !== CONFIG_PACKAGE_VERSION) return { ok: false, error: 'version' }
+      if (Object.hasOwn(body, 'exportedAt') && typeof body.exportedAt !== 'string') {
+        return { ok: false, error: 'type' }
+      }
+      if (!Object.hasOwn(body, 'overrides') || !isPlainObjectValue(body.overrides)) {
+        return { ok: false, error: 'type' }
+      }
+      return typeof body.exportedAt === 'string'
+        ? { ok: true, overrides: body.overrides, exportedAt: body.exportedAt }
+        : { ok: true, overrides: body.overrides }
+    }
+
+    /**
+     * Suggested local file name for an exported config package (Beijing time).
+     * @param {number} [time] - epoch milliseconds.
+     * @returns {string} file name.
+     */
+    function configExportFileName(time) {
+      const stamp = Number.isFinite(time) ? time : Date.now()
+      const date = new Date(stamp + 8 * 60 * 60 * 1000).toISOString()
+      return `today-spend-config-${date.slice(0, 10).replace(/-/g, '')}-${date.slice(11, 16).replace(':', '')}.json`
+    }
+
+    /**
+     * Build a per-field diff preview for an imported config package.
+     * @param {object | null} currentConfig - loaded config payload.
+     * @param {unknown} importedOverrides - raw package overrides.
+     * @param {string} [mode] - merge (default) or replace.
+     * @returns {object} preview rows, counts, errors, canonical values, and apply flags.
+     */
+    function diffConfigImport(currentConfig, importedOverrides, mode) {
+      const normalizedMode = mode === 'replace' ? 'replace' : 'merge'
+      const raw = isPlainObjectValue(importedOverrides) ? importedOverrides : {}
+      const validation = validateConfigOverrides(importedOverrides)
+      const errorByKey = new Map()
+      for (const error of validation.errors) {
+        if (!errorByKey.has(error.key)) errorByKey.set(error.key, error.code)
+      }
+      const overrides = isPlainObjectValue(currentConfig?.overrides) ? currentConfig.overrides : {}
+      const effective = isPlainObjectValue(currentConfig?.effective) ? currentConfig.effective : {}
+      const defaults = isPlainObjectValue(currentConfig?.defaults) ? currentConfig.defaults : {}
+      const sources = isPlainObjectValue(currentConfig?.sources) ? currentConfig.sources : {}
+      const currentValueFor = key => {
+        if (Object.hasOwn(effective, key)) return cloneConfigValue(effective[key])
+        if (Object.hasOwn(defaults, key)) return cloneConfigValue(defaults[key])
+        return undefined
+      }
+      const currentSourceFor = (key, hasOverride) => {
+        const source = sources[key]
+        if (source === 'default' || source === 'patch' || source === 'settings' || source === 'file') return source
+        return hasOverride ? 'settings' : 'default'
+      }
+      const rows = []
+      for (const key of CONFIG_KEYS) {
+        const hasImport = Object.hasOwn(raw, key)
+        const hasOverride = Object.hasOwn(overrides, key)
+        const rawError = errorByKey.get(key)
+        const clearForReplace = normalizedMode === 'replace' && !hasImport && hasOverride
+        if (!hasImport && rawError === undefined && !clearForReplace) continue
+        const currentValue = currentValueFor(key)
+        const currentSource = currentSourceFor(key, hasOverride)
+        if (rawError !== undefined) {
+          rows.push({
+            key,
+            status: 'invalid',
+            currentValue,
+            currentSource,
+            importedValue: null,
+            cleared: false,
+            error: rawError,
+          })
+          continue
+        }
+        if (hasImport) {
+          const importedValue = cloneConfigValue(validation.values[key])
+          let status = 'new'
+          if (hasOverride) {
+            const currentChecked = validateConfigValue(key, overrides[key])
+            const currentOverride = currentChecked.ok ? currentChecked.value : overrides[key]
+            status = canonicalConfigStringify(currentOverride) === canonicalConfigStringify(importedValue)
+              ? 'unchanged'
+              : 'changed'
+          }
+          rows.push({
+            key,
+            status,
+            currentValue,
+            currentSource,
+            importedValue,
+            cleared: false,
+          })
+          continue
+        }
+        rows.push({
+          key,
+          status: 'cleared',
+          currentValue,
+          currentSource,
+          importedValue: null,
+          cleared: true,
+        })
+      }
+      const seenUnknown = new Set()
+      for (const error of validation.errors) {
+        if (CONFIG_KEYS.includes(error.key) || seenUnknown.has(error.key)) continue
+        seenUnknown.add(error.key)
+        rows.push({
+          key: error.key,
+          status: 'invalid',
+          currentValue: undefined,
+          currentSource: 'default',
+          importedValue: null,
+          cleared: false,
+          error: error.code,
+        })
+      }
+      const counts = { new: 0, changed: 0, unchanged: 0, cleared: 0, invalid: 0 }
+      for (const row of rows) counts[row.status] += 1
+      const changed = counts.new > 0 || counts.changed > 0 || counts.cleared > 0
+      return {
+        mode: normalizedMode,
+        rows,
+        counts,
+        errors: validation.errors.map(error => ({ key: error.key, code: error.code })),
+        values: validation.values,
+        changed,
+        canApply: counts.invalid === 0 && changed,
+      }
+    }
+
+    /**
+     * Build the PUT overrides payload for merge or replace import semantics.
+     * @param {unknown} currentOverrides - current panel overrides.
+     * @param {unknown} importedOverrides - validated imported overrides.
+     * @param {string} [mode] - merge (default) or replace.
+     * @returns {Record<string, unknown>} PUT overrides payload.
+     */
+    function configImportRequest(currentOverrides, importedOverrides, mode) {
+      const current = isPlainObjectValue(currentOverrides) ? currentOverrides : {}
+      const imported = isPlainObjectValue(importedOverrides) ? importedOverrides : {}
+      const payload = {}
+      for (const key of CONFIG_KEYS) {
+        if (Object.hasOwn(imported, key)) {
+          payload[key] = cloneConfigValue(imported[key])
+        } else if (mode === 'replace' && Object.hasOwn(current, key)) {
+          payload[key] = null
+        }
+      }
+      return payload
+    }
+
+    /**
+     * Format one import-preview value compactly for the settings panel.
+     * @param {string} key - config key or unknown key.
+     * @param {unknown} value - canonical value.
+     * @param {Function} t - translator.
+     * @returns {string} display summary.
+     */
+    function formatConfigImportValue(key, value, t) {
+      if (value === undefined) return '—'
+      if (typeof value === 'boolean') {
+        return t(value ? 'settings.import.bool.true' : 'settings.import.bool.false')
+      }
+      let text
+      if (key === 'budgetWarnRatio' && typeof value === 'number' && Number.isFinite(value)) {
+        text = `${formatPercentValue(value)}%`
+      } else if (key === 'holidays' || key === 'makeupWorkdays' || key === 'prices') {
+        try {
+          text = JSON.stringify(value)
+        } catch {
+          text = String(value)
+        }
+      } else if (CONFIG_KEYS.includes(key)) {
+        const formatted = formatSettingValue(key, value)
+        text = typeof formatted === 'string' ? formatted : JSON.stringify(formatted)
+      } else {
+        try {
+          text = JSON.stringify(value)
+        } catch {
+          text = String(value)
+        }
+      }
+      const out = String(text ?? '—')
+      return out.length > 120 ? `${out.slice(0, 117)}…` : out
     }
 
     /**
@@ -3040,6 +3601,13 @@ window.__ModuleLoader__.load({
       saving,
       message,
       hasUnsaved,
+      formDirty,
+      exportCopy,
+      importText,
+      importMode,
+      importPreview,
+      importError,
+      importMessage,
       staleRevision,
       onBack,
       onRetry,
@@ -3052,6 +3620,14 @@ window.__ModuleLoader__.load({
       onFormatPrices,
       onResetAll,
       onSave,
+      onExportCopy,
+      onExportDownload,
+      onImportText,
+      onImportFile,
+      onImportPreview,
+      onImportMode,
+      onImportClear,
+      onImportApply,
       registerField,
     }) {
       const head = h('div', { style: style.settingsHead },
@@ -3081,15 +3657,40 @@ window.__ModuleLoader__.load({
         )
       }
 
-      const conflictVisible = message?.kind === 'conflict' || (staleRevision && hasUnsaved)
+      const conflictVisible = message?.kind === 'conflict'
+        || importMessage?.kind === 'conflict'
+        || (staleRevision && hasUnsaved)
       const hasErrors = Object.keys(errors ?? {}).length > 0
       const hasPendingDates = ['holidays', 'makeupWorkdays'].some(key => (
         String(dateInputs?.[key] ?? '').trim() !== ''
       ))
       const disabled = saving
+      const migrationBlocked = disabled || formDirty === true
       const smallLink = { ...style.linkButton, margin: 0, padding: '2px 4px' }
-      const overrideKeys = Object.keys(config.overrides ?? {}).filter(key => CONFIG_KEYS.includes(key))
+      const overrideKeys = Object.keys(config.overrides ?? {}).filter(key => (
+        CONFIG_KEYS.includes(key)
+        && config.overrides[key] !== null
+        && config.overrides[key] !== undefined
+      ))
       const overrideCount = overrideKeys.length
+      const hasOverrides = overrideCount > 0
+      const importModeValue = importMode === 'replace' ? 'replace' : 'merge'
+      const importFieldLabel = key => CONFIG_KEYS.includes(key) ? t(`settings.field.${key}`) : key
+      const importFieldReason = code => code === 'json'
+        ? t('settings.prices.invalidJson')
+        : t(`settings.error.${normalizeFieldErrorCode(code)}`)
+      const importErrorText = code => {
+        const known = [
+          'empty', 'too-large', 'json', 'format', 'version', 'type',
+          'unknown-key', 'file-type', 'file-read', 'invalid-config',
+          'write-failed', 'invalid-request', 'network', 'generic',
+        ]
+        return t(`settings.import.error.${known.includes(code) ? code : 'generic'}`)
+      }
+      const importErrors = Array.isArray(importPreview?.errors) ? importPreview.errors : []
+      const importConflict = importMessage?.kind === 'conflict'
+      const importDisabled = migrationBlocked || importConflict
+      const exportDisabled = migrationBlocked || importConflict || !hasOverrides
       const renderError = key => {
         if (errors?.[key] === undefined) return null
         const text = errors[key] === 'json'
@@ -3321,6 +3922,201 @@ window.__ModuleLoader__.load({
         : key === 'config'
           ? t('settings.warnings.config')
           : key
+      const importPreviewNode = importPreview === null ? null : h('div', {
+        style: { marginTop: '8px' },
+        role: 'region',
+        'aria-label': t('settings.import.previewTitle'),
+      },
+        h('div', { style: style.settingsLabel }, t('settings.import.previewTitle')),
+        typeof importPreview.exportedAt === 'string' && importPreview.exportedAt !== ''
+          ? h('div', { style: style.settingsHint }, t('settings.import.exportedAt', { time: importPreview.exportedAt }))
+          : null,
+        h('div', { style: style.settingsHint, 'aria-live': 'polite' }, t('settings.import.counts', {
+          new: String(importPreview.counts?.new ?? 0),
+          changed: String(importPreview.counts?.changed ?? 0),
+          unchanged: String(importPreview.counts?.unchanged ?? 0),
+          cleared: String(importPreview.counts?.cleared ?? 0),
+          invalid: String(importPreview.counts?.invalid ?? 0),
+        })),
+        importErrors.length > 0
+          ? h('div', { role: 'alert', 'aria-live': 'polite', style: { ...style.settingsError, marginTop: '4px' } },
+            h('div', { style: { fontWeight: '600' } }, t('settings.import.errorsTitle')),
+            importErrors.map(error => h('div', { key: `${error.key}-${error.code}` },
+              t('settings.import.fieldError', {
+                field: importFieldLabel(error.key),
+                reason: importFieldReason(error.code),
+              }))))
+          : null,
+        importPreview.rows.length > 0
+          ? h('div', { style: style.settingsPreviewList, role: 'list' },
+            importPreview.rows.map(row => {
+              const known = CONFIG_KEYS.includes(row.key)
+              return h('div', { key: row.key, role: 'listitem', style: style.settingsPreviewRow },
+                h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '6px' } },
+                  h('span', { style: style.settingsPriceName }, importFieldLabel(row.key)),
+                  h('span', { style: row.status === 'invalid' ? style.settingsError : style.muted },
+                    t(`settings.import.status.${row.status}`)),
+                ),
+                known && row.currentValue !== undefined
+                  ? h('div', { style: style.muted }, t('settings.import.current', {
+                    value: formatConfigImportValue(row.key, row.currentValue, t),
+                    source: t(`settings.source.${row.currentSource}`),
+                  }))
+                  : null,
+                row.status === 'invalid'
+                  ? h('div', { style: style.settingsError }, importFieldReason(row.error))
+                  : row.status === 'cleared'
+                    ? h('div', { style: style.muted }, t('settings.import.cleared'))
+                    : h('div', { style: style.muted }, t('settings.import.imported', {
+                      value: formatConfigImportValue(row.key, row.importedValue, t),
+                    })),
+              )
+            }))
+          : null,
+        importErrors.length === 0 && importPreview.changed !== true
+          ? h('div', { style: style.settingsHint }, t('settings.import.noChanges'))
+          : null,
+      )
+      const importMessageNode = importMessage === null
+        ? null
+        : importMessage.kind === 'done'
+          ? h('div', { role: 'status', 'aria-live': 'polite', style: style.settingsSuccess },
+            importMessage.historyRebuild === true
+              ? t('settings.import.doneRebuild')
+              : t('settings.import.done'))
+          : importMessage.kind === 'conflict'
+            ? h('div', { role: 'status', style: style.settingsBanner }, t('settings.import.conflict'))
+            : importMessage.kind === 'error'
+              ? h('div', { role: 'alert', 'aria-live': 'polite', style: { ...style.muted, ...style.error, marginTop: '4px' } },
+                importErrorText(importMessage.code))
+              : null
+      const importInputEmpty = (importText ?? '') === ''
+        && importPreview === null
+        && importError === null
+        && importMessage === null
+      const migrationSection = h('div', {
+        style: style.settingsSection,
+        role: 'group',
+        'aria-label': t('settings.section.migration'),
+      },
+        h('div', { style: { ...style.settingsSectionTitle, marginTop: 0, paddingTop: 0, borderTop: 'none' } },
+          t('settings.section.migration')),
+        h('div', { style: style.settingsHint }, t('settings.migration.hint')),
+        formDirty === true
+          ? h('div', { style: { ...style.settingsHint, ...style.warn } }, t('settings.migration.blocked'))
+          : null,
+        h('div', { style: { ...style.settingsLabel, marginTop: '8px' } }, t('settings.export.title')),
+        h('div', { style: { ...style.settingsControlRow, flexWrap: 'wrap' } },
+          h('button', {
+            type: 'button',
+            style: { ...smallLink, ...(exportDisabled ? style.linkButtonBusy : null) },
+            disabled: exportDisabled,
+            onClick: onExportCopy,
+          }, t('settings.export.copy')),
+          h('button', {
+            type: 'button',
+            style: { ...smallLink, ...(exportDisabled ? style.linkButtonBusy : null) },
+            disabled: exportDisabled,
+            onClick: onExportDownload,
+          }, t('settings.export.download')),
+        ),
+        !hasOverrides
+          ? h('div', { style: style.settingsHint }, t('settings.export.empty'))
+          : null,
+        exportCopy === 'done' || exportCopy === 'error'
+          ? h('div', {
+            role: 'status',
+            'aria-live': 'polite',
+            style: { ...style.settingsHint, ...(exportCopy === 'error' ? style.error : null) },
+          }, t(exportCopy === 'done' ? 'settings.export.copied' : 'settings.export.copyFailed'))
+          : null,
+        h('div', { style: { ...style.settingsLabel, marginTop: '12px' } }, t('settings.import.title')),
+        h('label', {
+          htmlFor: 'today-spend-setting-import-file',
+          style: { ...style.settingsLabel, display: 'block', fontWeight: '400' },
+        }, t('settings.import.file')),
+        h('input', {
+          id: 'today-spend-setting-import-file',
+          type: 'file',
+          accept: '.json,application/json,text/plain',
+          disabled: importDisabled,
+          style: { display: 'block', marginTop: '3px', maxWidth: '100%', fontSize: '11px' },
+          onChange: event => { onImportFile(event) },
+        }),
+        h('div', { style: style.settingsHint }, t('settings.import.fileHint')),
+        h('label', {
+          htmlFor: 'today-spend-setting-import-text',
+          style: { ...style.settingsLabel, display: 'block', marginTop: '8px' },
+        }, t('settings.import.text')),
+        h('textarea', {
+          id: 'today-spend-setting-import-text',
+          value: importText ?? '',
+          rows: 6,
+          spellCheck: false,
+          placeholder: t('settings.import.textPlaceholder'),
+          disabled: importDisabled,
+          style: style.settingsTextarea,
+          onChange: event => { onImportText(event.target.value) },
+        }),
+        h('div', {
+          role: 'radiogroup',
+          'aria-label': t('settings.import.mode'),
+          style: { marginTop: '8px' },
+        },
+          h('div', { style: style.settingsLabel }, t('settings.import.mode')),
+          ['merge', 'replace'].map(mode => h('label', {
+            key: mode,
+            style: { display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px', fontSize: '12px' },
+          },
+            h('input', {
+              type: 'radio',
+              name: 'today-spend-import-mode',
+              value: mode,
+              checked: importModeValue === mode,
+              disabled: importDisabled,
+              onChange: () => { onImportMode(mode) },
+            }),
+            t(`settings.import.mode.${mode}`),
+          )),
+        ),
+        h('div', { style: { ...style.settingsControlRow, flexWrap: 'wrap', marginTop: '8px' } },
+          h('button', {
+            type: 'button',
+            style: { ...smallLink, ...(importDisabled ? style.linkButtonBusy : null) },
+            disabled: importDisabled,
+            onClick: onImportPreview,
+          }, t('settings.import.preview')),
+          h('button', {
+            type: 'button',
+            style: {
+              ...smallLink,
+              ...(importDisabled || importInputEmpty ? style.linkButtonBusy : null),
+            },
+            disabled: importDisabled || importInputEmpty,
+            onClick: onImportClear,
+          }, t('settings.import.clear')),
+        ),
+        importError !== null && importError !== undefined
+          ? h('div', { role: 'alert', 'aria-live': 'polite', style: style.settingsError },
+            importErrorText(importError))
+          : null,
+        importPreviewNode,
+        h('div', { style: { ...style.settingsControlRow, marginTop: '8px' } },
+          h('button', {
+            type: 'button',
+            style: {
+              ...style.settingsSave,
+              ...((importDisabled || importPreview === null || importPreview.canApply !== true)
+                ? style.settingsSaveDisabled
+                : null),
+            },
+            disabled: importDisabled || importPreview === null || importPreview.canApply !== true,
+            'aria-busy': disabled && importPreview !== null ? true : undefined,
+            onClick: onImportApply,
+          }, t('settings.import.apply')),
+        ),
+        importMessageNode,
+      )
 
       return h('div', { style: style.settings },
         head,
@@ -3384,6 +4180,7 @@ window.__ModuleLoader__.load({
           h('div', { style: style.settingsHint }, t('settings.resetAllHint', { count: String(overrideCount) })),
         ),
         h('div', { style: style.settingsNote }, t('settings.restoreNote')),
+        migrationSection,
         message?.kind === 'saved' || message?.kind === 'reset'
           ? h('div', { role: 'status', 'aria-live': 'polite', style: style.settingsSuccess },
             message.kind === 'reset'
@@ -3406,9 +4203,9 @@ window.__ModuleLoader__.load({
             type: 'button',
             style: {
               ...style.settingsSave,
-              ...(disabled || !hasUnsaved || hasErrors || hasPendingDates ? style.settingsSaveDisabled : null),
+              ...(disabled || !formDirty || hasErrors || hasPendingDates ? style.settingsSaveDisabled : null),
             },
-            disabled: disabled || !hasUnsaved || hasErrors || hasPendingDates,
+            disabled: disabled || !formDirty || hasErrors || hasPendingDates,
             'aria-busy': saving,
             onClick: onSave,
           }, saving ? t('settings.saving') : t('settings.save')),
@@ -3455,6 +4252,13 @@ window.__ModuleLoader__.load({
       const [settingsMessage, setSettingsMessage] = React.useState(null)
       const [settingsDateInputs, setSettingsDateInputs] = React.useState({})
       const [settingsDateErrors, setSettingsDateErrors] = React.useState({})
+      const [settingsImportText, setSettingsImportText] = React.useState('')
+      const [settingsImportPreview, setSettingsImportPreview] = React.useState(null)
+      const [settingsImportError, setSettingsImportError] = React.useState(null)
+      const [settingsImportMode, setSettingsImportMode] = React.useState('merge')
+      const [settingsImportMessage, setSettingsImportMessage] = React.useState(null)
+      const [settingsExportAt, setSettingsExportAt] = React.useState(() => new Date().toISOString())
+      const [settingsExportCopy, setSettingsExportCopy] = React.useState('idle')
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
       const cardRef = React.useRef(null)
@@ -3468,6 +4272,7 @@ window.__ModuleLoader__.load({
       const settingsMountedRef = React.useRef(true)
       const settingsAutoReloadRef = React.useRef(null)
       const settingsFocusRef = React.useRef({})
+      const settingsFileSeqRef = React.useRef(0)
 
       React.useEffect(() => {
         const controller = new AbortController()
@@ -3645,7 +4450,10 @@ window.__ModuleLoader__.load({
       const settingsPendingDateKeys = settingsOpen
         ? ['holidays', 'makeupWorkdays'].filter(key => String(settingsDateInputs?.[key] ?? '').trim() !== '')
         : []
-      const settingsHasUnsaved = settingsDirtyKeys.length > 0 || settingsPendingDateKeys.length > 0
+      const settingsFormDirty = settingsDirtyKeys.length > 0 || settingsPendingDateKeys.length > 0
+      const settingsImportDraftActive = settingsOpen
+        && (String(settingsImportText ?? '').trim() !== '' || settingsImportPreview !== null)
+      const settingsHasUnsaved = settingsFormDirty || settingsImportDraftActive
       const settingsStaleRevision = settingsOpen
         && configData !== null
         && (value?.configRevision ?? 0) > configData.revision
@@ -3790,6 +4598,7 @@ window.__ModuleLoader__.load({
         return () => {
           settingsMountedRef.current = false
           settingsSeqRef.current += 1
+          settingsFileSeqRef.current += 1
           try {
             settingsAbortRef.current?.abort?.()
           } catch {
@@ -4002,6 +4811,17 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const resetSettingsMigrationState = () => {
+        settingsFileSeqRef.current += 1
+        setSettingsImportText('')
+        setSettingsImportPreview(null)
+        setSettingsImportError(null)
+        setSettingsImportMode('merge')
+        setSettingsImportMessage(null)
+        setSettingsExportCopy('idle')
+        setSettingsExportAt(new Date().toISOString())
+      }
+
       const applyLoadedConfig = payload => {
         setConfigData(payload)
         setSettingsDraft(draftFromConfig(payload))
@@ -4010,6 +4830,11 @@ window.__ModuleLoader__.load({
         setSettingsDateInputs({})
         setSettingsDateErrors({})
         setSettingsLoad({ status: 'ready' })
+        setSettingsExportAt(new Date().toISOString())
+        setSettingsExportCopy('idle')
+        setSettingsImportPreview(null)
+        setSettingsImportError(null)
+        setSettingsImportMessage(null)
       }
 
       const loadConfig = async () => {
@@ -4057,6 +4882,7 @@ window.__ModuleLoader__.load({
         setSettingsDateInputs({})
         setSettingsDateErrors({})
         setSettingsLoad({ status: 'idle' })
+        resetSettingsMigrationState()
         if (alsoCloseCard) setOpen(false)
         return true
       }
@@ -4107,6 +4933,7 @@ window.__ModuleLoader__.load({
         setSettingsDateInputs({})
         setSettingsDateErrors({})
         setSettingsOpen(true)
+        resetSettingsMigrationState()
         void loadConfig()
       }
 
@@ -4217,6 +5044,310 @@ window.__ModuleLoader__.load({
         clearSettingDateError(key)
       }
 
+      const configOverridesForExport = () => {
+        if (configData === null) return null
+        const overrides = configData.overrides ?? {}
+        const hasAny = Object.keys(overrides).some(key => (
+          CONFIG_KEYS.includes(key) && overrides[key] !== null && overrides[key] !== undefined
+        ))
+        return hasAny ? overrides : null
+      }
+
+      const configPackageText = () => {
+        const overrides = configOverridesForExport()
+        if (overrides === null) return null
+        return JSON.stringify(buildConfigPackage(overrides, settingsExportAt), null, 2)
+      }
+
+      const copyConfigPackage = async () => {
+        if (settingsSaving || settingsFormDirty || settingsImportMessage?.kind === 'conflict' || configData === null) return
+        const text = configPackageText()
+        if (text === null) return
+        try {
+          await copyText(text)
+          if (!settingsMountedRef.current) return
+          setSettingsExportCopy('done')
+        } catch {
+          if (!settingsMountedRef.current) return
+          setSettingsExportCopy('error')
+        }
+        window.setTimeout(() => {
+          if (settingsMountedRef.current) setSettingsExportCopy('idle')
+        }, 2000)
+      }
+
+      const downloadConfigPackage = () => {
+        if (settingsSaving || settingsFormDirty || settingsImportMessage?.kind === 'conflict' || configData === null) return
+        const text = configPackageText()
+        if (text === null) return
+        downloadText(
+          configExportFileName(Date.parse(settingsExportAt)),
+          text,
+          'application/json;charset=utf-8',
+        )
+      }
+
+      const changeImportText = value => {
+        if (settingsSaving || settingsFormDirty || settingsImportMessage?.kind === 'conflict') return
+        settingsFileSeqRef.current += 1
+        setSettingsImportText(typeof value === 'string' ? value : '')
+        setSettingsImportPreview(null)
+        setSettingsImportError(null)
+        setSettingsImportMessage(null)
+      }
+
+      const changeImportMode = mode => {
+        if (settingsSaving || settingsFormDirty || settingsImportMessage?.kind === 'conflict') return
+        const nextMode = mode === 'replace' ? 'replace' : 'merge'
+        setSettingsImportMode(nextMode)
+        setSettingsImportMessage(null)
+        if (settingsImportPreview === null || configData === null) return
+        setSettingsImportPreview(previous => {
+          if (previous === null) return previous
+          const diff = diffConfigImport(configData, previous.rawOverrides, nextMode)
+          return {
+            ...diff,
+            rawOverrides: previous.rawOverrides,
+            exportedAt: previous.exportedAt,
+          }
+        })
+      }
+
+      const previewConfigImport = () => {
+        if (settingsSaving || settingsFormDirty || settingsImportMessage?.kind === 'conflict' || configData === null) return
+        const parsed = parseConfigPackage(settingsImportText ?? '')
+        setSettingsImportMessage(null)
+        if (!parsed.ok) {
+          setSettingsImportPreview(null)
+          setSettingsImportError(parsed.error)
+          return
+        }
+        setSettingsImportError(null)
+        const diff = diffConfigImport(configData, parsed.overrides, settingsImportMode)
+        setSettingsImportPreview({
+          ...diff,
+          rawOverrides: parsed.overrides,
+          exportedAt: parsed.exportedAt,
+        })
+      }
+
+      const clearConfigImport = () => {
+        if (settingsSaving || settingsFormDirty || settingsImportMessage?.kind === 'conflict') return
+        settingsFileSeqRef.current += 1
+        setSettingsImportText('')
+        setSettingsImportPreview(null)
+        setSettingsImportError(null)
+        setSettingsImportMessage(null)
+      }
+
+      const importConfigFile = async event => {
+        if (settingsSaving || settingsFormDirty || settingsImportMessage?.kind === 'conflict' || configData === null) return
+        const target = event?.target
+        const file = target?.files?.[0]
+        if (file === undefined || file === null) return
+        try {
+          if (target !== undefined && target !== null) target.value = ''
+        } catch {
+          // Some stubs expose a read-only value property.
+        }
+        if (typeof file.size === 'number' && file.size > MAX_CONFIG_PACKAGE_BYTES) {
+          setSettingsImportText('')
+          setSettingsImportPreview(null)
+          setSettingsImportError('too-large')
+          setSettingsImportMessage(null)
+          return
+        }
+        const name = typeof file.name === 'string' ? file.name : ''
+        const type = typeof file.type === 'string' ? file.type : ''
+        const isText = type === ''
+          || type === 'application/json'
+          || type.startsWith('text/')
+          || /\.json$/i.test(name)
+        if (!isText) {
+          setSettingsImportText('')
+          setSettingsImportPreview(null)
+          setSettingsImportError('file-type')
+          setSettingsImportMessage(null)
+          return
+        }
+        const seq = ++settingsFileSeqRef.current
+        try {
+          let text
+          if (typeof file.text === 'function') {
+            text = await file.text()
+          } else if (typeof FileReader === 'function') {
+            text = await new Promise((resolve, reject) => {
+              const reader = new FileReader()
+              reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : String(reader.result ?? ''))
+              reader.onerror = () => reject(reader.error ?? new Error('read failed'))
+              reader.readAsText(file)
+            })
+          } else {
+            throw new Error('reader unavailable')
+          }
+          if (!settingsMountedRef.current || settingsFileSeqRef.current !== seq) return
+          if (typeof text !== 'string') throw new Error('not text')
+          if (text.trim() === '') {
+            setSettingsImportText('')
+            setSettingsImportPreview(null)
+            setSettingsImportError('empty')
+            setSettingsImportMessage(null)
+            return
+          }
+          if (utf8ByteLength(text) > MAX_CONFIG_PACKAGE_BYTES) {
+            setSettingsImportText('')
+            setSettingsImportPreview(null)
+            setSettingsImportError('too-large')
+            setSettingsImportMessage(null)
+            return
+          }
+          setSettingsImportText(text)
+          setSettingsImportPreview(null)
+          setSettingsImportError(null)
+          setSettingsImportMessage(null)
+        } catch {
+          if (!settingsMountedRef.current || settingsFileSeqRef.current !== seq) return
+          setSettingsImportText('')
+          setSettingsImportPreview(null)
+          setSettingsImportError('file-read')
+          setSettingsImportMessage(null)
+        }
+      }
+
+      const applyConfigImport = async () => {
+        if (settingsSaving || settingsFormDirty || settingsImportMessage?.kind === 'conflict') return
+        if (configData === null || settingsImportPreview === null) return
+        if (settingsImportPreview.canApply !== true) return
+        if (settingsImportPreview.mode === 'replace') {
+          const cleared = settingsImportPreview.rows.filter(row => row.status === 'cleared')
+          const fields = cleared.length === 0
+            ? '—'
+            : cleared.map(row => CONFIG_KEYS.includes(row.key)
+              ? t(`settings.field.${row.key}`)
+              : row.key).join(', ')
+          const message = t('settings.import.confirmReplace', {
+            count: String(cleared.length),
+            fields,
+          })
+          if (typeof window.confirm === 'function' && window.confirm(message) !== true) return
+        }
+        const requestOverrides = configImportRequest(
+          configData.overrides ?? {},
+          settingsImportPreview.values ?? {},
+          settingsImportPreview.mode,
+        )
+        if (Object.keys(requestOverrides).length === 0) return
+        const previousHistoryDays = configData.effective?.historyDays
+        const snapshotRevisionBeforeSave = value?.configRevision ?? 0
+        const { seq, signal } = startSettingsRequest()
+        setSettingsSaving(true)
+        setSettingsMessage(null)
+        setSettingsImportMessage(null)
+        settingsAutoReloadRef.current = snapshotRevisionBeforeSave
+        try {
+          const result = await saveConfig(configData.revision, requestOverrides, signal)
+          if (!settingsMountedRef.current || settingsSeqRef.current !== seq) return
+          if (result.ok === true) {
+            const nextHistoryDays = result.value.effective?.historyDays
+            setConfigData(result.value)
+            setSettingsDraft(draftFromConfig(result.value))
+            setSettingsErrors({})
+            setSettingsClears({})
+            setSettingsDateInputs({})
+            setSettingsDateErrors({})
+            setSettingsLoad({ status: 'ready' })
+            setSettingsDateErrors({})
+            setSettingsExportAt(new Date().toISOString())
+            setSettingsExportCopy('idle')
+            setSettingsImportText('')
+            setSettingsImportMode('merge')
+            setSettingsImportPreview(null)
+            setSettingsImportError(null)
+            setSettingsMessage(null)
+            setSettingsImportMessage({
+              kind: 'done',
+              historyRebuild: Number(nextHistoryDays) > Number(previousHistoryDays),
+            })
+            setAttempt(current => current + 1)
+            return
+          }
+          if (result.aborted === true) return
+          if (result.error === 'invalid-config') {
+            const mapped = new Map()
+            for (const field of result.fields ?? []) {
+              if (!CONFIG_KEYS.includes(field.key)) continue
+              if (!mapped.has(field.key)) mapped.set(field.key, normalizeFieldErrorCode(field.code))
+            }
+            setSettingsImportPreview(previous => {
+              if (previous === null) return previous
+              const rows = previous.rows.map(row => mapped.has(row.key)
+                ? {
+                  ...row,
+                  status: 'invalid',
+                  importedValue: null,
+                  cleared: false,
+                  error: mapped.get(row.key),
+                }
+                : row)
+              const existing = new Set(rows.map(row => row.key))
+              const effective = isPlainObjectValue(configData.effective) ? configData.effective : {}
+              const defaults = isPlainObjectValue(configData.defaults) ? configData.defaults : {}
+              const overrides = isPlainObjectValue(configData.overrides) ? configData.overrides : {}
+              const sources = isPlainObjectValue(configData.sources) ? configData.sources : {}
+              for (const [key, code] of mapped.entries()) {
+                if (existing.has(key)) continue
+                rows.push({
+                  key,
+                  status: 'invalid',
+                  currentValue: Object.hasOwn(effective, key) ? effective[key] : defaults[key],
+                  currentSource: typeof sources[key] === 'string'
+                    ? sources[key]
+                    : (Object.hasOwn(overrides, key) ? 'settings' : 'default'),
+                  importedValue: null,
+                  cleared: false,
+                  error: code,
+                })
+              }
+              const counts = { new: 0, changed: 0, unchanged: 0, cleared: 0, invalid: 0 }
+              for (const row of rows) counts[row.status] += 1
+              const errors = rows
+                .filter(row => row.status === 'invalid')
+                .map(row => ({ key: row.key, code: row.error ?? 'generic' }))
+              const changed = counts.new > 0 || counts.changed > 0 || counts.cleared > 0
+              return { ...previous, rows, counts, errors, changed, canApply: false }
+            })
+            setSettingsImportMessage({ kind: 'error', code: 'invalid-config' })
+            return
+          }
+          if (result.error === 'revision-conflict' || result.error === 'external-change') {
+            setSettingsImportPreview(previous => previous === null ? previous : { ...previous, canApply: false })
+            setSettingsImportMessage({ kind: 'conflict', code: result.error, revision: result.revision })
+            return
+          }
+          if (result.error === 'write-failed') {
+            setSettingsImportMessage({ kind: 'error', code: 'write-failed' })
+            return
+          }
+          if (result.error === 'invalid-request') {
+            setSettingsImportMessage({ kind: 'error', code: 'invalid-request' })
+            return
+          }
+          if (result.error === 'network') {
+            setSettingsImportMessage({ kind: 'error', code: 'network' })
+            return
+          }
+          setSettingsImportMessage({ kind: 'error', code: 'generic' })
+        } catch {
+          if (settingsMountedRef.current && settingsSeqRef.current === seq) {
+            setSettingsImportMessage({ kind: 'error', code: 'generic' })
+          }
+        } finally {
+          if (settingsMountedRef.current && settingsSeqRef.current === seq) {
+            setSettingsSaving(false)
+          }
+        }
+      }
+
       const sendSettingsPatch = async (patch, previousHistoryDays, options = {}) => {
         const snapshotRevisionBeforeSave = value?.configRevision ?? 0
         const { seq, signal } = startSettingsRequest()
@@ -4235,6 +5366,11 @@ window.__ModuleLoader__.load({
             setSettingsDateInputs({})
             setSettingsDateErrors({})
             setSettingsLoad({ status: 'ready' })
+            setSettingsExportAt(new Date().toISOString())
+            setSettingsExportCopy('idle')
+            setSettingsImportPreview(null)
+            setSettingsImportError(null)
+            setSettingsImportMessage(null)
             setSettingsMessage({
               kind: options.reset === true ? 'reset' : 'saved',
               historyRebuild: Number(nextHistoryDays) > Number(previousHistoryDays),
@@ -4594,6 +5730,13 @@ window.__ModuleLoader__.load({
                 saving: settingsSaving,
                 message: settingsMessage,
                 hasUnsaved: settingsHasUnsaved,
+                formDirty: settingsFormDirty,
+                exportCopy: settingsExportCopy,
+                importText: settingsImportText,
+                importMode: settingsImportMode,
+                importPreview: settingsImportPreview,
+                importError: settingsImportError,
+                importMessage: settingsImportMessage,
                 staleRevision: settingsStaleRevision,
                 onBack: () => { closeSettingsIfAllowed(false) },
                 onRetry: () => { void loadConfig() },
@@ -4606,6 +5749,14 @@ window.__ModuleLoader__.load({
                 onFormatPrices: formatSettingPrices,
                 onResetAll: () => { void resetAllSettings() },
                 onSave: () => { void submitSettings() },
+                onExportCopy: () => { void copyConfigPackage() },
+                onExportDownload: downloadConfigPackage,
+                onImportText: changeImportText,
+                onImportFile: event => { void importConfigFile(event) },
+                onImportPreview: previewConfigImport,
+                onImportMode: changeImportMode,
+                onImportClear: clearConfigImport,
+                onImportApply: () => { void applyConfigImport() },
                 registerField: (key, node) => {
                   settingsFocusRef.current[key] = node
                 },

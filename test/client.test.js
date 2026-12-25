@@ -102,7 +102,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage, navigator, document } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, money, notificationFor, notificationsFor, forecastNotificationsFor, anomalyFor, normalizeAlerts, thresholdPercent, median, monthCutoff, pruneNotified, parseClockMinutes, inQuietHours, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice, normalizeSnapshot, normalizeFieldErrorCode, isCalendarDateText, parseSettingNumber, formatPercentValue, validateSettingDraft, formatSettingValue, draftFromConfig, dirtyConfigKeys, normalizeConfigPayload, readConfig, saveConfig }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, money, notificationFor, notificationsFor, forecastNotificationsFor, anomalyFor, normalizeAlerts, thresholdPercent, median, monthCutoff, pruneNotified, parseClockMinutes, inQuietHours, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice, normalizeSnapshot, normalizeFieldErrorCode, isCalendarDateText, parseSettingNumber, formatPercentValue, validateSettingDraft, formatSettingValue, draftFromConfig, dirtyConfigKeys, validateConfigOverrides, buildConfigPackage, parseConfigPackage, diffConfigImport, configImportRequest, configExportFileName, normalizeConfigPayload, readConfig, saveConfig }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -4339,3 +4339,608 @@ test('footer actions share secondary button styling and reminder status stays a 
     null,
   )
 })
+const plain = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+
+const ALL_CONFIG_KEYS = [
+  'dailyBudgetCNY',
+  'monthlyBudgetCNY',
+  'historyDays',
+  'peakMultiplier',
+  'holidayCalendar',
+  'holidays',
+  'makeupWorkdays',
+  'prices',
+  'budgetWarnRatio',
+  'anomalyAlerts',
+  'anomalyMultiplier',
+  'anomalyMinCNY',
+  'anomalyLookbackDays',
+  'forecastAlerts',
+  'quietHoursEnabled',
+  'quietHoursStart',
+  'quietHoursEnd',
+]
+
+test('config package builder is stable, portable, and clones overrides', () => {
+  const { buildConfigPackage } = helperClient()
+  const source = {
+    historyDays: 40,
+    dailyBudgetCNY: 8,
+    prices: { 'deepseek-flash': { output: 4, cacheHit: 0.02 } },
+    holidays: ['2026-10-02', '2026-10-01'],
+    unknown: 'ignored',
+    monthlyBudgetCNY: null,
+  }
+  const pkg = buildConfigPackage(source, '2026-12-25T08:00:00.000Z')
+  assert.deepEqual(Object.keys(pkg), ['format', 'formatVersion', 'exportedAt', 'overrides'])
+  assert.equal(pkg.format, 'dsh-today-spend-config')
+  assert.equal(pkg.formatVersion, 1)
+  assert.equal(pkg.exportedAt, '2026-12-25T08:00:00.000Z')
+  assert.deepEqual(Object.keys(pkg.overrides), ['dailyBudgetCNY', 'historyDays', 'holidays', 'prices'])
+  assert.equal(pkg.overrides.unknown, undefined)
+  assert.equal(pkg.overrides.monthlyBudgetCNY, undefined)
+  assert.deepEqual(plain(pkg.overrides.prices), { 'deepseek-flash': { output: 4, cacheHit: 0.02 } })
+  assert.notEqual(pkg.overrides.prices, source.prices)
+  assert.notEqual(pkg.overrides.holidays, source.holidays)
+  pkg.overrides.prices['deepseek-flash'].output = 99
+  pkg.overrides.holidays.push('2026-10-03')
+  assert.equal(source.prices['deepseek-flash'].output, 4)
+  assert.deepEqual(plain(source.holidays), ['2026-10-02', '2026-10-01'])
+
+  const empty = buildConfigPackage({})
+  assert.deepEqual(plain(empty.overrides), {})
+  assert.equal(typeof empty.exportedAt, 'string')
+  assert.ok(Number.isFinite(Date.parse(empty.exportedAt)))
+  assert.deepEqual(plain(buildConfigPackage(null)), {
+    format: 'dsh-today-spend-config',
+    formatVersion: 1,
+    exportedAt: buildConfigPackage(null).exportedAt,
+    overrides: {},
+  })
+})
+
+test('config package parser enforces shape, version, top-level keys, and 64 KiB limit', () => {
+  const { parseConfigPackage } = helperClient()
+  const body = {
+    format: 'dsh-today-spend-config',
+    formatVersion: 1,
+    exportedAt: '2026-12-25T08:00:00.000Z',
+    overrides: { dailyBudgetCNY: 8, historyDays: 40 },
+  }
+  const parsed = parseConfigPackage(JSON.stringify(body))
+  assert.equal(parsed.ok, true)
+  assert.deepEqual(plain(parsed.overrides), body.overrides)
+  assert.equal(parsed.exportedAt, body.exportedAt)
+
+  const minimal = parseConfigPackage('{"format":"dsh-today-spend-config","formatVersion":1,"overrides":{}}')
+  assert.equal(minimal.ok, true)
+  assert.deepEqual(plain(minimal.overrides), {})
+  assert.equal(Object.hasOwn(minimal, 'exportedAt'), false)
+
+  assert.equal(parseConfigPackage('').error, 'empty')
+  assert.equal(parseConfigPackage('   \n\t').error, 'empty')
+  assert.equal(parseConfigPackage(null).error, 'type')
+  assert.equal(parseConfigPackage('{').error, 'json')
+  assert.equal(parseConfigPackage('[]').error, 'type')
+  assert.equal(parseConfigPackage('null').error, 'type')
+  assert.equal(parseConfigPackage('"text"').error, 'type')
+  assert.equal(parseConfigPackage(JSON.stringify({ ...body, extra: 1 })).error, 'unknown-key')
+  assert.equal(parseConfigPackage(JSON.stringify({ ...body, extra: 1 })).key, 'extra')
+  assert.equal(parseConfigPackage('{"__proto__":{},"format":"dsh-today-spend-config","formatVersion":1,"overrides":{}}').error, 'unknown-key')
+  assert.equal(parseConfigPackage(JSON.stringify({ ...body, format: 'other' })).error, 'format')
+  assert.equal(parseConfigPackage(JSON.stringify({ formatVersion: 1, overrides: {} })).error, 'format')
+  assert.equal(parseConfigPackage(JSON.stringify({ ...body, formatVersion: 2 })).error, 'version')
+  assert.equal(parseConfigPackage(JSON.stringify({ ...body, formatVersion: '1' })).error, 'type')
+  assert.equal(parseConfigPackage(JSON.stringify({ format: body.format, formatVersion: 1, overrides: {} })).ok, true)
+  assert.equal(parseConfigPackage(JSON.stringify({ ...body, exportedAt: 123 })).error, 'type')
+  assert.equal(parseConfigPackage(JSON.stringify({ format: body.format, formatVersion: 1 })).error, 'type')
+  assert.equal(parseConfigPackage(JSON.stringify({ ...body, overrides: null })).error, 'type')
+  assert.equal(parseConfigPackage(JSON.stringify({ ...body, overrides: [] })).error, 'type')
+
+  const base = JSON.stringify({ ...body, overrides: {} })
+  const exactLimit = base + ' '.repeat(64 * 1024 - base.length)
+  assert.equal(parseConfigPackage(exactLimit).ok, true, 'exact 64 KiB is accepted')
+  assert.equal(parseConfigPackage(`${exactLimit} `).error, 'too-large')
+  const multibyte = JSON.stringify({ ...body, overrides: { dailyBudgetCNY: 8, unknown: '界'.repeat(22000) } })
+  assert.ok(multibyte.length < 64 * 1024, 'below limit by code units')
+  assert.equal(parseConfigPackage(multibyte).error, 'too-large')
+})
+
+test('config override validation mirrors Host strict rules and canonicalization', () => {
+  const { validateConfigOverrides } = helperClient()
+  const valid = validateConfigOverrides({
+    dailyBudgetCNY: -0,
+    monthlyBudgetCNY: 100,
+    historyDays: 60,
+    peakMultiplier: 1.5,
+    holidayCalendar: false,
+    holidays: ['2026-10-02', '2026-10-01', '2026-10-01'],
+    makeupWorkdays: ['2026-10-10'],
+    prices: { 'deepseek-flash': { output: 4, cacheHit: -0 } },
+    budgetWarnRatio: 0.75,
+    anomalyAlerts: false,
+    anomalyMultiplier: 2,
+    anomalyMinCNY: 0,
+    anomalyLookbackDays: 5,
+    forecastAlerts: true,
+    quietHoursEnabled: true,
+    quietHoursStart: '23:00',
+    quietHoursEnd: '07:00',
+  })
+  assert.equal(valid.ok, true)
+  assert.deepEqual(plain(valid.errors), [])
+  assert.deepEqual(Object.keys(valid.values), ALL_CONFIG_KEYS)
+  assert.ok(Object.is(valid.values.dailyBudgetCNY, 0))
+  assert.ok(Object.is(valid.values.prices['deepseek-flash'].cacheHit, 0))
+  assert.deepEqual(plain(valid.values.holidays), ['2026-10-01', '2026-10-02'])
+  assert.deepEqual(plain(valid.values.prices), { 'deepseek-flash': { output: 4, cacheHit: 0 } })
+
+  const invalid = validateConfigOverrides({
+    dailyBudgetCNY: null,
+    monthlyBudgetCNY: '5',
+    historyDays: 30,
+    peakMultiplier: 0,
+    holidayCalendar: 1,
+    holidays: ['2026-02-30'],
+    makeupWorkdays: Array.from({ length: 1001 }, () => '2026-10-10'),
+    prices: [],
+    budgetWarnRatio: 1,
+    anomalyAlerts: 'true',
+    anomalyMultiplier: 1,
+    anomalyMinCNY: -1,
+    anomalyLookbackDays: 2.5,
+    forecastAlerts: 0,
+    quietHoursEnabled: 'yes',
+    quietHoursStart: '24:00',
+    quietHoursEnd: '8:00',
+    unknownKey: 1,
+  })
+  assert.equal(invalid.ok, false)
+  const codeOf = key => invalid.errors.find(item => item.key === key)?.code
+  assert.equal(codeOf('dailyBudgetCNY'), 'type')
+  assert.equal(codeOf('monthlyBudgetCNY'), 'type')
+  assert.equal(codeOf('historyDays'), 'range')
+  assert.equal(codeOf('peakMultiplier'), 'range')
+  assert.equal(codeOf('holidayCalendar'), 'type')
+  assert.equal(codeOf('holidays'), 'format')
+  assert.equal(codeOf('makeupWorkdays'), 'too-many')
+  assert.equal(codeOf('prices'), 'type')
+  assert.equal(codeOf('budgetWarnRatio'), 'range')
+  assert.equal(codeOf('anomalyAlerts'), 'type')
+  assert.equal(codeOf('anomalyMultiplier'), 'range')
+  assert.equal(codeOf('anomalyMinCNY'), 'range')
+  assert.equal(codeOf('anomalyLookbackDays'), 'integer')
+  assert.equal(codeOf('forecastAlerts'), 'type')
+  assert.equal(codeOf('quietHoursEnabled'), 'type')
+  assert.equal(codeOf('quietHoursStart'), 'format')
+  assert.equal(codeOf('quietHoursEnd'), 'format')
+  assert.equal(codeOf('unknownKey'), 'unknown-key')
+  assert.deepEqual(plain(invalid.values), {})
+
+  assert.equal(validateConfigOverrides({ historyDays: 35.5 }).errors[0].code, 'integer')
+  assert.equal(validateConfigOverrides({ historyDays: 366 }).errors[0].code, 'range')
+  assert.equal(validateConfigOverrides({ budgetWarnRatio: 0 }).errors[0].code, 'range')
+  assert.equal(validateConfigOverrides({ peakMultiplier: -1 }).errors[0].code, 'range')
+  assert.equal(validateConfigOverrides({ anomalyLookbackDays: 31 }).errors[0].code, 'range')
+  assert.equal(validateConfigOverrides({ dailyBudgetCNY: Infinity }).errors[0].code, 'type')
+  assert.equal(validateConfigOverrides({ dailyBudgetCNY: NaN }).errors[0].code, 'type')
+  assert.equal(validateConfigOverrides({ holidays: '2026-10-01' }).errors[0].code, 'type')
+  assert.equal(validateConfigOverrides({ prices: null }).errors[0].code, 'type')
+  assert.equal(validateConfigOverrides({ prices: '{}' }).errors[0].code, 'type')
+  assert.equal(validateConfigOverrides({ prices: { m: [] } }).errors[0].code, 'type')
+  assert.equal(validateConfigOverrides({ prices: { m: { output: -0.1 } } }).errors[0].code, 'range')
+  assert.equal(validateConfigOverrides({ prices: { m: { output: Infinity } } }).errors[0].code, 'type')
+  assert.equal(validateConfigOverrides({ prices: { m: { bogus: 1 } } }).errors[0].code, 'unknown-field')
+  assert.equal(validateConfigOverrides({ prices: { ['x'.repeat(129)]: { output: 1 } } }).errors[0].code, 'format')
+  assert.equal(validateConfigOverrides({ prices: { ['bad\u0001key']: { output: 1 } } }).errors[0].code, 'format')
+  assert.equal(validateConfigOverrides({ prices: { __proto__: { output: 1 } } }).ok, false)
+  const protoRaw = JSON.parse('{"__proto__": {"dailyBudgetCNY": 1}}')
+  assert.equal(validateConfigOverrides(protoRaw).errors[0].code, 'unknown-key')
+  const dangerousModel = JSON.parse('{"prices":{"__proto__":{"output":1}}}')
+  assert.equal(validateConfigOverrides(dangerousModel).errors[0].code, 'format')
+  const dangerousPriceField = JSON.parse('{"prices":{"m":{"__proto__":1}}}')
+  assert.equal(validateConfigOverrides(dangerousPriceField).errors[0].code, 'unknown-field')
+  const tooManyModels = Object.fromEntries(Array.from({ length: 101 }, (_, index) => [`m${index}`, { output: 1 }]))
+  assert.equal(validateConfigOverrides({ prices: tooManyModels }).errors[0].code, 'too-many')
+  const maxModels = Object.fromEntries(Array.from({ length: 100 }, (_, index) => [`m${index}`, { output: 1 }]))
+  assert.equal(validateConfigOverrides({ prices: maxModels }).ok, true)
+  assert.equal(validateConfigOverrides({ holidays: Array.from({ length: 1000 }, () => '2026-10-01') }).ok, true)
+  assert.equal(validateConfigOverrides({ makeupWorkdays: Array.from({ length: 1001 }, () => '2026-10-10') }).errors[0].code, 'too-many')
+  assert.equal(validateConfigOverrides(null).errors[0].code, 'type')
+  assert.equal(validateConfigOverrides([]).errors[0].code, 'type')
+
+  const mixed = validateConfigOverrides({ dailyBudgetCNY: 8, historyDays: 12, quietHoursStart: '09:30' })
+  assert.equal(mixed.ok, false)
+  assert.deepEqual(plain(mixed.values), { dailyBudgetCNY: 8, quietHoursStart: '09:30' })
+  assert.deepEqual(plain(mixed.errors), [{ key: 'historyDays', code: 'range' }])
+})
+
+test('config import diff previews canonical rows for merge and replace modes', () => {
+  const { diffConfigImport } = helperClient()
+  const config = makeConfigPayload({
+    effective: { dailyBudgetCNY: 8, historyDays: 40, budgetWarnRatio: 0.8, prices: { m: { output: 5 } } },
+    inherited: { dailyBudgetCNY: 5, historyDays: 60, budgetWarnRatio: 0.8, prices: {} },
+    overrides: { dailyBudgetCNY: 8, historyDays: 40, prices: { m: { output: 5 } } },
+    sources: { dailyBudgetCNY: 'settings', historyDays: 'settings', budgetWarnRatio: 'patch', prices: 'settings' },
+  })
+  const imported = {
+    dailyBudgetCNY: 8,
+    historyDays: 45,
+    holidays: ['2026-10-02', '2026-10-01', '2026-10-01'],
+    budgetWarnRatio: 0.75,
+  }
+  const merge = diffConfigImport(config, imported, 'merge')
+  assert.deepEqual(plain(merge.rows.map(row => [row.key, row.status])), [
+    ['dailyBudgetCNY', 'unchanged'],
+    ['historyDays', 'changed'],
+    ['holidays', 'new'],
+    ['budgetWarnRatio', 'new'],
+  ])
+  assert.deepEqual(plain(merge.counts), { new: 2, changed: 1, unchanged: 1, cleared: 0, invalid: 0 })
+  assert.deepEqual(plain(merge.errors), [])
+  assert.equal(merge.changed, true)
+  assert.equal(merge.canApply, true)
+  assert.equal(merge.mode, 'merge')
+  const daily = merge.rows[0]
+  assert.equal(daily.currentValue, 8)
+  assert.equal(daily.currentSource, 'settings')
+  assert.equal(daily.importedValue, 8)
+  assert.equal(daily.cleared, false)
+  const warn = merge.rows.find(row => row.key === 'budgetWarnRatio')
+  assert.equal(warn.currentValue, 0.8)
+  assert.equal(warn.currentSource, 'patch')
+  assert.equal(warn.importedValue, 0.75)
+  const holidays = merge.rows.find(row => row.key === 'holidays')
+  assert.deepEqual(plain(holidays.importedValue), ['2026-10-01', '2026-10-02'])
+  assert.deepEqual(plain(holidays.currentValue), [])
+  assert.equal(holidays.currentSource, 'default')
+  assert.deepEqual(plain(merge.values), {
+    dailyBudgetCNY: 8,
+    historyDays: 45,
+    holidays: ['2026-10-01', '2026-10-02'],
+    budgetWarnRatio: 0.75,
+  })
+
+  const replace = diffConfigImport(config, imported, 'replace')
+  assert.deepEqual(plain(replace.rows.map(row => [row.key, row.status])), [
+    ['dailyBudgetCNY', 'unchanged'],
+    ['historyDays', 'changed'],
+    ['holidays', 'new'],
+    ['prices', 'cleared'],
+    ['budgetWarnRatio', 'new'],
+  ])
+  assert.deepEqual(plain(replace.counts), { new: 2, changed: 1, unchanged: 1, cleared: 1, invalid: 0 })
+  const cleared = replace.rows.find(row => row.key === 'prices')
+  assert.equal(cleared.cleared, true)
+  assert.equal(cleared.importedValue, null)
+  assert.deepEqual(plain(cleared.currentValue), { m: { output: 5 } })
+  assert.equal(cleared.currentSource, 'settings')
+  assert.equal(replace.changed, true)
+  assert.equal(replace.canApply, true)
+
+  const mergeNoClear = diffConfigImport(config, { historyDays: 45 }, 'merge')
+  assert.deepEqual(plain(mergeNoClear.rows.map(row => [row.key, row.status])), [['historyDays', 'changed']])
+  assert.equal(mergeNoClear.counts.cleared, 0)
+  const replaceClear = diffConfigImport(config, { historyDays: 45 }, 'replace')
+  assert.deepEqual(plain(replaceClear.rows.map(row => [row.key, row.status])), [
+    ['dailyBudgetCNY', 'cleared'],
+    ['historyDays', 'changed'],
+    ['prices', 'cleared'],
+  ])
+  assert.equal(replaceClear.counts.cleared, 2)
+
+  const sameMerge = diffConfigImport(config, { dailyBudgetCNY: 8 }, 'merge')
+  assert.equal(sameMerge.changed, false)
+  assert.equal(sameMerge.canApply, false)
+  assert.deepEqual(plain(sameMerge.counts), { new: 0, changed: 0, unchanged: 1, cleared: 0, invalid: 0 })
+
+  const invalid = diffConfigImport(config, {
+    dailyBudgetCNY: -1,
+    historyDays: 45,
+    bogus: true,
+  }, 'merge')
+  assert.deepEqual(plain(invalid.rows.map(row => [row.key, row.status])), [
+    ['dailyBudgetCNY', 'invalid'],
+    ['historyDays', 'changed'],
+    ['bogus', 'invalid'],
+  ])
+  assert.equal(invalid.rows[0].error, 'range')
+  assert.equal(invalid.rows[2].error, 'unknown-key')
+  assert.equal(invalid.counts.invalid, 2)
+  assert.equal(invalid.changed, true)
+  assert.equal(invalid.canApply, false)
+  assert.deepEqual(plain(invalid.errors), [
+    { key: 'dailyBudgetCNY', code: 'range' },
+    { key: 'bogus', code: 'unknown-key' },
+  ])
+  assert.deepEqual(plain(invalid.values), { historyDays: 45 })
+
+  const emptyMerge = diffConfigImport(config, {}, 'merge')
+  assert.equal(emptyMerge.rows.length, 0)
+  assert.equal(emptyMerge.changed, false)
+  assert.equal(emptyMerge.canApply, false)
+  const emptyReplace = diffConfigImport(config, {}, 'replace')
+  assert.deepEqual(plain(emptyReplace.rows.map(row => row.status)), ['cleared', 'cleared', 'cleared'])
+  assert.equal(emptyReplace.canApply, true)
+  assert.equal(diffConfigImport(null, { dailyBudgetCNY: 8 }).canApply, true)
+})
+
+test('config import request builds merge and replace payloads without unrelated keys', () => {
+  const { configImportRequest } = helperClient()
+  const current = {
+    dailyBudgetCNY: 8,
+    historyDays: 40,
+    prices: { m: { output: 5 } },
+    unknown: 1,
+  }
+  const imported = {
+    dailyBudgetCNY: 9,
+    holidays: ['2026-10-02', '2026-10-01'],
+    prices: { m: { output: 6 } },
+  }
+  const merge = configImportRequest(current, imported, 'merge')
+  assert.deepEqual(Object.keys(merge), ['dailyBudgetCNY', 'holidays', 'prices'])
+  assert.deepEqual(plain(merge), {
+    dailyBudgetCNY: 9,
+    holidays: ['2026-10-02', '2026-10-01'],
+    prices: { m: { output: 6 } },
+  })
+  assert.notEqual(merge.holidays, imported.holidays)
+  assert.notEqual(merge.prices, imported.prices)
+  merge.prices.m.output = 99
+  assert.equal(imported.prices.m.output, 6)
+
+  const replace = configImportRequest(current, imported, 'replace')
+  assert.deepEqual(Object.keys(replace), ['dailyBudgetCNY', 'historyDays', 'holidays', 'prices'])
+  assert.deepEqual(plain(replace), {
+    dailyBudgetCNY: 9,
+    historyDays: null,
+    holidays: ['2026-10-02', '2026-10-01'],
+    prices: { m: { output: 6 } },
+  })
+  assert.equal(Object.hasOwn(replace, 'unknown'), false)
+  assert.deepEqual(plain(configImportRequest(current, {}, 'merge')), {})
+  assert.deepEqual(plain(configImportRequest(current, {}, 'replace')), {
+    dailyBudgetCNY: null,
+    historyDays: null,
+    prices: null,
+  })
+  const same = { dailyBudgetCNY: 8, historyDays: 40 }
+  assert.deepEqual(plain(configImportRequest({ dailyBudgetCNY: 8 }, same, 'replace')), {
+    dailyBudgetCNY: 8,
+    historyDays: 40,
+  })
+  assert.deepEqual(plain(configImportRequest(null, imported, 'replace')), {
+    dailyBudgetCNY: 9,
+    holidays: ['2026-10-02', '2026-10-01'],
+    prices: { m: { output: 6 } },
+  })
+})
+
+test('config export file names use Beijing local time', () => {
+  const { configExportFileName } = helperClient()
+  assert.equal(
+    configExportFileName(Date.parse('2026-12-25T08:00:00.000Z')),
+    'today-spend-config-20261225-1600.json',
+  )
+  assert.equal(
+    configExportFileName(Date.parse('2026-12-25T17:30:00.000Z')),
+    'today-spend-config-20261226-0130.json',
+  )
+})
+
+test('config migration i18n keys exist in both languages', () => {
+  const { dictionaries } = helperClient()
+  const prefixes = ['settings.import.', 'settings.export.', 'settings.migration.']
+  const keys = Object.keys(dictionaries.en).filter(key => prefixes.some(prefix => key.startsWith(prefix)))
+  assert.ok(keys.length >= 40)
+  for (const key of keys) {
+    assert.equal(typeof dictionaries.zh[key], 'string', `zh ${key}`)
+    assert.equal(typeof dictionaries.en[key], 'string', `en ${key}`)
+    assert.notEqual(dictionaries.zh[key], '', `zh ${key} non-empty`)
+    assert.notEqual(dictionaries.en[key], '', `en ${key} non-empty`)
+  }
+})
+
+
+const S = {
+  open: 22,
+  load: 23,
+  config: 24,
+  draft: 25,
+  errors: 26,
+  clears: 27,
+  saving: 28,
+  message: 29,
+  dateInputs: 30,
+  dateErrors: 31,
+  importText: 32,
+  importPreview: 33,
+  importError: 34,
+  importMode: 35,
+  importMessage: 36,
+  exportAt: 37,
+  exportCopy: 38,
+}
+
+function configPackageText(overrides, exportedAt = '2026-12-25T08:00:00.000Z') {
+  return JSON.stringify({
+    format: 'dsh-today-spend-config',
+    formatVersion: 1,
+    exportedAt,
+    overrides,
+  }, null, 2)
+}
+
+function settingsButton(tree, label) {
+  return findNode(tree, node => node.type === 'button' && nodeText(node).trim() === label)
+}
+
+function importTextarea(tree) {
+  return findNode(tree, node => node.props?.id === 'today-spend-setting-import-text')
+}
+
+function importFileInput(tree) {
+  return findNode(tree, node => node.props?.id === 'today-spend-setting-import-file')
+}
+
+function importRadio(tree, mode) {
+  return findNode(tree, node => (
+    node.type === 'input'
+    && node.props?.type === 'radio'
+    && node.props?.value === mode
+  ))
+}
+
+function previewImport(harness, tree, text, mode) {
+  importTextarea(tree).props.onChange({ target: { value: text } })
+  let next = harness.render()
+  if (mode === 'replace') {
+    importRadio(next, 'replace').props.onChange({ target: { checked: true } })
+    next = harness.render()
+  }
+  settingsButton(next, '校验并预览').props.onClick()
+  return harness.render()
+}
+
+function installDownloadMock(sandbox) {
+  const blobs = []
+  const anchors = []
+  sandbox.Blob = class {
+    constructor(parts, options = {}) {
+      this.text = parts.join('')
+      this.type = options.type
+      blobs.push(this)
+    }
+  }
+  sandbox.URL = {
+    createObjectURL(blob) {
+      blob.url = `blob:mock-${blobs.length}`
+      return blob.url
+    },
+    revokeObjectURL() {},
+  }
+  sandbox.document.createElement = tag => {
+    if (tag === 'textarea') {
+      return { style: {}, focus() {}, select() {}, remove() {} }
+    }
+    const anchor = {
+      style: {},
+      href: '',
+      download: '',
+      clicks: 0,
+      removed: 0,
+      click() { this.clicks += 1 },
+      remove() { this.removed += 1 },
+    }
+    anchors.push(anchor)
+    return anchor
+  }
+  sandbox.document.body = { appendChild() {} }
+  return { blobs, anchors }
+}
+
+test('settings export enables with overrides, copies and downloads identical package JSON', async () => {
+  const { harness, tree } = await openLoadedSettings()
+  let next = harness.render()
+  let dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('配置迁移'))
+  assert.ok(dialogText.includes('当前没有面板覆盖可导出'))
+  assert.equal(settingsButton(next, '复制配置 JSON').props.disabled, true)
+  assert.equal(settingsButton(next, '下载配置 JSON').props.disabled, true)
+
+  const config = makeConfigPayload({
+    overrides: {
+      dailyBudgetCNY: 8,
+      historyDays: 40,
+      prices: { 'deepseek-flash': { output: 4 } },
+      holidays: ['2026-10-02', '2026-10-01'],
+    },
+    effective: {
+      dailyBudgetCNY: 8,
+      historyDays: 40,
+      prices: { 'deepseek-flash': { output: 4 } },
+      holidays: ['2026-10-02', '2026-10-01'],
+    },
+    inherited: { dailyBudgetCNY: 5, historyDays: 60 },
+    sources: {
+      dailyBudgetCNY: 'settings',
+      historyDays: 'settings',
+      prices: 'settings',
+      holidays: 'settings',
+    },
+  })
+  const opened = await openLoadedSettings({ config })
+  const { blobs, anchors } = installDownloadMock(opened.harness.sandbox)
+  const copied = []
+  const timers = []
+  opened.harness.sandbox.navigator.clipboard = {
+    writeText: async text => { copied.push(text) },
+  }
+  opened.harness.sandbox.window.setTimeout = (fn, ms) => {
+    timers.push({ fn, ms })
+    return timers.length
+  }
+  next = opened.harness.render()
+  const copy = settingsButton(next, '复制配置 JSON')
+  const download = settingsButton(next, '下载配置 JSON')
+  assert.equal(copy.props.disabled, false)
+  assert.equal(download.props.disabled, false)
+  copy.props.onClick()
+  await flush()
+  assert.equal(copied.length, 1)
+  next = opened.harness.render()
+  dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('配置 JSON 已复制'))
+  download.props.onClick()
+  assert.equal(blobs.length, 1)
+  assert.equal(anchors.length, 1)
+  assert.equal(anchors[0].clicks, 1)
+  assert.equal(anchors[0].removed, 1)
+  assert.match(anchors[0].download, /^today-spend-config-\d{8}-\d{4}\.json$/)
+  assert.equal(blobs[0].text, copied[0])
+  const pkg = JSON.parse(copied[0])
+  assert.deepEqual(Object.keys(pkg), ['format', 'formatVersion', 'exportedAt', 'overrides'])
+  assert.equal(pkg.format, 'dsh-today-spend-config')
+  assert.equal(pkg.formatVersion, 1)
+  assert.ok(Number.isFinite(Date.parse(pkg.exportedAt)))
+  assert.deepEqual(pkg.overrides, config.overrides)
+  assert.equal(Object.hasOwn(pkg, 'effective'), false)
+  assert.equal(Object.hasOwn(pkg, 'revision'), false)
+  assert.equal(JSON.stringify(pkg).includes('cordis'), false)
+  assert.ok(timers.some(timer => timer.ms === 2000))
+
+  opened.harness.sandbox.navigator.clipboard.writeText = async () => { throw new Error('denied') }
+  opened.harness.sandbox.document.execCommand = () => false
+  next = opened.harness.render()
+  settingsButton(next, '复制配置 JSON').props.onClick()
+  await flush()
+  next = opened.harness.render()
+  dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('复制失败，请改用下载 JSON。'))
+  assert.equal(opened.harness.states[S.exportCopy], 'error')
+  assert.equal(opened.calls.length, 1, 'export never calls the Host')
+})
+
+test('unsaved main form edits block export and import until saved or discarded', async () => {
+  const config = makeConfigPayload({
+    overrides: { dailyBudgetCNY: 8 },
+    effective: { dailyBudgetCNY: 8 },
+    inherited: { dailyBudgetCNY: 5 },
+    sources: { dailyBudgetCNY: 'settings' },
+  })
+  const { harness, tree } = await openLoadedSettings({ config })
+  settingInput(tree, 'historyDays').props.onChange({ target: { value: '50' } })
+  let next = harness.render()
+  const dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('请先保存或放弃当前表单修改，再导出或导入配置'))
+  assert.equal(settingsButton(next, '复制配置 JSON').props.disabled, true)
+  assert.equal(settingsButton(next, '下载配置 JSON').props.disabled, true)
+  assert.equal(settingsButton(next, '校验并预览').props.disabled, true)
+  assert.equal(importFileInput(next).props.disabled, true)
+  assert.equal(importTextarea(next).props.disabled, true)
+  assert.equal(importRadio(next, 'merge').props.disabled, true)
+  assert.equal(importRadio(next, 'replace').props.disabled, true)
+  assert.equal(importTextarea(next).props.value, '')
+})
+
