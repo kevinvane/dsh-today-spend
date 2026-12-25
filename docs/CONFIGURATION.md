@@ -115,6 +115,39 @@
 - 配置文件缺失视为空覆盖。非 JSON、非对象、`version` 不支持或 `overrides` 非对象时会先把原文件复制为同目录 `<file>.invalid.<时间戳>.bak`（只保留最新 5 份匹配该命名模式的副本，不影响其他文件），再以空覆盖启动并记录 warning；下次保存成功后覆盖主文件，副本保留。读取配置失败不会阻塞插件启动。
 - 配置文件与账本数据、滚动账本备份相互独立；恢复账本备份不会恢复配置，配置损坏副本也不会进入账本备份。
 
+### 配置包与迁移
+
+设置页的「配置迁移」区域可以把当前面板 `overrides` 导出为可携带的配置包 JSON，并在另一 profile 或机器上通过本地文件或粘贴文本导入。配置包只用于客户端交换，不写入磁盘配置文件，也不改变配置接口协议。
+
+配置包格式 v1：
+
+```json
+{
+  "format": "dsh-today-spend-config",
+  "formatVersion": 1,
+  "exportedAt": "2026-12-25T08:00:00.000Z",
+  "overrides": {
+    "dailyBudgetCNY": 8,
+    "historyDays": 35,
+    "holidays": ["2026-10-01"],
+    "prices": { "deepseek-flash": { "output": 4 } }
+  }
+}
+```
+
+- `format` 固定为 `dsh-today-spend-config`，`formatVersion` 必须为数字 `1`；`exportedAt` 为客户端生成的 ISO 时间字符串，仅作信息提示，导入时可省略。
+- 只允许上述 4 个顶层键；顶层与 `overrides` 都必须是纯对象。`overrides` 只允许 17 项配置键，缺失键表示该键不在包内；`null`、未知键、`__proto__` / `constructor` / `prototype` 与非法值都会在校验中报错并被阻止应用。
+- 输入文本按 UTF-8 字节数限制为 64 KiB；UTF-8 多字节字符按实际字节计算，超限直接拒绝，不解析也不发送请求。
+- 字段校验与 Host 严格校验同口径：数值 / 整数范围、百分比 `0 < ratio < 1`、布尔、`HH:MM` 时间、`holidays` / `makeupWorkdays` 合法日期去重升序且各最多 1000 项、`prices` 纯对象最多 100 个模型键且仅含 4 个价格字段非负有限数字（模型键 ≤ 128 字符、不含控制字符）。最终仍以 Host `PUT` 严格校验兜底。
+- 导出只读取配置接口返回的 `overrides`，不包含 `revision`、`effective`、`inherited`、`sources`、`warnings`、`resolvedPrices`、默认值、`cordis.patch.yml` 内容、账本数据、会话信息、项目路径或 profile 信息。没有面板覆盖时禁用导出并显示说明；主表单存在未保存修改或保存进行中时禁用导出与导入。
+- 复制 JSON 与下载 JSON 使用同一份快照内容；下载文件名为 `today-spend-config-<YYYYMMDD-HHmm>.json`（北京时间）。复制失败沿用剪贴板降级提示，不会发起网络请求。
+- 导入前必须先「校验并预览」：逐项展示字段、当前生效值与来源、导入值与状态（新增 / 修改 / 未变化 / 将清除 / 无效），并显示包级 / 字段级错误与计数。非法包、未知键、超限、文件读取失败或字段错误都不会发送 `PUT`。
+- **合并导入**（默认）：`PUT` 只包含配置包中出现的键；当前其他面板覆盖保持不变。
+- **替换导入**：`PUT` 包含包内键，并对当前 `overrides` 中存在但包内缺失的键发送 `null` 以清除覆盖；执行前会二次确认并列出将被清除的字段。替换导入空 `overrides` 会在确认后清空全部当前面板覆盖。
+- 无任何差异（空包合并、或导入值与当前覆盖完全一致）时禁用「应用导入」，不发送请求。应用只在存在实际差异且没有校验错误时通过一次现有 `PUT /api/today-spend/config` 提交当前 `revision`，成功后更新设置表单与 `configRevision`、刷新面板快照；`historyDays` 增大时沿用后台重建历史提示。
+- 应用失败不改变配置与快照：`400` 字段错误映射回预览错误行并保留输入；`409`（`revision-conflict` / `external-change`）保留输入与预览，需重新加载配置并重新校验预览后才能再次应用；`500` 与网络失败保留输入与预览并显示对应错误。应用进行中禁用迁移控件，组件卸载时中止请求并忽略迟到响应。
+- 导入输入 / 预览是独立草稿：主表单有未保存修改时禁用迁移区域；导入草稿不会进入普通保存载荷，但关闭设置、切换 tab、应用范围或返回时会参与未保存放弃确认。
+
 ### 配置接口
 
 配置接口沿用现有同源、已鉴权的 Fetch 路由：`GET /api/today-spend/config`、`PUT /api/today-spend/config`，均声明 `requestBody: 'buffered'`。不返回文件路径、原始非法值或任何文件系统信息。
@@ -212,6 +245,7 @@
 - 所有读取和写入都在本机完成；插件不发起任何网络请求，也不向外部发送数据。
 - 浏览器端只访问同源、需要登录态的 `/api/today-spend`（以及 `/api/today-spend/backups`、`/api/today-spend/backups/restore`、`/api/today-spend/config`），返回聚合后的金额、tokens、预算信息、会话标题/项目名等显示元数据、备份元数据和白名单配置载荷，不包含对话内容；恢复接口只接受 `bak` / `bak.1` … `bak.4` 白名单，不接收文件路径；配置接口不接收路径 / 文件名 / profile 参数，不返回文件系统路径或原始非法请求值，错误日志也不记录配置路径或原始请求体。
 - 会话标题与工作目录名只从本机会话查询服务读取，缓存在 Host 内存并随同源快照返回浏览器用于显示，不写入账本；完整 `cwd` 不离开 Host，快照只包含项目 key 与末段显示名，日志、账本与导出都不包含完整路径。CSV 导出保持 v2.3.3 的列、行顺序与内容不变，不包含标题或项目名；JSON 导出会保留快照中的 `title` / `project` 字段并自动包含 `projects` 项目汇总；复制报告为纯文本，可能包含项目名。
+- 配置包导出 / 导入只在浏览器本机完成，不发起外部网络请求，也不写入新的 `localStorage` / `sessionStorage` 键；配置包只包含 17 项面板 `overrides`，不包含账本、会话、路径、profile、默认值或 `cordis.patch.yml` 内容。导入的文件读取、校验、预览与冲突状态仅保存在组件内存中，应用仍只调用现有同源配置 `PUT`。
 
 ## 兼容性
 
@@ -225,5 +259,6 @@
 - `today_spend` / `spend_report` 增量返回 `nextPeriod`：形状为 `{ at, period }` 或 `null`，仅当 `at` 为有限数字、`period` 为 `'peak' | 'offpeak'` 且 `at > snapshot.generatedAt` 时有效；它表示快照生成时刻的下一时段边界，与 `week` / `month` 的统计范围无关。工具文字以 `generatedAt` 为基准按北京时间显示「今天 / 明天 / 日期」与切换时段，边界已过期或缺失时省略切换说明而不编造时间。
 - v2.5.0 快照顶层增量提供非负整数 `configRevision`（无设置文件时为 `0`，持久化后重启保留），旧客户端忽略该字段。配置文件独立于账本，`LEDGER_VERSION` 仍为 2；回滚到 v2.4.0 后配置文件被忽略但保留在磁盘，`cordis.patch.yml` 从未被插件修改。
 - v2.6.0 将配置扩展为 17 项（新增 `forecastAlerts` / `quietHoursEnabled` / `quietHoursStart` / `quietHoursEnd`），快照与工具结果 `alerts` 增量提供 `forecast: { enabled }` 与 `quietHours: { enabled, start, end }`；旧客户端忽略新字段。两项新开关默认 `false`，未开启时通知行为、去重标记与工具页脚与 v2.5.1 一致；回滚到 v2.5.1 后这四个配置键被忽略但保留在磁盘，账本 `LEDGER_VERSION` 仍为 2。已发送通知的 `localStorage` 标记继续沿用，不补发也不重复。
+- v2.7.0 新增客户端配置包导出 / 导入与合并 / 替换应用；配置项仍为 17 项，配置文件仍为 `version: 1`，不新增 Host 路由、配置键、账本字段、本地存储键或运行时依赖，账本 `LEDGER_VERSION` 仍为 2。回滚到 v2.6.0 仅失去配置迁移界面；已导入的值仍是普通面板覆盖，旧版可正常读取。
 - 配置读写路由与既有路由均声明 `requestBody: 'buffered'`，与 DSH `^0.3.0-rc.2` 的 `ConnectionFetchRoute` 类型一致。
 - 详细使用说明见 [使用说明](USAGE.md)。
