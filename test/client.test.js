@@ -4944,3 +4944,304 @@ test('unsaved main form edits block export and import until saved or discarded',
   assert.equal(importTextarea(next).props.value, '')
 })
 
+test('import paste validates packages, previews diffs, switches modes, and never writes', async () => {
+  const config = makeConfigPayload({
+    overrides: { dailyBudgetCNY: 8, historyDays: 40, prices: { m: { output: 5 } } },
+    effective: {
+      dailyBudgetCNY: 8,
+      historyDays: 40,
+      prices: { m: { output: 5 } },
+      budgetWarnRatio: 0.8,
+    },
+    inherited: {
+      dailyBudgetCNY: 5,
+      historyDays: 60,
+      prices: {},
+      budgetWarnRatio: 0.8,
+    },
+    sources: {
+      dailyBudgetCNY: 'settings',
+      historyDays: 'settings',
+      prices: 'settings',
+      budgetWarnRatio: 'patch',
+    },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  let next = harness.render()
+  assert.equal(settingsButton(next, '应用导入').props.disabled, true)
+  assert.equal(settingsButton(next, '清空导入输入').props.disabled, true)
+
+  importTextarea(next).props.onChange({ target: { value: '{' } })
+  next = harness.render()
+  settingsButton(next, '校验并预览').props.onClick()
+  next = harness.render()
+  assert.equal(harness.states[S.importError], 'json')
+  assert.equal(harness.states[S.importPreview], null)
+  assert.equal(settingsButton(next, '应用导入').props.disabled, true)
+  let dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('JSON 语法不正确'))
+  assert.equal(calls.length, 1, 'invalid preview does not send PUT')
+
+  const pkgText = configPackageText({
+    dailyBudgetCNY: 9,
+    monthlyBudgetCNY: 50,
+    holidays: ['2026-10-02', '2026-10-01', '2026-10-01'],
+  })
+  importTextarea(next).props.onChange({ target: { value: pkgText } })
+  next = harness.render()
+  assert.equal(harness.states[S.importText], pkgText)
+  assert.equal(harness.states[S.importError], null)
+  assert.equal(harness.states[S.importPreview], null)
+  settingsButton(next, '校验并预览').props.onClick()
+  next = harness.render()
+  assert.equal(harness.states[S.importError], null)
+  assert.deepEqual(plain(harness.states[S.importPreview].counts), {
+    new: 2, changed: 1, unchanged: 0, cleared: 0, invalid: 0,
+  })
+  assert.equal(harness.states[S.importPreview].canApply, true)
+  assert.equal(harness.states[S.importPreview].exportedAt, '2026-12-25T08:00:00.000Z')
+  assert.equal(settingsButton(next, '应用导入').props.disabled, false)
+  dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('导出时间：2026-12-25T08:00:00.000Z'))
+  assert.ok(dialogText.includes('新增 2 · 修改 1 · 未变化 0 · 将清除 0 · 错误 0'))
+  const preview = findNode(next, node => node.props?.['aria-label'] === '差异预览')
+  assert.ok(preview)
+  const rows = findNodes(preview, node => node.props?.role === 'listitem').map(nodeText)
+  assert.equal(rows.length, 3)
+  assert.ok(rows[0].includes('今日预算') && rows[0].includes('修改'))
+  assert.ok(rows[0].includes('当前：8（面板设置）'))
+  assert.ok(rows[0].includes('导入：9'))
+  assert.ok(rows[1].includes('本月预算') && rows[1].includes('新增'))
+  assert.ok(rows[1].includes('当前：100（默认值）'))
+  assert.ok(rows[1].includes('导入：50'))
+  assert.ok(rows[2].includes('假日列表') && rows[2].includes('新增'))
+  assert.ok(rows[2].includes('当前：[]（默认值）'))
+  assert.ok(rows[2].includes('导入：["2026-10-01","2026-10-02"]'))
+  assert.equal(calls.length, 1, 'preview does not call Host')
+
+  importRadio(next, 'replace').props.onChange({ target: { checked: true } })
+  next = harness.render()
+  assert.equal(harness.states[S.importMode], 'replace')
+  assert.equal(harness.states[S.importPreview].mode, 'replace')
+  assert.deepEqual(plain(harness.states[S.importPreview].counts), {
+    new: 2, changed: 1, unchanged: 0, cleared: 2, invalid: 0,
+  })
+  dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('新增 2 · 修改 1 · 未变化 0 · 将清除 2 · 错误 0'))
+  const replaceRows = findNodes(
+    findNode(next, node => node.props?.['aria-label'] === '差异预览'),
+    node => node.props?.role === 'listitem',
+  ).map(nodeText)
+  assert.equal(replaceRows.length, 5)
+  assert.ok(replaceRows.some(text => text.includes('历史保留天数') && text.includes('将清除') && text.includes('导入后清除面板覆盖')))
+  assert.ok(replaceRows.some(text => text.includes('价格覆盖（JSON）') && text.includes('将清除')))
+
+  importRadio(next, 'merge').props.onChange({ target: { checked: true } })
+  next = harness.render()
+  assert.equal(harness.states[S.importPreview].counts.cleared, 0)
+  assert.equal(harness.states[S.importMode], 'merge')
+  settingsButton(next, '清空导入输入').props.onClick()
+  next = harness.render()
+  assert.equal(harness.states[S.importText], '')
+  assert.equal(harness.states[S.importPreview], null)
+  assert.equal(harness.states[S.importError], null)
+  assert.equal(harness.states[S.importMessage], null)
+  assert.equal(settingsButton(next, '清空导入输入').props.disabled, true)
+  assert.equal(calls.length, 1)
+})
+
+test('import file input reads locally and reports type, size, empty, and read failures', async () => {
+  const { harness, calls, tree } = await openLoadedSettings()
+  let next = harness.render()
+
+  const badTypeTarget = {
+    value: 'picked',
+    files: [{ name: 'photo.png', type: 'image/png', size: 10, text: async () => '{}' }],
+  }
+  importFileInput(next).props.onChange({ target: badTypeTarget })
+  next = harness.render()
+  assert.equal(harness.states[S.importError], 'file-type')
+  assert.equal(harness.states[S.importPreview], null)
+  assert.equal(badTypeTarget.value, '', 'file input is cleared')
+  assert.ok(nodeText(findNode(next, node => node.props?.role === 'dialog')).includes('请选择文本 JSON 文件'))
+
+  importFileInput(next).props.onChange({
+    target: {
+      value: 'picked',
+      files: [{ name: 'big.json', type: 'application/json', size: 64 * 1024 + 1, text: async () => '{}' }],
+    },
+  })
+  next = harness.render()
+  assert.equal(harness.states[S.importError], 'too-large')
+  assert.equal(harness.states[S.importText], '')
+  assert.ok(nodeText(findNode(next, node => node.props?.role === 'dialog')).includes('配置包超过 64 KiB 上限'))
+
+  importFileInput(next).props.onChange({
+    target: {
+      value: 'picked',
+      files: [{ name: 'empty.json', type: 'application/json', size: 3, text: async () => '  \n' }],
+    },
+  })
+  await flush()
+  next = harness.render()
+  assert.equal(harness.states[S.importError], 'empty')
+  assert.equal(harness.states[S.importText], '')
+  assert.ok(nodeText(findNode(next, node => node.props?.role === 'dialog')).includes('请粘贴或选择配置包 JSON'))
+
+  importFileInput(next).props.onChange({
+    target: {
+      value: 'picked',
+      files: [{ name: 'broken.json', type: 'application/json', size: 10, text: async () => { throw new Error('io') } }],
+    },
+  })
+  await flush()
+  next = harness.render()
+  assert.equal(harness.states[S.importError], 'file-read')
+  assert.ok(nodeText(findNode(next, node => node.props?.role === 'dialog')).includes('文件读取失败'))
+
+  const text = configPackageText({ dailyBudgetCNY: 9 })
+  const validTarget = {
+    value: 'picked',
+    files: [{ name: 'config.json', type: 'application/json', size: text.length, text: async () => text }],
+  }
+  importFileInput(next).props.onChange({ target: validTarget })
+  await flush()
+  next = harness.render()
+  assert.equal(validTarget.value, '')
+  assert.equal(harness.states[S.importError], null)
+  assert.equal(harness.states[S.importPreview], null)
+  assert.equal(harness.states[S.importText], text)
+  assert.equal(importTextarea(next).props.value, text)
+
+  const hugeText = `${text}${' '.repeat(64 * 1024)}`
+  importFileInput(next).props.onChange({
+    target: {
+      value: 'picked',
+      files: [{ name: 'huge.json', type: 'application/json', size: 1, text: async () => hugeText }],
+    },
+  })
+  await flush()
+  next = harness.render()
+  assert.equal(harness.states[S.importError], 'too-large')
+  assert.equal(calls.length, 1, 'file reads never call the Host')
+  settingsButton(next, '校验并预览').props.onClick()
+  assert.equal(harness.states[S.importPreview], null, 'too-large text cannot be previewed')
+  assert.equal(calls.length, 1)
+})
+
+test('import file input falls back to FileReader when File.text is unavailable', async () => {
+  const { harness, tree } = await openLoadedSettings()
+  const text = configPackageText({ dailyBudgetCNY: 9 })
+  harness.sandbox.FileReader = class {
+    readAsText() {
+      this.result = text
+      if (typeof this.onload === 'function') this.onload()
+    }
+  }
+  let next = harness.render()
+  importFileInput(next).props.onChange({
+    target: {
+      value: 'picked',
+      files: [{ name: 'config.json', type: 'application/json', size: text.length }],
+    },
+  })
+  await flush()
+  next = harness.render()
+  assert.equal(harness.states[S.importText], text)
+  assert.equal(harness.states[S.importError], null)
+})
+
+test('invalid imported fields render error rows and block apply', async () => {
+  const { harness, calls, tree } = await openLoadedSettings()
+  const next = previewImport(harness, tree, configPackageText({
+    dailyBudgetCNY: -1,
+    historyDays: 45,
+    bogus: true,
+  }))
+  assert.equal(harness.states[S.importError], null)
+  assert.deepEqual(plain(harness.states[S.importPreview].counts), {
+    new: 1, changed: 0, unchanged: 0, cleared: 0, invalid: 2,
+  })
+  assert.equal(harness.states[S.importPreview].canApply, false)
+  assert.deepEqual(plain(harness.states[S.importPreview].errors), [
+    { key: 'dailyBudgetCNY', code: 'range' },
+    { key: 'bogus', code: 'unknown-key' },
+  ])
+  assert.equal(settingsButton(next, '应用导入').props.disabled, true)
+  const dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('导入校验失败'))
+  assert.ok(dialogText.includes('今日预算：超出允许范围'))
+  assert.ok(dialogText.includes('bogus：未知配置项'))
+  const rows = findNodes(
+    findNode(next, node => node.props?.['aria-label'] === '差异预览'),
+    node => node.props?.role === 'listitem',
+  ).map(nodeText)
+  assert.ok(rows.some(text => text.includes('今日预算') && text.includes('无效') && text.includes('超出允许范围')))
+  assert.ok(rows.some(text => text.includes('历史保留天数') && text.includes('新增')))
+  assert.ok(rows.some(text => text.includes('bogus') && text.includes('无效') && text.includes('未知配置项')))
+  assert.equal(calls.length, 1)
+
+  const unchanged = previewImport(harness, next, configPackageText({}), 'merge')
+  assert.equal(harness.states[S.importPreview].changed, false)
+  assert.equal(settingsButton(unchanged, '应用导入').props.disabled, true)
+  assert.ok(nodeText(findNode(unchanged, node => node.props?.role === 'dialog')).includes('导入内容与当前配置一致，无需应用'))
+})
+
+test('import draft participates in discard confirmation but stays out of normal saves', async () => {
+  const config = makeConfigPayload({
+    overrides: { dailyBudgetCNY: 8 },
+    effective: { dailyBudgetCNY: 8 },
+    inherited: { dailyBudgetCNY: 5 },
+    sources: { dailyBudgetCNY: 'settings' },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  const packageText = configPackageText({ monthlyBudgetCNY: 60 })
+  let next = previewImport(harness, tree, packageText)
+  assert.equal(settingsButton(next, '保存').props.disabled, true, 'import draft does not enable main save')
+  let confirmCalls = []
+  harness.sandbox.window.confirm = message => {
+    confirmCalls.push(message)
+    return false
+  }
+  findNode(next, node => node.type === 'button' && nodeText(node).includes('返回')).props.onClick()
+  assert.equal(confirmCalls.length, 1)
+  assert.equal(confirmCalls[0], '有未保存的修改，确定放弃吗？')
+  assert.equal(harness.states[S.open], true, 'cancel keeps import draft open')
+
+  settingInput(next, 'dailyBudgetCNY').props.onChange({ target: { value: '7' } })
+  next = harness.render()
+  assert.equal(settingsButton(next, '保存').props.disabled, false)
+  assert.equal(settingsButton(next, '校验并预览').props.disabled, true)
+  assert.equal(settingsButton(next, '复制配置 JSON').props.disabled, true)
+  const saveGate = deferred()
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: () => saveGate.promise })
+  }
+  settingsButton(next, '保存').props.onClick()
+  saveGate.resolve(makeConfigPayload({
+    revision: 3,
+    overrides: { dailyBudgetCNY: 7 },
+    effective: { dailyBudgetCNY: 7 },
+    inherited: { dailyBudgetCNY: 5 },
+    sources: { dailyBudgetCNY: 'settings' },
+  }))
+  await flush()
+  assert.equal(calls.length, 2)
+  assert.deepEqual(JSON.parse(calls[1].options.body), {
+    revision: 2,
+    overrides: { dailyBudgetCNY: 7 },
+  })
+  assert.equal(harness.states[S.importPreview], null, 'config change invalidates the preview')
+  assert.equal(harness.states[S.importText], packageText, 'import text is preserved for re-preview')
+  assert.equal(harness.states[S.config].revision, 3)
+
+  harness.sandbox.window.confirm = () => true
+  next = harness.render()
+  findNode(next, node => node.type === 'button' && nodeText(node).includes('返回')).props.onClick()
+  assert.equal(harness.states[S.open], false)
+  assert.equal(harness.states[S.importText], '')
+  assert.equal(harness.states[S.importPreview], null)
+  assert.equal(harness.states[S.importMode], 'merge')
+})
+
