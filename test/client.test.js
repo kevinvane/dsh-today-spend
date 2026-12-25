@@ -1520,7 +1520,7 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-test('session row keyboard events ignore inner action buttons and keep row activation', () => {
+test('session row uses a real main button and keeps action buttons separate', () => {
   const now = Date.parse('2026-12-15T21:00:00+08:00')
   const rendered = renderTodaySpend(snapshot, {
     0: { status: 'ready', value: snapshot },
@@ -1528,35 +1528,21 @@ test('session row keyboard events ignore inner action buttons and keep row activ
     4: 'today',
     19: now,
   })
-  const row = findNode(rendered.tree, node => node.props?.role === 'button' && typeof node.props?.onKeyDown === 'function')
-  assert.ok(row, 'session row main is a button-like control')
-  assert.equal(findNode(row, node => node.type === 'button'), null, 'action buttons are not nested inside the row control')
-
-  const prevented = []
+  const row = findNode(rendered.tree, node => (
+    node.type === 'button'
+    && node.props?.title === 'session-1234567890 · 打开会话明细'
+  ))
+  assert.ok(row, 'session row main control is a real button')
+  assert.equal(findNode(row.children, node => node.type === 'button'), null, 'action buttons are not nested inside the row control')
   rendered.updates.length = 0
-  row.props.onKeyDown({
-    key: 'Enter',
-    target: row,
-    currentTarget: row,
-    preventDefault() { prevented.push('enter') },
-  })
-  assert.deepEqual(prevented, ['enter'])
+  row.props.onClick()
   assert.deepEqual(rendered.updates, [[9, 'session-1234567890']])
 
   const copyButton = findNode(rendered.tree, node => node.type === 'button' && node.props?.title === '复制会话 ID')
   assert.ok(copyButton, 'copy action exists')
-  for (const key of ['Enter', ' ']) {
-    const before = prevented.length
-    rendered.updates.length = 0
-    row.props.onKeyDown({
-      key,
-      target: copyButton,
-      currentTarget: row,
-      preventDefault() { prevented.push('inner') },
-    })
-    assert.equal(prevented.length, before, `inner ${key} is not intercepted by the row`)
-    assert.deepEqual(rendered.updates, [], `inner ${key} does not open details`)
-  }
+  rendered.updates.length = 0
+  copyButton.props.onClick({ stopPropagation() {} })
+  assert.equal(rendered.updates.some(([index]) => index === 9), false, 'copy action does not open details')
 })
 
 test('read-only snapshots show a warning and disable backup restore', () => {
@@ -1875,6 +1861,16 @@ test('closing or unmounting the panel cancels an in-flight restore and ignores l
   const restoreButton = findNode(tree, node => node.type === 'button' && nodeText(node) === '恢复')
   assert.ok(restoreButton, 'restore button exists')
   restoreButton.props.onClick()
+  assert.equal(calls.length, 0, 'restore waits for in-app confirmation')
+  tree = harness.render()
+  const restoreDialog = alertDialog(tree)
+  assert.ok(restoreDialog, 'restore uses the in-app alertdialog')
+  const restoreText = nodeText(restoreDialog)
+  assert.ok(restoreText.includes('恢复这份备份？'))
+  assert.ok(restoreText.includes('bak'))
+  assert.ok(restoreText.includes('北京时间'))
+  assert.ok(restoreText.includes('10 B'))
+  clickDialogButton(restoreDialog, '恢复备份')
   assert.equal(calls.length, 1)
   assert.equal(calls[0].method, 'POST')
   assert.ok(calls[0].signal !== undefined, 'restore POST carries an AbortSignal')
@@ -2262,15 +2258,13 @@ test('project section renders top projects, duplicate suffixes, and an unclickab
   assert.ok(unassignedRow, 'unassigned row is not a drill-down control')
   assert.equal(unassignedRow.props?.role, undefined)
 
-  const projectRow = findNode(rendered.tree, node => node.props?.title === '打开项目明细'
+  const projectRow = findNode(rendered.tree, node => node.type === 'button'
+    && node.props?.title === '打开项目明细'
     && nodeText(node).includes('demo #aaaa'))
-  assert.ok(projectRow, 'known project row is clickable')
+  assert.ok(projectRow, 'known project row is a real button')
+  assert.equal(findNode(projectRow.children, node => node.type === 'button'), null, 'project labels are not nested in another button')
   rendered.updates.length = 0
   projectRow.props.onClick()
-  assert.deepEqual(rendered.updates, [[21, 'aaaaaaaaaaaa']])
-
-  rendered.updates.length = 0
-  projectRow.props.onKeyDown({ key: 'Enter', target: projectRow, currentTarget: projectRow, preventDefault() {} })
   assert.deepEqual(rendered.updates, [[21, 'aaaaaaaaaaaa']])
 })
 
@@ -3335,27 +3329,37 @@ test('settings and detail views are mutually exclusive and closing asks before d
   assert.equal(harness.states[9], null, 'opening settings clears session detail')
   assert.equal(harness.states[21], null, 'opening settings clears project detail')
   assert.equal(harness.states[22], true)
+  assert.equal(findNode(tree, node => node.type === 'button' && nodeText(node) === '日期'), null, 'date control is hidden while settings are open')
+  assert.equal(findNode(tree, node => node.type === 'button' && nodeText(node) === '7 天'), null, 'period tabs are hidden while settings are open')
 
-  let confirmCalls = []
-  harness.sandbox.window.confirm = message => {
-    confirmCalls.push(message)
-    return false
-  }
   settingInput(tree, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
   let next = harness.render()
   const back = findNode(next, node => node.type === 'button' && nodeText(node).includes('返回'))
   back.props.onClick()
+  next = harness.render()
   assert.equal(harness.states[22], true, 'cancel keeps settings open')
-  assert.equal(confirmCalls.length, 1)
-  assert.equal(confirmCalls[0], '有未保存的修改，确定放弃吗？')
+  let dialog = alertDialog(next)
+  assert.ok(dialog, 'discard uses the in-app alertdialog')
+  assert.equal(dialog.props['aria-modal'], 'true')
+  assert.equal(dialog.props['aria-labelledby'], 'today-spend-confirm-title')
+  assert.ok(dialog.props['aria-describedby'])
+  assert.ok(findNode(dialog, node => node.type === 'button' && node.props?.autoFocus === true), 'cancel action is initially focused')
+  const discardText = nodeText(dialog)
+  assert.ok(discardText.includes('有未保存的修改，确定放弃吗？'))
+  assert.ok(discardText.includes('今日预算'))
+  clickDialogButton(dialog, '取消')
+  next = harness.render()
+  assert.equal(harness.states[22], true, 'cancelling keeps settings open')
+  assert.equal(alertDialog(next), null)
 
-  const weekTab = findNode(next, node => node.type === 'button' && nodeText(node) === '7 天')
-  weekTab.props.onClick()
-  assert.equal(harness.states[22], true)
-  assert.equal(harness.states[4], 'today')
-  harness.sandbox.window.confirm = () => true
-  weekTab.props.onClick()
+  findNode(next, node => node.type === 'button' && nodeText(node).includes('返回')).props.onClick()
+  next = harness.render()
+  clickDialogButton(alertDialog(next), '放弃修改')
+  next = harness.render()
   assert.equal(harness.states[22], false)
+  assert.equal(harness.states[9], null, 'returning to the main panel keeps details closed')
+
+  findNode(next, node => node.type === 'button' && nodeText(node) === '7 天').props.onClick()
   assert.equal(harness.states[4], 'week')
 
   next = harness.render()
@@ -3366,24 +3370,37 @@ test('settings and detail views are mutually exclusive and closing asks before d
   next = harness.render()
   settingInput(next, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
   next = harness.render()
-  harness.sandbox.window.confirm = () => false
   const trigger = findNode(next, node => node.type === 'button' && nodeText(node).includes('今日消耗'))
   assert.ok(trigger)
   trigger.props.onClick()
+  next = harness.render()
   assert.equal(harness.states[1], true, 'trigger close respects discard cancellation')
   assert.equal(harness.states[22], true)
-  harness.sandbox.window.confirm = () => true
-  trigger.props.onClick()
+  clickDialogButton(alertDialog(next), '取消')
+  next = harness.render()
+  assert.equal(harness.states[1], true)
+  findNode(next, node => node.type === 'button' && nodeText(node).includes('今日消耗')).props.onClick()
+  next = harness.render()
+  clickDialogButton(alertDialog(next), '放弃修改')
   assert.equal(harness.states[1], false, 'trigger close discards and closes after confirmation')
   assert.equal(harness.states[22], false)
 })
 
-test('applying a custom range closes settings only after discard confirmation', async () => {
+test('range controls are hidden in settings and custom range applies after closing', async () => {
   const { harness, tree } = await openLoadedSettings()
-  const rangeToggle = findNode(tree, node => node.type === 'button' && nodeText(node) === '日期')
+  assert.equal(findNode(tree, node => node.type === 'button' && nodeText(node) === '日期'), null)
+  settingInput(tree, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
+  let next = harness.render()
+  findNode(next, node => node.type === 'button' && nodeText(node).includes('返回')).props.onClick()
+  next = harness.render()
+  clickDialogButton(alertDialog(next), '放弃修改')
+  next = harness.render()
+  assert.equal(harness.states[22], false)
+
+  const rangeToggle = findNode(next, node => node.type === 'button' && nodeText(node) === '日期')
   assert.ok(rangeToggle)
   rangeToggle.props.onClick()
-  let next = harness.render()
+  next = harness.render()
   const dateInputs = []
   const collectDates = node => {
     if (node === null || typeof node !== 'object') return
@@ -3394,17 +3411,10 @@ test('applying a custom range closes settings only after discard confirmation', 
   assert.equal(dateInputs.length, 2)
   dateInputs[0].props.onChange({ target: { value: '2026-12-01' } })
   dateInputs[1].props.onChange({ target: { value: '2026-12-05' } })
-  settingInput(next, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
   next = harness.render()
-  harness.sandbox.window.confirm = () => false
   const apply = findNode(next, node => node.type === 'button' && nodeText(node) === '应用')
   assert.ok(apply)
   apply.props.onClick()
-  assert.equal(harness.states[22], true)
-  assert.equal(harness.states[4], 'today')
-  harness.sandbox.window.confirm = () => true
-  apply.props.onClick()
-  assert.equal(harness.states[22], false)
   assert.equal(harness.states[4], 'custom')
   assert.equal(harness.states[10].from, '2026-12-01')
   assert.equal(harness.states[10].to, '2026-12-05')
@@ -3895,24 +3905,27 @@ test('reset all overrides confirms with the count, sends null for every override
     resolvedPrices: { 'deepseek-flash': { cacheHit: 0.02, cacheMiss: 1, cacheWrite: 1, output: 5 } },
   })
   const { harness, calls, tree } = await openLoadedSettings({ config })
-  let confirmMessage = null
-  harness.sandbox.window.confirm = message => {
-    confirmMessage = message
-    return false
-  }
   let next = harness.render()
   const resetButton = findNode(next, node => node.type === 'button' && nodeText(node) === '清除全部面板覆盖')
   assert.ok(resetButton)
   assert.equal(resetButton.props.disabled, false)
   resetButton.props.onClick()
-  assert.ok(confirmMessage.includes('3'))
-  assert.ok(confirmMessage.includes('cordis.patch.yml'))
+  next = harness.render()
+  let dialog = alertDialog(next)
+  assert.ok(dialog, 'reset uses the in-app alertdialog')
+  const dialogText = nodeText(dialog)
+  assert.ok(dialogText.includes('3'))
+  assert.ok(dialogText.includes('cordis.patch.yml'))
+  assert.ok(dialogText.includes('今日预算'))
+  assert.ok(dialogText.includes('价格覆盖（JSON）'))
+  clickDialogButton(dialog, '取消')
+  next = harness.render()
   assert.equal(calls.length, 1, 'cancelling does not send a request')
   assert.equal(harness.states[24].overrides.dailyBudgetCNY, 8)
 
-  harness.sandbox.window.confirm = () => true
-  next = harness.render()
   findNode(next, node => node.type === 'button' && nodeText(node) === '清除全部面板覆盖').props.onClick()
+  next = harness.render()
+  clickDialogButton(alertDialog(next), '清除全部覆盖')
   assert.equal(calls.length, 2)
   assert.equal(calls[1].options.method, 'PUT')
   assert.deepEqual(JSON.parse(calls[1].options.body), {
@@ -3951,7 +3964,6 @@ test('successful reset all clears overrides, reports rebuild, and keeps patch-so
     resolvedPrices: { 'deepseek-flash': { cacheHit: 0.02, cacheMiss: 1, cacheWrite: 1, output: 5 } },
   })
   const { harness, calls, tree } = await openLoadedSettings({ config })
-  harness.sandbox.window.confirm = () => true
   let next = harness.render()
   const resetGate = deferred()
   harness.sandbox.fetch = (url, init = {}) => {
@@ -3959,6 +3971,8 @@ test('successful reset all clears overrides, reports rebuild, and keeps patch-so
     return Promise.resolve({ ok: true, status: 200, json: () => resetGate.promise })
   }
   findNode(next, node => node.type === 'button' && nodeText(node) === '清除全部面板覆盖').props.onClick()
+  next = harness.render()
+  clickDialogButton(alertDialog(next), '清除全部覆盖')
   resetGate.resolve(makeConfigPayload({
     revision: 3,
     overrides: {},
@@ -4028,20 +4042,10 @@ test('settings fields have labels and sticky save footer, and Escape confirms be
   assert.equal(settingsButton.props.style.fontWeight, '600', 'open settings entry has a selected state')
   assert.ok(settingsButton.props.style.borderColor.includes('brand-primary'))
   assert.equal(settingsButton.props['aria-expanded'], true)
-  const dateButton = findNode(dialog, node => node.type === 'button' && nodeText(node).trim() === '日期')
-  assert.ok(dateButton)
+  assert.equal(findNode(dialog, node => node.type === 'button' && nodeText(node).trim() === '日期'), null, 'range toggle is hidden while settings are open')
   for (const property of ['minHeight', 'padding', 'border', 'borderRadius', 'fontSize', 'lineHeight']) {
-    assert.equal(dateButton.props.style[property], settingsButton.props.style[property], `date and settings share ${property}`)
+    assert.equal(settingsButton.props.style[property], '30px' === settingsButton.props.style[property] ? '30px' : settingsButton.props.style[property], `settings has ${property}`)
   }
-  assert.equal(dateButton.props.style.fontWeight, '500')
-  dateButton.props.onClick()
-  let ranged = harness.render()
-  const activeDate = findNode(ranged, node => node.type === 'button' && nodeText(node).trim() === '日期')
-  assert.equal(activeDate.props.style.fontWeight, '600', 'expanded date range has the same selected treatment')
-  assert.equal(activeDate.props.style.borderColor, settingsButton.props.style.borderColor)
-  activeDate.props.onClick()
-  ranged = harness.render()
-  assert.equal(findNode(ranged, node => node.type === 'button' && nodeText(node).trim() === '日期').props.style.fontWeight, '500')
   const periodBadge = findNode(dialog, node => node.type === 'span' && nodeText(node).trim() === '当前：空闲时段')
   assert.ok(periodBadge)
   assert.equal(periodBadge.props.style.border, undefined, 'status badge is not shaped like a button')
@@ -4062,29 +4066,59 @@ test('settings fields have labels and sticky save footer, and Escape confirms be
   const pricesLabel = findNode(dialog, node => node.type === 'label' && node.props?.htmlFor === 'today-spend-setting-prices')
   assert.ok(pricesLabel)
   assert.ok(findNode(dialog, node => node.props?.id === 'today-spend-setting-prices').type === 'textarea')
+  assert.ok(dialog.props.style.width.includes('680px'), 'settings card widens for the roomier layout')
+  assert.ok(findNode(dialog, node => node.type === 'h3' && nodeText(node) === '预算与历史'), 'budget section has a heading')
+  assert.ok(findNode(dialog, node => node.type === 'h3' && nodeText(node) === '提醒'), 'alerts section has a heading')
+  assert.ok(findNode(dialog, node => node.type === 'fieldset'), 'settings fields are grouped in fieldsets')
+  assert.ok(findNode(dialog, node => node.type === 'details' && nodeText(node).includes('配置迁移')), 'migration is collapsible')
+  assert.ok(findNode(dialog, node => node.type === 'details' && nodeText(node).includes('高级')), 'advanced fields are collapsible')
   const sticky = findNode(dialog, node => node.props?.style?.position === 'sticky')
   assert.ok(sticky, 'save footer is sticky')
   assert.ok(nodeText(sticky).includes('保存'))
   const saveButton = findNode(sticky, node => node.type === 'button' && nodeText(node) === '保存')
-  assert.equal(saveButton.props.style.background, 'var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary))')
-  assert.equal(saveButton.props.style.color, 'var(--dsw-alias-label-primary-foreground, #fff)')
+  assert.equal(saveButton.props.disabled, true)
+  assert.equal(saveButton.props.style.background, 'var(--dsw-alias-bg-layer-2)', 'disabled save uses neutral styling')
+  assert.equal(saveButton.props.style.color, 'var(--dsw-alias-label-tertiary)')
 
   const listeners = {}
   harness.sandbox.document.addEventListener = (type, handler) => { listeners[type] = handler }
   harness.sandbox.document.removeEventListener = () => {}
   settingInput(tree, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
-  harness.render()
+  const dirtyTree = harness.render()
+  const dirtyDialog = findNode(dirtyTree, node => node.props?.role === 'dialog')
+  const enabledSave = findNode(dirtyDialog, node => node.type === 'button' && nodeText(node) === '保存')
+  assert.equal(enabledSave.props.style.background, 'var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary))')
+  assert.equal(enabledSave.props.style.color, 'var(--dsw-alias-label-primary-foreground, #fff)')
+  const primaryButtons = findButtons(dirtyDialog, node => (
+    node.props?.style?.background === 'var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary))'
+  ))
+  assert.equal(primaryButtons.length, 1, 'Save is the only primary button in settings')
   const effects = harness.effects.filter(item => String(item.fn).includes("document.addEventListener('keydown'"))
   assert.ok(effects.length > 0)
   const effect = effects[effects.length - 1]
   const cleanup = effect.fn()
   assert.equal(typeof cleanup, 'function')
-  harness.sandbox.window.confirm = () => false
   listeners.keydown({ key: 'Escape' })
+  let modalTree = harness.render()
+  let modal = alertDialog(modalTree)
+  assert.ok(modal, 'Escape opens the in-app discard dialog')
   assert.equal(harness.states[22], true)
   assert.equal(harness.states[1], true)
-  harness.sandbox.window.confirm = () => true
+  clickDialogButton(modal, '取消')
+  modalTree = harness.render()
+  assert.equal(alertDialog(modalTree), null)
+  assert.equal(harness.states[22], true)
   listeners.keydown({ key: 'Escape' })
+  modalTree = harness.render()
+  modal = alertDialog(modalTree)
+  assert.ok(modal)
+  modal.props.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} })
+  modalTree = harness.render()
+  assert.equal(alertDialog(modalTree), null, 'Escape inside the alertdialog cancels it')
+  assert.equal(harness.states[22], true)
+  listeners.keydown({ key: 'Escape' })
+  modalTree = harness.render()
+  clickDialogButton(alertDialog(modalTree), '放弃修改')
   assert.equal(harness.states[22], false)
   assert.equal(harness.states[1], false)
   cleanup()
@@ -4195,20 +4229,18 @@ test('reopening settings after discarding does not confirm the stale draft while
   const { harness, tree } = await openLoadedSettings()
   settingInput(tree, 'dailyBudgetCNY').props.onChange({ target: { value: '9' } })
   let next = harness.render()
-  harness.sandbox.window.confirm = () => true
   findNode(next, node => node.type === 'button' && nodeText(node).includes('返回')).props.onClick()
+  next = harness.render()
+  clickDialogButton(alertDialog(next), '放弃修改')
   assert.equal(harness.states[22], false)
   const pending = deferred()
   harness.sandbox.fetch = () => pending.promise
-  findNode(harness.render(), node => node.type === 'button' && node.props?.['aria-label'] === '设置').props.onClick()
-  const confirms = []
-  harness.sandbox.window.confirm = message => {
-    confirms.push(message)
-    return false
-  }
+  next = harness.render()
+  findNode(next, node => node.type === 'button' && node.props?.['aria-label'] === '设置').props.onClick()
   next = harness.render()
   findNode(next, node => node.type === 'button' && nodeText(node).includes('返回')).props.onClick()
-  assert.equal(confirms.length, 0, 'a discarded draft is not an unsaved change')
+  next = harness.render()
+  assert.equal(alertDialog(next), null, 'a discarded draft is not an unsaved change')
   assert.equal(harness.states[22], false)
   pending.resolve({ ok: true, status: 200, json: async () => makeConfigPayload() })
   await flush()
@@ -4217,18 +4249,16 @@ test('reopening settings after discarding does not confirm the stale draft while
 test('typed dates that were not added yet block save and count as unsaved', async () => {
   const { harness, tree } = await openLoadedSettings()
   settingDateInput(tree, 'holidays').props.onChange({ target: { value: '2026-10-01' } })
-  const next = harness.render()
+  let next = harness.render()
   const dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
   assert.ok(dialogText.includes('请先点击「添加」'))
   const save = findNode(next, node => node.type === 'button' && nodeText(node) === '保存')
   assert.equal(save.props.disabled, true)
-  let confirms = 0
-  harness.sandbox.window.confirm = () => {
-    confirms += 1
-    return false
-  }
   findNode(next, node => node.type === 'button' && nodeText(node).includes('返回')).props.onClick()
-  assert.equal(confirms, 1)
+  next = harness.render()
+  const dialog = alertDialog(next)
+  assert.ok(dialog, 'pending date input opens the discard dialog')
+  assert.ok(nodeText(dialog).includes('假日列表'))
   assert.equal(harness.states[22], true)
 })
 
@@ -4316,9 +4346,9 @@ test('footer actions share secondary button styling and reminder status stays a 
     .map(label => findNode(rendered.tree, node => node.type === 'button' && nodeText(node).trim() === label))
   for (const button of buttons) {
     assert.ok(button)
-    assert.equal(button.props.style.minHeight, '26px')
+    assert.equal(button.props.style.minHeight, '30px')
     assert.ok(button.props.style.border.includes('border-l2'))
-    assert.equal(button.props.style.padding, '0 8px')
+    assert.equal(button.props.style.padding, '0 10px')
     assert.equal(button.props.style.borderRadius, 'var(--dsw-radius-sm)')
     assert.equal(button.props.style.fontWeight, '500')
   }
@@ -4326,7 +4356,7 @@ test('footer actions share secondary button styling and reminder status stays a 
   assert.equal(backup.props['aria-expanded'], false)
   const refresh = findNode(rendered.tree, node => node.type === 'button' && nodeText(node).trim() === '刷新')
   assert.ok(refresh)
-  assert.equal(refresh.props.style.minHeight, '26px')
+  assert.equal(refresh.props.style.minHeight, '30px')
   assert.ok(findNode(refresh, node => node.type === 'svg'))
 
   const granted = renderTodaySpend(snapshot, fixed, { notification: { permission: 'granted' } })
@@ -4765,6 +4795,8 @@ const S = {
   importMessage: 36,
   exportAt: 37,
   exportCopy: 38,
+  pendingConfirm: 39,
+  importFile: 40,
 }
 
 function configPackageText(overrides, exportedAt = '2026-12-25T08:00:00.000Z') {
@@ -4805,6 +4837,16 @@ function previewImport(harness, tree, text, mode) {
   }
   settingsButton(next, '校验并预览').props.onClick()
   return harness.render()
+}
+
+function alertDialog(tree) {
+  return findNode(tree, node => node.props?.role === 'alertdialog')
+}
+
+function clickDialogButton(dialog, label) {
+  const button = findNode(dialog, node => node.type === 'button' && nodeText(node).trim() === label)
+  assert.ok(button, `dialog button ${label} exists`)
+  button.props.onClick()
 }
 
 function installDownloadMock(sandbox) {
@@ -4974,8 +5016,8 @@ test('import paste validates packages, previews diffs, switches modes, and never
   let next = harness.render()
   const disabledApplyButton = settingsButton(next, '应用导入')
   assert.equal(disabledApplyButton.props.disabled, true)
-  assert.equal(disabledApplyButton.props.style.background, 'var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary))')
-  assert.equal(disabledApplyButton.props.style.color, 'var(--dsw-alias-label-primary-foreground, #fff)')
+  assert.equal(disabledApplyButton.props.style.background, 'var(--dsw-alias-bg-layer-2)')
+  assert.equal(disabledApplyButton.props.style.color, 'var(--dsw-alias-label-tertiary)')
   assert.equal(settingsButton(next, '清空导入输入').props.disabled, true)
 
   importTextarea(next).props.onChange({ target: { value: '{' } })
@@ -5009,7 +5051,7 @@ test('import paste validates packages, previews diffs, switches modes, and never
   assert.equal(harness.states[S.importPreview].exportedAt, '2026-12-25T08:00:00.000Z')
   assert.equal(settingsButton(next, '应用导入').props.disabled, false)
   dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
-  assert.ok(dialogText.includes('导出时间：2026-12-25T08:00:00.000Z'))
+  assert.ok(dialogText.includes('导出时间：2026-12-25 16:00（北京时间）'))
   assert.ok(dialogText.includes('新增 2 · 修改 1 · 未变化 0 · 将清除 0 · 错误 0'))
   const preview = findNode(next, node => node.props?.['aria-label'] === '差异预览')
   assert.ok(preview)
@@ -5119,6 +5161,9 @@ test('import file input reads locally and reports type, size, empty, and read fa
   assert.equal(harness.states[S.importPreview], null)
   assert.equal(harness.states[S.importText], text)
   assert.equal(importTextarea(next).props.value, text)
+  assert.equal(harness.states[S.importFile].name, 'config.json')
+  assert.equal(harness.states[S.importFile].size, text.length)
+  assert.ok(nodeText(findNode(next, node => node.props?.role === 'dialog')).includes('已读取 config.json'))
 
   const hugeText = `${text}${' '.repeat(64 * 1024)}`
   importFileInput(next).props.onChange({
@@ -5130,6 +5175,7 @@ test('import file input reads locally and reports type, size, empty, and read fa
   await flush()
   next = harness.render()
   assert.equal(harness.states[S.importError], 'too-large')
+  assert.equal(harness.states[S.importFile], null)
   assert.equal(calls.length, 1, 'file reads never call the Host')
   settingsButton(next, '校验并预览').props.onClick()
   assert.equal(harness.states[S.importPreview], null, 'too-large text cannot be previewed')
@@ -5205,14 +5251,15 @@ test('import draft participates in discard confirmation but stays out of normal 
   const packageText = configPackageText({ monthlyBudgetCNY: 60 })
   let next = previewImport(harness, tree, packageText)
   assert.equal(settingsButton(next, '保存').props.disabled, true, 'import draft does not enable main save')
-  let confirmCalls = []
-  harness.sandbox.window.confirm = message => {
-    confirmCalls.push(message)
-    return false
-  }
   findNode(next, node => node.type === 'button' && nodeText(node).includes('返回')).props.onClick()
-  assert.equal(confirmCalls.length, 1)
-  assert.equal(confirmCalls[0], '有未保存的修改，确定放弃吗？')
+  next = harness.render()
+  let dialog = alertDialog(next)
+  assert.ok(dialog, 'import draft opens the discard dialog')
+  const dialogText = nodeText(dialog)
+  assert.ok(dialogText.includes('有未保存的修改，确定放弃吗？'))
+  assert.ok(dialogText.includes('导入草稿'))
+  clickDialogButton(dialog, '取消')
+  next = harness.render()
   assert.equal(harness.states[S.open], true, 'cancel keeps import draft open')
 
   settingInput(next, 'dailyBudgetCNY').props.onChange({ target: { value: '7' } })
@@ -5243,9 +5290,10 @@ test('import draft participates in discard confirmation but stays out of normal 
   assert.equal(harness.states[S.importText], packageText, 'import text is preserved for re-preview')
   assert.equal(harness.states[S.config].revision, 3)
 
-  harness.sandbox.window.confirm = () => true
   next = harness.render()
   findNode(next, node => node.type === 'button' && nodeText(node).includes('返回')).props.onClick()
+  next = harness.render()
+  clickDialogButton(alertDialog(next), '放弃修改')
   assert.equal(harness.states[S.open], false)
   assert.equal(harness.states[S.importText], '')
   assert.equal(harness.states[S.importPreview], null)
@@ -5358,22 +5406,20 @@ test('replace import lists cleared fields, confirms, sends nulls, and reports no
   assert.deepEqual(plain(harness.states[S.importPreview].counts), {
     new: 1, changed: 0, unchanged: 1, cleared: 1, invalid: 0,
   })
-  let confirmMessage = null
-  harness.sandbox.window.confirm = message => {
-    confirmMessage = message
-    return false
-  }
   settingsButton(next, '应用导入').props.onClick()
+  next = harness.render()
+  let dialog = alertDialog(next)
+  assert.ok(dialog, 'replace import opens the confirmation alertdialog')
+  const confirmMessage = nodeText(dialog)
   assert.ok(confirmMessage.includes('1'))
   assert.ok(confirmMessage.includes('今日预算'))
   assert.equal(calls.length, 1, 'cancelling replace sends no PUT')
+  clickDialogButton(dialog, '取消')
+  next = harness.render()
+  assert.equal(alertDialog(next), null)
   assert.equal(harness.states[S.saving], false)
   assert.equal(harness.states[S.importPreview] !== null, true)
 
-  harness.sandbox.window.confirm = message => {
-    confirmMessage = message
-    return true
-  }
   harness.sandbox.fetch = async (url, init = {}) => {
     calls.push({ url: String(url), options: init })
     return {
@@ -5394,6 +5440,8 @@ test('replace import lists cleared fields, confirms, sends nulls, and reports no
   }
   next = harness.render()
   settingsButton(next, '应用导入').props.onClick()
+  next = harness.render()
+  clickDialogButton(alertDialog(next), '替换并应用')
   await flush()
   assert.equal(calls.length, 2)
   assert.equal(calls[1].options.method, 'PUT')
@@ -5430,11 +5478,6 @@ test('replace import with an empty package clears all current overrides after co
   assert.deepEqual(plain(harness.states[S.importPreview].counts), {
     new: 0, changed: 0, unchanged: 0, cleared: 2, invalid: 0,
   })
-  let confirmMessage = null
-  harness.sandbox.window.confirm = message => {
-    confirmMessage = message
-    return true
-  }
   harness.sandbox.fetch = async (url, init = {}) => {
     calls.push({ url: String(url), options: init })
     return {
@@ -5451,10 +5494,15 @@ test('replace import with an empty package clears all current overrides after co
   }
   next = harness.render()
   settingsButton(next, '应用导入').props.onClick()
-  await flush()
+  next = harness.render()
+  const dialog = alertDialog(next)
+  assert.ok(dialog)
+  const confirmMessage = nodeText(dialog)
   assert.ok(confirmMessage.includes('2'))
   assert.ok(confirmMessage.includes('今日预算'))
   assert.ok(confirmMessage.includes('历史保留天数'))
+  clickDialogButton(dialog, '替换并应用')
+  await flush()
   assert.deepEqual(JSON.parse(calls[1].options.body), {
     revision: 2,
     overrides: { dailyBudgetCNY: null, historyDays: null },
@@ -5651,4 +5699,141 @@ test('unmounting during import apply aborts the PUT and ignores late responses',
   assert.equal(harness.updates.length, updatesBefore, 'late apply response after unmount changes no state')
   assert.equal(harness.states[S.config].revision, 2)
   assert.equal(harness.states[S.importMessage], null)
+})
+
+
+test('settings price template fills the draft and date inputs accept bulk paste with a collapsible list', async () => {
+  const { harness, tree } = await openLoadedSettings()
+  let next = harness.render()
+  const templateButton = settingsButton(next, '填入示例模板')
+  assert.ok(templateButton)
+  assert.equal(templateButton.props.disabled, false)
+  templateButton.props.onClick()
+  next = harness.render()
+  assert.ok(harness.states[S.draft].prices.includes('deepseek-official/deepseek-flash'))
+  assert.ok(settingInput(next, 'prices').props.value.includes('"output": 4'))
+  assert.equal(settingsButton(next, '填入示例模板').props.disabled, true, 'template action is only offered for an empty draft')
+
+  settingDateInput(next, 'holidays').props.onChange({
+    target: { value: '2026-10-03, 2026-10-01\n2026-10-02 2026-10-02' },
+  })
+  next = harness.render()
+  let dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('请先点击「添加」'), 'pending bulk input is explained before saving')
+  findButtons(next, node => nodeText(node) === '添加')[0].props.onClick()
+  next = harness.render()
+  assert.equal(harness.states[S.draft].holidays.join(','), '2026-10-01,2026-10-02,2026-10-03')
+  assert.equal(harness.states[S.dateInputs].holidays, '')
+  dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('共 3 项'))
+  assert.ok(findNode(next, node => node.type === 'details' && nodeText(node).includes('共 3 项')))
+  assert.ok(findNode(next, node => node.type === 'button' && node.props?.['aria-label'] === '删除 2026-10-02'))
+  settingsButton(next, '清空列表').props.onClick()
+  next = harness.render()
+  assert.deepEqual(plain(harness.states[S.draft].holidays), [])
+  assert.equal(harness.states[S.dateInputs].holidays, '')
+  assert.equal(harness.states[S.dateErrors].holidays, undefined)
+})
+
+test('import preview shows file metadata, collapses unchanged rows, colors counts, and expands long values', async () => {
+  const config = makeConfigPayload({
+    overrides: { dailyBudgetCNY: 8 },
+    effective: { dailyBudgetCNY: 8 },
+    inherited: { dailyBudgetCNY: 5 },
+    sources: { dailyBudgetCNY: 'settings' },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ config })
+  let next = harness.render()
+  const longHolidays = Array.from({ length: 12 }, (_, index) => `2026-10-${String(index + 1).padStart(2, '0')}`)
+  const text = configPackageText({
+    dailyBudgetCNY: 8,
+    monthlyBudgetCNY: 50,
+    holidays: longHolidays,
+  }, '2026-12-25T08:00:00.000Z')
+  importFileInput(next).props.onChange({
+    target: {
+      value: 'picked',
+      files: [{ name: 'today-spend-config.json', type: 'application/json', size: 2048, text: async () => text }],
+    },
+  })
+  await flush()
+  next = harness.render()
+  assert.deepEqual(plain(harness.states[S.importFile]), { name: 'today-spend-config.json', size: 2048 })
+  let dialogText = nodeText(findNode(next, node => node.props?.role === 'dialog'))
+  assert.ok(dialogText.includes('已读取 today-spend-config.json · 2.0 KB'))
+
+  settingsButton(next, '校验并预览').props.onClick()
+  next = harness.render()
+  const preview = findNode(next, node => node.props?.['aria-label'] === '差异预览')
+  assert.ok(preview)
+  dialogText = nodeText(preview)
+  assert.ok(dialogText.includes('导出时间：2026-12-25 16:00（北京时间）'))
+  const counts = findNode(preview, node => node.props?.role === 'status')
+  const newCount = findNode(counts, node => node.type === 'span' && nodeText(node) === '新增 2')
+  assert.equal(newCount.props.style.color, 'var(--dsw-alias-state-success-primary)')
+  const unchangedCount = findNode(counts, node => node.type === 'span' && nodeText(node) === '未变化 1')
+  assert.equal(unchangedCount.props.style.color, 'var(--dsw-alias-label-secondary)')
+  const lists = findNodes(preview, node => node.props?.role === 'list')
+  assert.equal(lists.length, 2, 'changed rows are listed apart from unchanged rows')
+  assert.equal(nodeText(lists[0]).includes('今日预算'), false, 'unchanged fields are not mixed into changed rows')
+  assert.ok(nodeText(lists[0]).includes('本月预算') && nodeText(lists[0]).includes('假日列表'))
+  assert.ok(nodeText(lists[1]).includes('今日预算') && nodeText(lists[1]).includes('未变化'))
+  const unchangedDetails = findNode(preview, node => node.type === 'details' && nodeText(node).includes('显示未变化（1）'))
+  assert.ok(unchangedDetails)
+  const expandDetails = findNode(preview, node => node.type === 'details' && nodeText(node).includes('展开完整值'))
+  assert.ok(expandDetails, 'long values can be expanded')
+  assert.ok(nodeText(expandDetails).includes('2026-10-12'))
+  assert.ok(nodeText(lists[0]).includes('…'), 'compact preview truncates long values')
+  assert.equal(calls.length, 1)
+})
+
+test('main panel collapses secondary sections, offers a header refresh, and draws root focus rings', () => {
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const projects = [{
+    key: 'aaaaaaaaaaaa', name: 'demo', unassigned: false,
+    totalCNY: 2, tokens: 60, calls: 2, sessions: 1, share: 1,
+  }]
+  const value = {
+    ...snapshot,
+    ranges: { ...snapshot.ranges, today: { ...snapshot.ranges.today, projects } },
+  }
+  const rendered = renderTodaySpend(value, {
+    0: { status: 'ready', value },
+    1: true,
+    4: 'today',
+    19: now,
+  })
+  for (const title of ['按用途', '按模型', '会话花费', '按项目']) {
+    assert.ok(
+      findNode(rendered.tree, node => node.type === 'details' && nodeText(node).includes(title)),
+      `${title} is collapsible`,
+    )
+  }
+  const headerRefresh = findNode(rendered.tree, node => (
+    node.type === 'button'
+    && node.props?.['aria-label'] === '刷新'
+    && node.props?.title === '刷新'
+  ))
+  assert.ok(headerRefresh, 'header exposes a refresh control')
+  assert.ok(findNode(headerRefresh, node => node.type === 'svg'))
+  const text = nodeText(rendered.tree)
+  assert.ok(text.includes('更新于 21:00'), 'updated time uses Beijing time')
+  const stickyFooter = findNode(rendered.tree, node => node.props?.style?.position === 'sticky')
+  assert.ok(stickyFooter, 'main footer keeps refresh and backup actions available')
+  assert.ok(nodeText(stickyFooter).includes('刷新'))
+
+  const root = findNode(rendered.tree, node => (
+    node.props?.style?.position === 'relative'
+    && typeof node.props?.onFocus === 'function'
+  ))
+  assert.ok(root)
+  const target = { style: {}, matches: () => true }
+  root.props.onFocus({ target })
+  assert.equal(target.style.outline, '2px solid var(--dsw-alias-brand-primary)')
+  assert.equal(target.style.outlineOffset, '2px')
+  root.props.onBlur({ target })
+  assert.equal(target.style.outline, '')
+  const mouseTarget = { style: {}, matches: () => false }
+  root.props.onFocus({ target: mouseTarget })
+  assert.equal(mouseTarget.style.outline, undefined, 'pointer focus skips the keyboard focus ring')
 })

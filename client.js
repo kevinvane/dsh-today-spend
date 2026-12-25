@@ -109,8 +109,11 @@ window.__ModuleLoader__.load({
         'backup.invalid': 'Not usable',
         'backup.restore': 'Restore',
         'backup.confirm': 'Restore this backup? The current ledger is copied aside first.',
+        'backup.confirmTitle': 'Restore this backup?',
         'backup.done': 'Backup restored.',
         'backup.failed': 'Restore failed',
+        'backup.loadFailed': 'Could not load backups.',
+        'backup.item': 'Backup {generation} · {time} · {size}',
         'backup.size': '{size}',
         'budget.daily': 'Today\'s budget',
         'budget.monthly': 'This month\'s budget',
@@ -192,12 +195,22 @@ window.__ModuleLoader__.load({
         'notify.anomalyTitle': 'Spending spike today',
         'notify.anomalyBody': 'Today {spent}, about {ratio}× the recent median of {baseline}.',
         'updated': 'Updated {time}',
+        'time.beijingTimestamp': '{time} (Beijing time)',
+        'confirm.cancel': 'Cancel',
+        'confirm.restore': 'Restore backup',
+        'confirm.discard': 'Discard changes',
+        'confirm.resetAll': 'Clear all overrides',
+        'confirm.replaceImport': 'Replace and apply',
         'note': 'Estimated from DeepSeek list prices. Holidays can be configured.',
         'noUsage': 'No model usage yet in this range.',
         'unpriced': '{tokens} tokens used an unpriced model and are excluded from the amount.',
         'failedLogs': '{count} session logs could not be read; the amount may be low.',
         'coverage.liveSince': 'Calls outside session logs (auto-review, titles, …) are counted from {date}.',
         'readError': 'Could not read spend.',
+        'error.http': 'HTTP {status}',
+        'error.network': 'Network unavailable',
+        'error.invalidData': 'Invalid response data',
+        'error.unknown': 'Unexpected error',
         'readOnly.warning': 'Read-only mode: the ledger cannot be saved, so usage collected now will be lost after restart.',
         'readOnly.restoreUnavailable': 'Backups cannot be restored while the ledger is read-only.',
         'settings.open': 'Settings',
@@ -207,6 +220,8 @@ window.__ModuleLoader__.load({
         'settings.loadFailed': 'Could not load configuration',
         'settings.retry': 'Retry',
         'settings.section.basic': 'Budget, history, and alerts',
+        'settings.section.budget': 'Budgets and history',
+        'settings.section.alerts': 'Alerts',
         'settings.field.dailyBudgetCNY': 'Today\'s budget',
         'settings.field.monthlyBudgetCNY': 'This month\'s budget',
         'settings.field.historyDays': 'History retention days',
@@ -246,6 +261,8 @@ window.__ModuleLoader__.load({
         'settings.savedRebuild': 'Saved and applied immediately; rebuilding history in the background',
         'settings.invalidFields': 'Fix the highlighted fields first.',
         'settings.unsavedConfirm': 'Discard unsaved changes?',
+        'settings.unsavedImportItem': 'Import draft (not applied yet)',
+        'settings.unsavedTitle': 'Discard unsaved changes?',
         'settings.conflict': 'Configuration was updated in another window',
         'settings.reloadDiscard': 'Reload (discard changes)',
         'settings.reload': 'Reload',
@@ -274,6 +291,8 @@ window.__ModuleLoader__.load({
         'settings.hint.calendarPrecedence': 'If a date appears in both lists, makeup workdays take precedence.',
         'settings.hint.prices': 'Only include fields you override; provider/model wins over a bare model; missing fields fall back to base prices; saved prices re-estimate history.',
         'settings.prices.format': 'Format',
+        'settings.prices.templateTitle': 'Example template',
+        'settings.prices.template': 'Insert price template',
         'settings.prices.clear': 'Clear price overrides',
         'settings.prices.invalidJson': 'Invalid JSON syntax',
         'settings.prices.preview': 'Effective prices (CNY / 1M tokens)',
@@ -284,7 +303,11 @@ window.__ModuleLoader__.load({
         'settings.prices.output': 'Output',
         'settings.holidays.add': 'Add',
         'settings.holidays.remove': 'Remove',
-        'settings.holidays.placeholder': 'YYYY-MM-DD',
+        'settings.holidays.placeholder': 'YYYY-MM-DD (comma-separated for several)',
+        'settings.holidays.bulk': 'Bulk paste dates',
+        'settings.holidays.bulkPlaceholder': 'Paste dates separated by commas, spaces, or new lines',
+        'settings.holidays.bulkAdd': 'Add dates',
+        'settings.holidays.clear': 'Clear list',
         'settings.holidays.empty': 'No dates yet',
         'settings.holidays.invalid': 'Enter a real date in YYYY-MM-DD format',
         'settings.holidays.duplicate': 'Date is already in the list',
@@ -294,6 +317,7 @@ window.__ModuleLoader__.load({
         'settings.resetAll': 'Clear all panel overrides',
         'settings.resetAllHint': '{count} panel override(s) currently active',
         'settings.resetAllConfirm': 'Clear all panel overrides ({count} fields)? Fields still set in cordis.patch.yml fall back to their configured values; cordis.patch.yml will not be modified. Continue?',
+        'settings.resetAllTitle': 'Clear all panel overrides?',
         'settings.resetAllDone': 'All panel overrides cleared and applied immediately',
         'settings.resetAllDoneRebuild': 'All panel overrides cleared and applied immediately; rebuilding history in the background',
         'settings.warnings.title': 'Ignored invalid configuration',
@@ -321,6 +345,7 @@ window.__ModuleLoader__.load({
         'settings.import.mode.replace': 'Replace (remove current overrides missing from the package)',
         'settings.import.apply': 'Apply import',
         'settings.import.confirmReplace': 'Replace import will remove {count} current panel override(s): {fields}. Continue?',
+        'settings.import.confirmReplaceTitle': 'Confirm replace import',
         'settings.import.done': 'Imported and applied immediately',
         'settings.import.doneRebuild': 'Imported and applied immediately; rebuilding history in the background',
         'settings.import.noChanges': 'The package matches the current configuration; nothing to apply.',
@@ -328,6 +353,14 @@ window.__ModuleLoader__.load({
         'settings.import.fieldError': '{field}: {reason}',
         'settings.import.previewTitle': 'Diff preview',
         'settings.import.counts': 'New {new} · Changed {changed} · Unchanged {unchanged} · Cleared {cleared} · Errors {invalid}',
+        'settings.import.count.new': 'New {count}',
+        'settings.import.count.changed': 'Changed {count}',
+        'settings.import.count.unchanged': 'Unchanged {count}',
+        'settings.import.count.cleared': 'Cleared {count}',
+        'settings.import.count.invalid': 'Errors {count}',
+        'settings.import.showUnchanged': 'Show unchanged ({count})',
+        'settings.import.expandValue': 'Show full value',
+        'settings.import.fileLoaded': 'Loaded {name} · {size}',
         'settings.import.current': 'Current: {value} ({source})',
         'settings.import.imported': 'Import: {value}',
         'settings.import.cleared': 'Overrides cleared (inherited value applies)',
@@ -435,8 +468,11 @@ window.__ModuleLoader__.load({
         'backup.invalid': '不可用',
         'backup.restore': '恢复',
         'backup.confirm': '恢复这份备份？当前账本会先另存一份。',
+        'backup.confirmTitle': '恢复这份备份？',
         'backup.done': '备份已恢复。',
         'backup.failed': '恢复失败',
+        'backup.loadFailed': '备份列表读取失败。',
+        'backup.item': '备份 {generation} · {time} · {size}',
         'backup.size': '{size}',
         'budget.daily': '今日预算',
         'budget.monthly': '本月预算',
@@ -518,12 +554,22 @@ window.__ModuleLoader__.load({
         'notify.anomalyTitle': '今日消耗异常升高',
         'notify.anomalyBody': '今日已用 {spent}，约为近期中位数 {baseline} 的 {ratio} 倍。',
         'updated': '更新于 {time}',
+        'time.beijingTimestamp': '{time}（北京时间）',
+        'confirm.cancel': '取消',
+        'confirm.restore': '恢复备份',
+        'confirm.discard': '放弃修改',
+        'confirm.resetAll': '清除全部覆盖',
+        'confirm.replaceImport': '替换并应用',
         'note': '按 DeepSeek 官方价格估算，可在配置里补充法定节假日。',
         'noUsage': '这个范围内还没有模型用量。',
         'unpriced': '另有 {tokens} tokens 属于未定价模型，未计入金额。',
         'failedLogs': '{count} 个会话日志读取失败，金额可能偏低。',
         'coverage.liveSince': '自动审查、标题生成等会话外调用自 {date} 起计入。',
         'readError': '用量读取失败。',
+        'error.http': 'HTTP {status}',
+        'error.network': '网络不可用',
+        'error.invalidData': '响应数据无效',
+        'error.unknown': '发生未知错误',
         'readOnly.warning': '只读模式：当前无法将用量写入账本，重启后本次新增数据会丢失。',
         'readOnly.restoreUnavailable': '只读模式下无法恢复备份。',
         'settings.open': '设置',
@@ -533,6 +579,8 @@ window.__ModuleLoader__.load({
         'settings.loadFailed': '配置读取失败',
         'settings.retry': '重试',
         'settings.section.basic': '预算、历史与提醒',
+        'settings.section.budget': '预算与历史',
+        'settings.section.alerts': '提醒',
         'settings.field.dailyBudgetCNY': '今日预算',
         'settings.field.monthlyBudgetCNY': '本月预算',
         'settings.field.historyDays': '历史保留天数',
@@ -572,6 +620,8 @@ window.__ModuleLoader__.load({
         'settings.savedRebuild': '已保存，立即生效；正在后台重建历史',
         'settings.invalidFields': '请先修正标出的字段。',
         'settings.unsavedConfirm': '有未保存的修改，确定放弃吗？',
+        'settings.unsavedImportItem': '导入草稿（尚未应用）',
+        'settings.unsavedTitle': '放弃未保存的修改？',
         'settings.conflict': '配置已在其他窗口更新',
         'settings.reloadDiscard': '重新加载（放弃修改）',
         'settings.reload': '重新加载',
@@ -600,6 +650,8 @@ window.__ModuleLoader__.load({
         'settings.hint.calendarPrecedence': '同一天同时出现在两个列表时，以调休上班日为准。',
         'settings.hint.prices': '只写需要覆盖的字段；provider/model 优先于裸模型；缺失字段回退基础价；保存后历史金额会按新价格重新估算。',
         'settings.prices.format': '格式化',
+        'settings.prices.templateTitle': '示例模板',
+        'settings.prices.template': '填入示例模板',
         'settings.prices.clear': '清除价格覆盖',
         'settings.prices.invalidJson': 'JSON 语法不正确',
         'settings.prices.preview': '当前生效价格（¥ / 百万 tokens）',
@@ -610,7 +662,11 @@ window.__ModuleLoader__.load({
         'settings.prices.output': '输出',
         'settings.holidays.add': '添加',
         'settings.holidays.remove': '删除',
-        'settings.holidays.placeholder': 'YYYY-MM-DD',
+        'settings.holidays.placeholder': 'YYYY-MM-DD（多个可用逗号分隔）',
+        'settings.holidays.bulk': '批量粘贴日期',
+        'settings.holidays.bulkPlaceholder': '粘贴多个日期，用逗号、空格或换行分隔',
+        'settings.holidays.bulkAdd': '批量添加',
+        'settings.holidays.clear': '清空列表',
         'settings.holidays.empty': '暂无日期',
         'settings.holidays.invalid': '请输入真实日期，格式 YYYY-MM-DD',
         'settings.holidays.duplicate': '日期已存在',
@@ -620,6 +676,7 @@ window.__ModuleLoader__.load({
         'settings.resetAll': '清除全部面板覆盖',
         'settings.resetAllHint': '当前有 {count} 项面板覆盖',
         'settings.resetAllConfirm': '将清除全部面板覆盖（共 {count} 项）。若 cordis.patch.yml 中仍配置了这些字段，将回到配置文件的值；不会修改 cordis.patch.yml。继续吗？',
+        'settings.resetAllTitle': '清除全部面板覆盖？',
         'settings.resetAllDone': '已清除全部面板覆盖，立即生效',
         'settings.resetAllDoneRebuild': '已清除全部面板覆盖，立即生效；正在后台重建历史',
         'settings.warnings.title': '已忽略无效配置',
@@ -647,6 +704,7 @@ window.__ModuleLoader__.load({
         'settings.import.mode.replace': '替换导入（移除包内未出现的当前覆盖）',
         'settings.import.apply': '应用导入',
         'settings.import.confirmReplace': '替换导入将移除 {count} 项当前面板覆盖：{fields}。继续吗？',
+        'settings.import.confirmReplaceTitle': '确认替换导入',
         'settings.import.done': '已导入并立即生效',
         'settings.import.doneRebuild': '已导入并立即生效；正在后台重建历史',
         'settings.import.noChanges': '导入内容与当前配置一致，无需应用。',
@@ -654,6 +712,14 @@ window.__ModuleLoader__.load({
         'settings.import.fieldError': '{field}：{reason}',
         'settings.import.previewTitle': '差异预览',
         'settings.import.counts': '新增 {new} · 修改 {changed} · 未变化 {unchanged} · 将清除 {cleared} · 错误 {invalid}',
+        'settings.import.count.new': '新增 {count}',
+        'settings.import.count.changed': '修改 {count}',
+        'settings.import.count.unchanged': '未变化 {count}',
+        'settings.import.count.cleared': '将清除 {count}',
+        'settings.import.count.invalid': '错误 {count}',
+        'settings.import.showUnchanged': '显示未变化（{count}）',
+        'settings.import.expandValue': '展开完整值',
+        'settings.import.fileLoaded': '已读取 {name} · {size}',
         'settings.import.current': '当前：{value}（{source}）',
         'settings.import.imported': '导入：{value}',
         'settings.import.cleared': '导入后清除面板覆盖（使用继承值）',
@@ -748,6 +814,10 @@ window.__ModuleLoader__.load({
         cursor: 'default',
         outline: 'none',
       },
+      cardWide: {
+        width: 'min(680px, calc(100vw - 24px))',
+        maxHeight: 'min(720px, calc(100dvh - 120px))',
+      },
       headRow: {
         display: 'flex',
         alignItems: 'center',
@@ -766,7 +836,8 @@ window.__ModuleLoader__.load({
       dateInput: {
         boxSizing: 'border-box',
         width: '132px',
-        padding: '2px 4px',
+        minHeight: '30px',
+        padding: '3px 6px',
         border: '0.5px solid var(--dsw-alias-border-l2)',
         borderRadius: 'var(--dsw-radius-sm)',
         background: 'var(--dsw-alias-bg-layer-1)',
@@ -817,7 +888,9 @@ window.__ModuleLoader__.load({
       },
       tab: {
         flex: '1 1 0',
-        padding: '2px 6px',
+        boxSizing: 'border-box',
+        minHeight: '28px',
+        padding: '4px 8px',
         border: 'none',
         borderRadius: 'var(--dsw-radius-sm)',
         background: 'transparent',
@@ -905,7 +978,12 @@ window.__ModuleLoader__.load({
       sessionMain: { flex: '1 1 auto', minWidth: 0, cursor: 'pointer' },
       copyButton: {
         flex: 'none',
-        padding: '0 4px',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minWidth: '28px',
+        minHeight: '28px',
+        padding: '0 6px',
         border: 'none',
         borderRadius: 'var(--dsw-radius-sm)',
         background: 'transparent',
@@ -1045,8 +1123,12 @@ window.__ModuleLoader__.load({
         gap: '6px',
       },
       linkButton: {
-        padding: '4px 6px',
-        margin: '-4px -6px',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minHeight: '28px',
+        padding: '3px 6px',
+        margin: '-3px -6px',
         border: 'none',
         borderRadius: 'var(--dsw-radius-sm)',
         background: 'transparent',
@@ -1059,10 +1141,10 @@ window.__ModuleLoader__.load({
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: '4px',
+        gap: '6px',
         boxSizing: 'border-box',
-        minHeight: '26px',
-        padding: '0 8px',
+        minHeight: '30px',
+        padding: '0 10px',
         margin: '0',
         border: '0.5px solid var(--dsw-alias-border-l2)',
         borderRadius: 'var(--dsw-radius-sm)',
@@ -1082,8 +1164,14 @@ window.__ModuleLoader__.load({
         color: 'var(--dsw-alias-brand-primary)',
         fontWeight: '600',
       },
-      secondaryButtonBusy: { opacity: 0.55, cursor: 'default' },
-      linkButtonBusy: { opacity: 0.55, cursor: 'default' },
+      secondaryButtonBusy: {
+        background: 'transparent',
+        borderColor: 'var(--dsw-alias-border-l2)',
+        color: 'var(--dsw-alias-label-tertiary)',
+        opacity: 0.65,
+        cursor: 'not-allowed',
+      },
+      linkButtonBusy: { opacity: 0.55, cursor: 'not-allowed' },
       error: { color: 'var(--dsw-alias-state-error-primary)' },
       warn: { color: 'var(--dsw-alias-state-warn-primary)' },
       readOnlyBanner: {
@@ -1124,7 +1212,8 @@ window.__ModuleLoader__.load({
         boxSizing: 'border-box',
         flex: '1 1 auto',
         minWidth: 0,
-        padding: '3px 6px',
+        minHeight: '32px',
+        padding: '4px 8px',
         border: '0.5px solid var(--dsw-alias-border-l2)',
         borderRadius: 'var(--dsw-radius-sm)',
         background: 'var(--dsw-alias-bg-layer-1)',
@@ -1159,8 +1248,13 @@ window.__ModuleLoader__.load({
         background: 'var(--dsw-specific-menu)',
       },
       settingsSave: {
-        padding: '4px 12px',
-        border: 'none',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        boxSizing: 'border-box',
+        minHeight: '32px',
+        padding: '0 14px',
+        border: '0.5px solid transparent',
         borderRadius: 'var(--dsw-radius-sm)',
         background: 'var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary))',
         color: 'var(--dsw-alias-label-primary-foreground, #fff)',
@@ -1169,7 +1263,35 @@ window.__ModuleLoader__.load({
         fontWeight: '600',
         cursor: 'pointer',
       },
-      settingsSaveDisabled: { opacity: 0.5, cursor: 'default' },
+      settingsSaveDisabled: {
+        borderColor: 'var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        color: 'var(--dsw-alias-label-tertiary)',
+        opacity: 1,
+        cursor: 'not-allowed',
+      },
+      settingsImportApply: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        boxSizing: 'border-box',
+        minHeight: '32px',
+        padding: '0 12px',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-secondary)',
+        font: 'inherit',
+        fontSize: '12px',
+        fontWeight: '500',
+        cursor: 'pointer',
+      },
+      settingsImportApplyDisabled: {
+        borderColor: 'var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        color: 'var(--dsw-alias-label-tertiary)',
+        cursor: 'not-allowed',
+      },
       settingsNote: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '11px', lineHeight: '15px', marginTop: '4px' },
       settingsCheckboxLabel: { display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--dsw-alias-label-primary)' },
       settingsList: { marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '2px' },
@@ -1179,7 +1301,7 @@ window.__ModuleLoader__.load({
         width: '100%',
         minHeight: '96px',
         resize: 'vertical',
-        padding: '4px 6px',
+        padding: '6px 8px',
         border: '0.5px solid var(--dsw-alias-border-l2)',
         borderRadius: 'var(--dsw-radius-sm)',
         background: 'var(--dsw-alias-bg-layer-1)',
@@ -1206,12 +1328,240 @@ window.__ModuleLoader__.load({
       },
       settingsPreviewList: { marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '4px' },
       settingsPreviewRow: {
-        padding: '4px 6px',
+        padding: '5px 7px',
         border: '0.5px solid var(--dsw-alias-border-l2)',
         borderRadius: 'var(--dsw-radius-sm)',
         background: 'var(--dsw-alias-bg-layer-1)',
         fontSize: '11px',
         lineHeight: '16px',
+      },
+      settingsSectionBlock: {
+        marginTop: '12px',
+        paddingTop: '10px',
+        borderTop: '0.5px solid var(--dsw-alias-border-l2)',
+      },
+      settingsSectionHeading: {
+        margin: '0 0 4px',
+        color: 'var(--dsw-alias-label-primary)',
+        fontSize: '12px',
+        fontWeight: '600',
+      },
+      settingsFieldset: { margin: 0, padding: 0, border: 'none', minWidth: 0 },
+      settingsGrid: {
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+        columnGap: '12px',
+      },
+      settingsDetails: {
+        marginTop: '12px',
+        paddingTop: '8px',
+        borderTop: '0.5px solid var(--dsw-alias-border-l2)',
+      },
+      settingsDetailsSummary: {
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '8px',
+        minHeight: '28px',
+        color: 'var(--dsw-alias-label-primary)',
+        fontSize: '12px',
+        fontWeight: '600',
+        cursor: 'pointer',
+      },
+      settingsDetailsBody: { marginTop: '6px' },
+      settingsInlineToggle: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '6px',
+        marginTop: '6px',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontSize: '11px',
+        cursor: 'pointer',
+      },
+      settingsImportCounts: {
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: '2px 6px',
+        marginTop: '4px',
+        fontSize: '11px',
+        lineHeight: '18px',
+      },
+      settingsImportCount: { fontWeight: '600', fontVariantNumeric: 'tabular-nums' },
+      settingsImportCountZero: {
+        color: 'var(--dsw-alias-label-tertiary)',
+        fontVariantNumeric: 'tabular-nums',
+      },
+      settingsImportCountSep: { color: 'var(--dsw-alias-label-tertiary)' },
+      settingsPreviewStatus: { fontSize: '11px', fontWeight: '600' },
+      settingsPreviewMore: { marginTop: '3px' },
+      settingsPreviewFull: {
+        margin: '3px 0 0',
+        padding: '5px 6px',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+        fontSize: '11px',
+        lineHeight: '16px',
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-all',
+      },
+      settingsDateChips: { display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' },
+      settingsDateChip: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '2px',
+        padding: '1px 3px 1px 7px',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: '999px',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontSize: '11px',
+        lineHeight: '18px',
+        fontVariantNumeric: 'tabular-nums',
+      },
+      settingsDateChipRemove: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minWidth: '26px',
+        minHeight: '26px',
+        padding: '0 3px',
+        border: 'none',
+        borderRadius: '999px',
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-tertiary)',
+        font: 'inherit',
+        fontSize: '11px',
+        cursor: 'pointer',
+      },
+      settingsTemplatePre: {
+        margin: '4px 0 0',
+        padding: '6px 8px',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+        fontSize: '11px',
+        lineHeight: '16px',
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-all',
+      },
+      modalBackdrop: {
+        position: 'fixed',
+        inset: 0,
+        zIndex: 1200,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '12px',
+        background: 'rgba(0, 0, 0, 0.38)',
+      },
+      modal: {
+        boxSizing: 'border-box',
+        width: 'min(380px, calc(100vw - 24px))',
+        padding: '14px',
+        border: '0.5px solid var(--dsw-alias-border-l2)',
+        borderRadius: 'var(--dsw-radius-lg)',
+        background: 'var(--dsw-specific-menu)',
+        boxShadow: 'var(--dsw-elevation-prominent)',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontSize: '12px',
+        lineHeight: '18px',
+        outline: 'none',
+      },
+      modalTitle: {
+        margin: 0,
+        color: 'var(--dsw-alias-label-primary)',
+        fontSize: '13px',
+        fontWeight: '600',
+      },
+      modalMessage: { margin: '8px 0 0' },
+      modalList: {
+        margin: '8px 0 0',
+        paddingLeft: '18px',
+        maxHeight: '150px',
+        overflowY: 'auto',
+        color: 'var(--dsw-alias-label-secondary)',
+      },
+      modalActions: {
+        display: 'flex',
+        flexWrap: 'wrap',
+        justifyContent: 'flex-end',
+        gap: '6px',
+        marginTop: '12px',
+      },
+      modalDangerButton: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        boxSizing: 'border-box',
+        minHeight: '32px',
+        padding: '0 12px',
+        border: '0.5px solid var(--dsw-alias-state-error-primary)',
+        borderRadius: 'var(--dsw-radius-sm)',
+        background: 'var(--dsw-alias-state-error-primary)',
+        color: 'var(--dsw-alias-label-primary-foreground, #fff)',
+        font: 'inherit',
+        fontSize: '12px',
+        fontWeight: '600',
+        cursor: 'pointer',
+      },
+      panelFooter: {
+        position: 'sticky',
+        bottom: '-16px',
+        zIndex: 1,
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '6px 8px',
+        marginTop: '8px',
+        padding: '8px 0 4px',
+        borderTop: '0.5px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-specific-menu)',
+      },
+      headerIconButton: {
+        minWidth: '30px',
+        padding: '0 6px',
+      },
+      collapsibleSection: {
+        marginTop: '10px',
+        paddingTop: '6px',
+        borderTop: '0.5px solid var(--dsw-alias-border-l2)',
+      },
+      collapsibleSummary: {
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '8px',
+        minHeight: '28px',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontSize: '11px',
+        fontWeight: '600',
+        cursor: 'pointer',
+      },
+      collapsibleCount: {
+        color: 'var(--dsw-alias-label-tertiary)',
+        fontWeight: '400',
+        fontVariantNumeric: 'tabular-nums',
+      },
+      collapsibleBody: { marginTop: '2px' },
+      sessionMainButton: {
+        flex: '1 1 auto',
+        minWidth: 0,
+        display: 'block',
+        width: '100%',
+        boxSizing: 'border-box',
+        padding: 0,
+        border: 'none',
+        background: 'transparent',
+        color: 'inherit',
+        font: 'inherit',
+        textAlign: 'left',
+        cursor: 'pointer',
       },
     }
 
@@ -2056,6 +2406,39 @@ window.__ModuleLoader__.load({
       return new Date(time + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
     }
 
+    /**
+     * Format one instant as Beijing date and time text.
+     * @param {number | string} value - epoch milliseconds or parseable date string.
+     * @param {{ seconds?: boolean }} [options] - include seconds when requested.
+     * @returns {string} YYYY-MM-DD HH:MM[:SS], or empty for invalid input.
+     */
+    function formatBeijingDateTime(value, options = {}) {
+      const time = typeof value === 'number' ? value : Date.parse(String(value ?? ''))
+      if (!Number.isFinite(time)) return ''
+      const date = new Date(time + 8 * 60 * 60 * 1000)
+      if (!Number.isFinite(date.getTime())) return ''
+      const iso = date.toISOString()
+      return `${iso.slice(0, 10)} ${iso.slice(11, options.seconds === true ? 19 : 16)}`
+    }
+
+    /**
+     * Map raw error messages from fetch/snapshot calls to short localized text.
+     * @param {unknown} error - raw error value.
+     * @param {Function} t - translator.
+     * @returns {string} localized description, or empty when unknown.
+     */
+    function errorDescription(error, t) {
+      if (error === undefined || error === null) return ''
+      const text = typeof error === 'string' ? error : (error?.message ?? String(error))
+      const http = /^HTTP\s+(\d{3})$/i.exec(text.trim())
+      if (http !== null) return t('error.http', { status: http[1] })
+      if (/invalid (snapshot|config|response)|Unexpected token|JSON/i.test(text)) return t('error.invalidData')
+      if (/network|offline|failed to fetch|load failed|timeout/i.test(text) || error instanceof TypeError) {
+        return t('error.network')
+      }
+      return t('error.unknown')
+    }
+
     /** @param {number} value - month or day number. @returns {string} two-digit text. */
     function pad2(value) {
       return String(value).padStart(2, '0')
@@ -2343,6 +2726,10 @@ window.__ModuleLoader__.load({
     const CONFIG_PACKAGE_VERSION = 1
     const CONFIG_PACKAGE_KEYS = Object.freeze(['format', 'formatVersion', 'exportedAt', 'overrides'])
     const MAX_CONFIG_PACKAGE_BYTES = 64 * 1024
+    const PRICE_TEMPLATE = JSON.stringify({
+      'deepseek-flash': { cacheHit: 0.02, output: 4 },
+      'deepseek-official/deepseek-flash': { cacheMiss: 1, output: 3.5 },
+    }, null, 2)
     const PRICE_FIELDS = Object.freeze(['cacheHit', 'cacheMiss', 'cacheWrite', 'output'])
     const PRICE_FIELD_SET = new Set(PRICE_FIELDS)
     const DANGEROUS_CONFIG_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
@@ -2907,6 +3294,18 @@ window.__ModuleLoader__.load({
      * @returns {string} display summary.
      */
     function formatConfigImportValue(key, value, t) {
+      const full = formatConfigImportValueFull(key, value, t)
+      return full.length > 120 ? `${full.slice(0, 117)}…` : full
+    }
+
+    /**
+     * Format one import-preview value without truncation.
+     * @param {string} key - config key or unknown key.
+     * @param {unknown} value - canonical value.
+     * @param {Function} t - translator.
+     * @returns {string} full display text.
+     */
+    function formatConfigImportValueFull(key, value, t) {
       if (value === undefined) return '—'
       if (typeof value === 'boolean') {
         return t(value ? 'settings.import.bool.true' : 'settings.import.bool.false')
@@ -2930,8 +3329,7 @@ window.__ModuleLoader__.load({
           text = String(value)
         }
       }
-      const out = String(text ?? '—')
-      return out.length > 120 ? `${out.slice(0, 117)}…` : out
+      return String(text ?? '—')
     }
 
     /**
@@ -3604,6 +4002,7 @@ window.__ModuleLoader__.load({
       formDirty,
       exportCopy,
       importText,
+      importFile,
       importMode,
       importPreview,
       importError,
@@ -3617,7 +4016,9 @@ window.__ModuleLoader__.load({
       onDateInput,
       onAddDate,
       onRemoveDate,
+      onClearDates,
       onFormatPrices,
+      onPriceTemplate,
       onResetAll,
       onSave,
       onExportCopy,
@@ -3822,6 +4223,14 @@ window.__ModuleLoader__.load({
               disabled,
               onClick: () => { onAddDate(key) },
             }, t('settings.holidays.add')),
+            list.length > 0
+              ? h('button', {
+                type: 'button',
+                style: { ...smallLink, ...(disabled ? style.linkButtonBusy : null) },
+                disabled,
+                onClick: () => { onClearDates(key) },
+              }, t('settings.holidays.clear'))
+              : null,
           ),
           listError !== undefined
             ? h('div', {
@@ -3838,21 +4247,24 @@ window.__ModuleLoader__.load({
           h('div', { style: style.settingsHint }, t('settings.hint.calendarPrecedence')),
           list.length === 0
             ? h('div', { style: style.settingsHint }, t('settings.holidays.empty'))
-            : h('div', { style: style.settingsList, role: 'list' },
-              list.map(day => h('div', { key: day, role: 'listitem', style: style.settingsListItem },
-                h('span', { style: style.muted }, day),
-                h('button', {
-                  type: 'button',
-                  style: { ...smallLink, ...(disabled ? style.linkButtonBusy : null) },
-                  disabled,
-                  'aria-label': `${t('settings.holidays.remove')} ${day}`,
-                  onClick: () => { onRemoveDate(key, day) },
-                }, t('settings.holidays.remove')),
-              )),
+            : h('details', { style: style.settingsDetails },
+              h('summary', { style: style.settingsDetailsSummary },
+                h('span', null, t('settings.holidays.count', { count: String(list.length) })),
+              ),
+              h('div', { style: { ...style.settingsDetailsBody, ...style.settingsDateChips }, role: 'list' },
+                list.map(day => h('div', { key: day, role: 'listitem', style: style.settingsDateChip },
+                  h('span', { style: style.muted }, day),
+                  h('button', {
+                    type: 'button',
+                    style: { ...style.settingsDateChipRemove, ...(disabled ? style.linkButtonBusy : null) },
+                    disabled,
+                    title: t('settings.holidays.remove'),
+                    'aria-label': `${t('settings.holidays.remove')} ${day}`,
+                    onClick: () => { onRemoveDate(key, day) },
+                  }, '×'),
+                )),
+              ),
             ),
-          list.length > 0
-            ? h('div', { style: style.settingsHint }, t('settings.holidays.count', { count: String(list.length) }))
-            : null,
           renderError(key),
         )
       }
@@ -3868,6 +4280,8 @@ window.__ModuleLoader__.load({
           : []
         const hasOverride = Object.hasOwn(config.overrides ?? {}, 'prices')
         const priceValue = value => typeof value === 'number' && Number.isFinite(value) ? String(value) : '—'
+        const draftPrices = String(draft?.prices ?? '{}').trim()
+        const canInsertTemplate = draftPrices === '' || draftPrices === '{}' || draftPrices === '{\n}'
         return h('div', { key: 'prices', style: style.settingsField },
           renderSourceRow('prices', h('label', { htmlFor: id, style: style.settingsLabel }, t('settings.field.prices'))),
           h('textarea', {
@@ -3882,7 +4296,7 @@ window.__ModuleLoader__.load({
             style: style.settingsTextarea,
             onChange: event => { onChange('prices', event.target.value) },
           }),
-          h('div', { style: { ...style.settingsControlRow, marginTop: '4px' } },
+          h('div', { style: { ...style.settingsControlRow, flexWrap: 'wrap', marginTop: '4px' } },
             h('button', {
               type: 'button',
               style: { ...smallLink, ...(disabled ? style.linkButtonBusy : null) },
@@ -3891,29 +4305,43 @@ window.__ModuleLoader__.load({
             }, t('settings.prices.format')),
             h('button', {
               type: 'button',
+              style: { ...smallLink, ...(disabled || !canInsertTemplate ? style.linkButtonBusy : null) },
+              disabled: disabled || !canInsertTemplate,
+              onClick: onPriceTemplate,
+            }, t('settings.prices.template')),
+            h('button', {
+              type: 'button',
               style: { ...smallLink, ...(disabled || !hasOverride ? style.linkButtonBusy : null) },
               disabled: disabled || !hasOverride,
               onClick: () => { onRestore('prices') },
             }, t('settings.prices.clear')),
           ),
+          h('details', { style: style.settingsDetails },
+            h('summary', { style: style.settingsDetailsSummary }, t('settings.prices.templateTitle')),
+            h('pre', { style: style.settingsTemplatePre }, PRICE_TEMPLATE),
+          ),
           h('div', { id: hintId, style: style.settingsHint }, t('settings.hint.prices')),
           renderError('prices'),
-          h('div', { style: style.settingsSectionTitle }, t('settings.prices.preview')),
-          priceModels.length === 0
-            ? h('div', { style: style.settingsHint }, t('settings.prices.previewEmpty'))
-            : h('div', { style: style.settingsPrices },
-              priceModels.map(model => {
-                const entry = resolved[model] ?? {}
-                return h('div', { key: model, style: { marginTop: '4px' } },
-                  h('div', { style: style.settingsPriceName }, model),
-                  h('div', { style: style.muted },
-                    `${t('settings.prices.cacheHit')} ${priceValue(entry.cacheHit)}`
-                    + ` · ${t('settings.prices.cacheMiss')} ${priceValue(entry.cacheMiss)}`
-                    + ` · ${t('settings.prices.cacheWrite')} ${priceValue(entry.cacheWrite)}`
-                    + ` · ${t('settings.prices.output')} ${priceValue(entry.output)}`),
-                )
-              }),
+          h('details', { style: style.settingsDetails },
+            h('summary', { style: style.settingsDetailsSummary }, t('settings.prices.preview')),
+            h('div', { style: style.settingsDetailsBody },
+              priceModels.length === 0
+                ? h('div', { style: style.settingsHint }, t('settings.prices.previewEmpty'))
+                : h('div', { style: style.settingsPrices },
+                  priceModels.map(model => {
+                    const entry = resolved[model] ?? {}
+                    return h('div', { key: model, style: { marginTop: '4px' } },
+                      h('div', { style: style.settingsPriceName }, model),
+                      h('div', { style: style.muted },
+                        `${t('settings.prices.cacheHit')} ${priceValue(entry.cacheHit)}`
+                        + ` · ${t('settings.prices.cacheMiss')} ${priceValue(entry.cacheMiss)}`
+                        + ` · ${t('settings.prices.cacheWrite')} ${priceValue(entry.cacheWrite)}`
+                        + ` · ${t('settings.prices.output')} ${priceValue(entry.output)}`),
+                    )
+                  }),
+                ),
             ),
+          ),
         )
       }
       const warningItems = Array.isArray(config.warnings) ? config.warnings : []
@@ -3922,61 +4350,126 @@ window.__ModuleLoader__.load({
         : key === 'config'
           ? t('settings.warnings.config')
           : key
-      const importPreviewNode = importPreview === null ? null : h('div', {
-        style: { marginTop: '8px' },
-        role: 'region',
-        'aria-label': t('settings.import.previewTitle'),
-      },
-        h('div', { style: style.settingsLabel }, t('settings.import.previewTitle')),
-        typeof importPreview.exportedAt === 'string' && importPreview.exportedAt !== ''
-          ? h('div', { style: style.settingsHint }, t('settings.import.exportedAt', { time: importPreview.exportedAt }))
-          : null,
-        h('div', { style: style.settingsHint, 'aria-live': 'polite' }, t('settings.import.counts', {
-          new: String(importPreview.counts?.new ?? 0),
-          changed: String(importPreview.counts?.changed ?? 0),
-          unchanged: String(importPreview.counts?.unchanged ?? 0),
-          cleared: String(importPreview.counts?.cleared ?? 0),
-          invalid: String(importPreview.counts?.invalid ?? 0),
-        })),
-        importErrors.length > 0
-          ? h('div', { role: 'alert', 'aria-live': 'polite', style: { ...style.settingsError, marginTop: '4px' } },
-            h('div', { style: { fontWeight: '600' } }, t('settings.import.errorsTitle')),
-            importErrors.map(error => h('div', { key: `${error.key}-${error.code}` },
-              t('settings.import.fieldError', {
-                field: importFieldLabel(error.key),
-                reason: importFieldReason(error.code),
-              }))))
-          : null,
-        importPreview.rows.length > 0
-          ? h('div', { style: style.settingsPreviewList, role: 'list' },
-            importPreview.rows.map(row => {
-              const known = CONFIG_KEYS.includes(row.key)
-              return h('div', { key: row.key, role: 'listitem', style: style.settingsPreviewRow },
-                h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '6px' } },
-                  h('span', { style: style.settingsPriceName }, importFieldLabel(row.key)),
-                  h('span', { style: row.status === 'invalid' ? style.settingsError : style.muted },
-                    t(`settings.import.status.${row.status}`)),
-                ),
-                known && row.currentValue !== undefined
-                  ? h('div', { style: style.muted }, t('settings.import.current', {
-                    value: formatConfigImportValue(row.key, row.currentValue, t),
-                    source: t(`settings.source.${row.currentSource}`),
-                  }))
-                  : null,
-                row.status === 'invalid'
-                  ? h('div', { style: style.settingsError }, importFieldReason(row.error))
-                  : row.status === 'cleared'
-                    ? h('div', { style: style.muted }, t('settings.import.cleared'))
-                    : h('div', { style: style.muted }, t('settings.import.imported', {
-                      value: formatConfigImportValue(row.key, row.importedValue, t),
-                    })),
+      const importPreviewNode = importPreview === null ? null : (() => {
+        const counts = importPreview.counts ?? {}
+        const countEntries = [
+          ['new', 'settings.import.count.new', counts.new ?? 0, 'var(--dsw-alias-state-success-primary)'],
+          ['changed', 'settings.import.count.changed', counts.changed ?? 0, 'var(--dsw-alias-state-warn-primary)'],
+          ['unchanged', 'settings.import.count.unchanged', counts.unchanged ?? 0, 'var(--dsw-alias-label-secondary)'],
+          ['cleared', 'settings.import.count.cleared', counts.cleared ?? 0, 'var(--dsw-alias-state-error-primary)'],
+          ['invalid', 'settings.import.count.invalid', counts.invalid ?? 0, 'var(--dsw-alias-state-error-primary)'],
+        ]
+        const countChildren = []
+        for (const [kind, labelKey, count, color] of countEntries) {
+          if (countChildren.length > 0) {
+            countChildren.push(h('span', { key: `${kind}-sep`, style: style.settingsImportCountSep }, '·'))
+          }
+          countChildren.push(h('span', {
+            key: kind,
+            style: count > 0
+              ? { ...style.settingsImportCount, color }
+              : style.settingsImportCountZero,
+          }, t(labelKey, { count: String(count) })))
+        }
+        const exportedAt = typeof importPreview.exportedAt === 'string' && importPreview.exportedAt !== ''
+          ? importPreview.exportedAt
+          : null
+        const exportedBeijing = exportedAt === null ? '' : formatBeijingDateTime(exportedAt)
+        const exportedText = exportedAt === null
+          ? null
+          : exportedBeijing === ''
+            ? exportedAt
+            : t('time.beijingTimestamp', { time: exportedBeijing })
+        const renderExpandedValue = (key, value) => {
+          const full = formatConfigImportValueFull(key, value, t)
+          const compact = formatConfigImportValue(key, value, t)
+          return full === compact
+            ? null
+            : h('details', { style: style.settingsPreviewMore },
+              h('summary', { style: style.settingsPreviewStatus }, t('settings.import.expandValue')),
+              h('div', { style: style.settingsPreviewFull }, full),
+            )
+        }
+        const statusColor = status => status === 'new'
+          ? 'var(--dsw-alias-state-success-primary)'
+          : status === 'changed'
+            ? 'var(--dsw-alias-state-warn-primary)'
+            : status === 'cleared' || status === 'invalid'
+              ? 'var(--dsw-alias-state-error-primary)'
+              : 'var(--dsw-alias-label-tertiary)'
+        const renderImportRow = row => {
+          const known = CONFIG_KEYS.includes(row.key)
+          return h('div', { key: row.key, role: 'listitem', style: style.settingsPreviewRow },
+            h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '6px' } },
+              h('span', { style: style.settingsPriceName }, importFieldLabel(row.key)),
+              h('span', { style: { ...style.settingsPreviewStatus, color: statusColor(row.status) } },
+                t(`settings.import.status.${row.status}`)),
+            ),
+            known && row.currentValue !== undefined
+              ? h('div', null,
+                h('div', { style: style.muted }, t('settings.import.current', {
+                  value: formatConfigImportValue(row.key, row.currentValue, t),
+                  source: t(`settings.source.${row.currentSource}`),
+                })),
+                renderExpandedValue(row.key, row.currentValue),
               )
-            }))
-          : null,
-        importErrors.length === 0 && importPreview.changed !== true
-          ? h('div', { style: style.settingsHint }, t('settings.import.noChanges'))
-          : null,
-      )
+              : null,
+            row.status === 'invalid'
+              ? h('div', { style: style.settingsError }, importFieldReason(row.error))
+              : row.status === 'cleared'
+                ? h('div', { style: style.muted }, t('settings.import.cleared'))
+                : h('div', null,
+                  h('div', { style: style.muted }, t('settings.import.imported', {
+                    value: formatConfigImportValue(row.key, row.importedValue, t),
+                  })),
+                  renderExpandedValue(row.key, row.importedValue),
+                ),
+          )
+        }
+        const rows = Array.isArray(importPreview.rows) ? importPreview.rows : []
+        const changedRows = rows.filter(row => row.status !== 'unchanged')
+        const unchangedRows = rows.filter(row => row.status === 'unchanged')
+        return h('div', {
+          style: { marginTop: '8px' },
+          role: 'region',
+          'aria-label': t('settings.import.previewTitle'),
+        },
+          h('div', { style: style.settingsLabel }, t('settings.import.previewTitle')),
+          exportedText === null
+            ? null
+            : h('div', { style: style.settingsHint }, t('settings.import.exportedAt', { time: exportedText })),
+          h('div', {
+            style: style.settingsImportCounts,
+            role: 'status',
+            'aria-live': 'polite',
+          }, countChildren),
+          importErrors.length > 0
+            ? h('div', { role: 'alert', 'aria-live': 'polite', style: { ...style.settingsError, marginTop: '4px' } },
+              h('div', { style: { fontWeight: '600' } }, t('settings.import.errorsTitle')),
+              importErrors.map(error => h('div', { key: `${error.key}-${error.code}` },
+                t('settings.import.fieldError', {
+                  field: importFieldLabel(error.key),
+                  reason: importFieldReason(error.code),
+                }))))
+            : null,
+          changedRows.length > 0
+            ? h('div', { style: style.settingsPreviewList, role: 'list' }, changedRows.map(renderImportRow))
+            : null,
+          unchangedRows.length > 0
+            ? h('details', { style: style.settingsDetails },
+              h('summary', { style: style.settingsDetailsSummary },
+                t('settings.import.showUnchanged', { count: String(unchangedRows.length) })),
+              h('div', {
+                style: { ...style.settingsDetailsBody, ...style.settingsPreviewList },
+                role: 'list',
+              }, unchangedRows.map(renderImportRow)),
+            )
+            : null,
+          importErrors.length === 0 && importPreview.changed !== true
+            ? h('div', { style: style.settingsHint }, t('settings.import.noChanges'))
+            : null,
+        )
+      })()
       const importMessageNode = importMessage === null
         ? null
         : importMessage.kind === 'done'
@@ -3994,128 +4487,142 @@ window.__ModuleLoader__.load({
         && importPreview === null
         && importError === null
         && importMessage === null
-      const migrationSection = h('div', {
-        style: style.settingsSection,
+      const importFileInfoNode = importFile !== null && typeof importFile === 'object'
+        ? h('div', {
+          role: 'status',
+          'aria-live': 'polite',
+          style: { ...style.settingsHint, color: 'var(--dsw-alias-state-success-primary)' },
+        }, t('settings.import.fileLoaded', {
+          name: String(importFile.name ?? ''),
+          size: formatBytes(Number(importFile.size) || 0),
+        }))
+        : null
+      const migrationSection = h('details', {
+        style: style.settingsDetails,
         role: 'group',
         'aria-label': t('settings.section.migration'),
       },
-        h('div', { style: { ...style.settingsSectionTitle, marginTop: 0, paddingTop: 0, borderTop: 'none' } },
-          t('settings.section.migration')),
-        h('div', { style: style.settingsHint }, t('settings.migration.hint')),
-        formDirty === true
-          ? h('div', { style: { ...style.settingsHint, ...style.warn } }, t('settings.migration.blocked'))
-          : null,
-        h('div', { style: { ...style.settingsLabel, marginTop: '8px' } }, t('settings.export.title')),
-        h('div', { style: { ...style.settingsControlRow, flexWrap: 'wrap' } },
-          h('button', {
-            type: 'button',
-            style: { ...smallLink, ...(exportDisabled ? style.linkButtonBusy : null) },
-            disabled: exportDisabled,
-            onClick: onExportCopy,
-          }, t('settings.export.copy')),
-          h('button', {
-            type: 'button',
-            style: { ...smallLink, ...(exportDisabled ? style.linkButtonBusy : null) },
-            disabled: exportDisabled,
-            onClick: onExportDownload,
-          }, t('settings.export.download')),
+        h('summary', { style: style.settingsDetailsSummary },
+          h('span', null, t('settings.section.migration')),
         ),
-        !hasOverrides
-          ? h('div', { style: style.settingsHint }, t('settings.export.empty'))
-          : null,
-        exportCopy === 'done' || exportCopy === 'error'
-          ? h('div', {
-            role: 'status',
-            'aria-live': 'polite',
-            style: { ...style.settingsHint, ...(exportCopy === 'error' ? style.error : null) },
-          }, t(exportCopy === 'done' ? 'settings.export.copied' : 'settings.export.copyFailed'))
-          : null,
-        h('div', { style: { ...style.settingsLabel, marginTop: '12px' } }, t('settings.import.title')),
-        h('label', {
-          htmlFor: 'today-spend-setting-import-file',
-          style: { ...style.settingsLabel, display: 'block', fontWeight: '400' },
-        }, t('settings.import.file')),
-        h('input', {
-          id: 'today-spend-setting-import-file',
-          type: 'file',
-          accept: '.json,application/json,text/plain',
-          disabled: importDisabled,
-          style: { display: 'block', marginTop: '3px', maxWidth: '100%', fontSize: '11px' },
-          onChange: event => { onImportFile(event) },
-        }),
-        h('div', { style: style.settingsHint }, t('settings.import.fileHint')),
-        h('label', {
-          htmlFor: 'today-spend-setting-import-text',
-          style: { ...style.settingsLabel, display: 'block', marginTop: '8px' },
-        }, t('settings.import.text')),
-        h('textarea', {
-          id: 'today-spend-setting-import-text',
-          value: importText ?? '',
-          rows: 6,
-          spellCheck: false,
-          placeholder: t('settings.import.textPlaceholder'),
-          disabled: importDisabled,
-          style: style.settingsTextarea,
-          onChange: event => { onImportText(event.target.value) },
-        }),
-        h('div', {
-          role: 'radiogroup',
-          'aria-label': t('settings.import.mode'),
-          style: { marginTop: '8px' },
-        },
-          h('div', { style: style.settingsLabel }, t('settings.import.mode')),
-          ['merge', 'replace'].map(mode => h('label', {
-            key: mode,
-            style: { display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px', fontSize: '12px' },
-          },
-            h('input', {
-              type: 'radio',
-              name: 'today-spend-import-mode',
-              value: mode,
-              checked: importModeValue === mode,
-              disabled: importDisabled,
-              onChange: () => { onImportMode(mode) },
-            }),
-            t(`settings.import.mode.${mode}`),
-          )),
-        ),
-        h('div', { style: { ...style.settingsControlRow, flexWrap: 'wrap', marginTop: '8px' } },
-          h('button', {
-            type: 'button',
-            style: { ...smallLink, ...(importDisabled ? style.linkButtonBusy : null) },
+        h('div', { style: style.settingsDetailsBody },
+          h('div', { style: style.settingsHint }, t('settings.migration.hint')),
+          formDirty === true
+            ? h('div', { style: { ...style.settingsHint, ...style.warn } }, t('settings.migration.blocked'))
+            : null,
+          h('div', { style: { ...style.settingsLabel, marginTop: '8px' } }, t('settings.export.title')),
+          h('div', { style: { ...style.settingsControlRow, flexWrap: 'wrap' } },
+            h('button', {
+              type: 'button',
+              style: { ...smallLink, ...(exportDisabled ? style.linkButtonBusy : null) },
+              disabled: exportDisabled,
+              onClick: onExportCopy,
+            }, t('settings.export.copy')),
+            h('button', {
+              type: 'button',
+              style: { ...smallLink, ...(exportDisabled ? style.linkButtonBusy : null) },
+              disabled: exportDisabled,
+              onClick: onExportDownload,
+            }, t('settings.export.download')),
+          ),
+          !hasOverrides
+            ? h('div', { style: style.settingsHint }, t('settings.export.empty'))
+            : null,
+          exportCopy === 'done' || exportCopy === 'error'
+            ? h('div', {
+              role: 'status',
+              'aria-live': 'polite',
+              style: { ...style.settingsHint, ...(exportCopy === 'error' ? style.error : null) },
+            }, t(exportCopy === 'done' ? 'settings.export.copied' : 'settings.export.copyFailed'))
+            : null,
+          h('div', { style: { ...style.settingsLabel, marginTop: '12px' } }, t('settings.import.title')),
+          h('label', {
+            htmlFor: 'today-spend-setting-import-file',
+            style: { ...style.settingsLabel, display: 'block', fontWeight: '400' },
+          }, t('settings.import.file')),
+          h('input', {
+            id: 'today-spend-setting-import-file',
+            type: 'file',
+            accept: '.json,application/json,text/plain',
             disabled: importDisabled,
-            onClick: onImportPreview,
-          }, t('settings.import.preview')),
-          h('button', {
-            type: 'button',
-            style: {
-              ...smallLink,
-              ...(importDisabled || importInputEmpty ? style.linkButtonBusy : null),
+            style: { display: 'block', marginTop: '3px', maxWidth: '100%', fontSize: '11px' },
+            onChange: event => { onImportFile(event) },
+          }),
+          h('div', { style: style.settingsHint }, t('settings.import.fileHint')),
+          importFileInfoNode,
+          h('label', {
+            htmlFor: 'today-spend-setting-import-text',
+            style: { ...style.settingsLabel, display: 'block', marginTop: '8px' },
+          }, t('settings.import.text')),
+          h('textarea', {
+            id: 'today-spend-setting-import-text',
+            value: importText ?? '',
+            rows: 6,
+            spellCheck: false,
+            placeholder: t('settings.import.textPlaceholder'),
+            disabled: importDisabled,
+            style: style.settingsTextarea,
+            onChange: event => { onImportText(event.target.value) },
+          }),
+          h('div', {
+            role: 'radiogroup',
+            'aria-label': t('settings.import.mode'),
+            style: { marginTop: '8px' },
+          },
+            h('div', { style: style.settingsLabel }, t('settings.import.mode')),
+            ['merge', 'replace'].map(mode => h('label', {
+              key: mode,
+              style: { display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px', fontSize: '12px' },
             },
-            disabled: importDisabled || importInputEmpty,
-            onClick: onImportClear,
-          }, t('settings.import.clear')),
+              h('input', {
+                type: 'radio',
+                name: 'today-spend-import-mode',
+                value: mode,
+                checked: importModeValue === mode,
+                disabled: importDisabled,
+                onChange: () => { onImportMode(mode) },
+              }),
+              t(`settings.import.mode.${mode}`),
+            )),
+          ),
+          h('div', { style: { ...style.settingsControlRow, flexWrap: 'wrap', marginTop: '8px' } },
+            h('button', {
+              type: 'button',
+              style: { ...smallLink, ...(importDisabled ? style.linkButtonBusy : null) },
+              disabled: importDisabled,
+              onClick: onImportPreview,
+            }, t('settings.import.preview')),
+            h('button', {
+              type: 'button',
+              style: {
+                ...smallLink,
+                ...(importDisabled || importInputEmpty ? style.linkButtonBusy : null),
+              },
+              disabled: importDisabled || importInputEmpty,
+              onClick: onImportClear,
+            }, t('settings.import.clear')),
+          ),
+          importError !== null && importError !== undefined
+            ? h('div', { role: 'alert', 'aria-live': 'polite', style: style.settingsError },
+              importErrorText(importError))
+            : null,
+          importPreviewNode,
+          h('div', { style: { ...style.settingsControlRow, marginTop: '8px' } },
+            h('button', {
+              type: 'button',
+              style: {
+                ...style.settingsImportApply,
+                ...((importDisabled || importPreview === null || importPreview.canApply !== true)
+                  ? style.settingsImportApplyDisabled
+                  : null),
+              },
+              disabled: importDisabled || importPreview === null || importPreview.canApply !== true,
+              'aria-busy': disabled && importPreview !== null ? true : undefined,
+              onClick: onImportApply,
+            }, t('settings.import.apply')),
+          ),
+          importMessageNode,
         ),
-        importError !== null && importError !== undefined
-          ? h('div', { role: 'alert', 'aria-live': 'polite', style: style.settingsError },
-            importErrorText(importError))
-          : null,
-        importPreviewNode,
-        h('div', { style: { ...style.settingsControlRow, marginTop: '8px' } },
-          h('button', {
-            type: 'button',
-            style: {
-              ...style.settingsSave,
-              ...((importDisabled || importPreview === null || importPreview.canApply !== true)
-                ? style.settingsSaveDisabled
-                : null),
-            },
-            disabled: importDisabled || importPreview === null || importPreview.canApply !== true,
-            'aria-busy': disabled && importPreview !== null ? true : undefined,
-            onClick: onImportApply,
-          }, t('settings.import.apply')),
-        ),
-        importMessageNode,
       )
 
       return h('div', { style: style.settings },
@@ -4145,41 +4652,80 @@ window.__ModuleLoader__.load({
             h('div', null, t('settings.warnings.note')),
           )
           : null,
-        renderInput('dailyBudgetCNY', { unit: 'settings.unit.cny', hint: 'settings.hint.budget' }),
-        renderInput('monthlyBudgetCNY', { unit: 'settings.unit.cny', hint: 'settings.hint.budget' }),
-        renderInput('historyDays', { integer: true, min: 31, max: 365, unit: 'settings.unit.days', hint: 'settings.hint.historyDays' }),
-        renderInput('budgetWarnRatio', { unit: 'settings.unit.percent', hint: 'settings.hint.budgetWarnRatio' }),
-        renderInput('anomalyAlerts', {
-          checkbox: true,
-          extraHint: draft?.anomalyAlerts === false ? 'settings.hint.anomalyAlertsOff' : undefined,
-        }),
-        renderInput('anomalyMultiplier', { unit: 'settings.unit.multiplier', hint: 'settings.hint.anomalyMultiplier' }),
-        renderInput('anomalyMinCNY', { unit: 'settings.unit.cny', hint: 'settings.hint.anomalyMinCNY' }),
-        renderInput('anomalyLookbackDays', { integer: true, min: 3, max: 30, unit: 'settings.unit.days', hint: 'settings.hint.anomalyLookbackDays' }),
-        renderInput('forecastAlerts', { checkbox: true, hint: 'settings.hint.forecastAlerts' }),
-        renderInput('quietHoursEnabled', {
-          checkbox: true,
-          hint: 'settings.hint.quietHours',
-          extraHint: draft?.quietHoursEnabled === false ? 'settings.hint.quietHoursOff' : undefined,
-        }),
-        renderInput('quietHoursStart', { time: true, hint: 'settings.hint.quietHoursTime' }),
-        renderInput('quietHoursEnd', { time: true, hint: 'settings.hint.quietHoursTime' }),
-        h('div', { style: style.settingsSectionTitle }, t('settings.section.advanced')),
-        renderInput('peakMultiplier', { unit: 'settings.unit.multiplier', hint: 'settings.hint.peakMultiplier' }),
-        renderInput('holidayCalendar', { checkbox: true, hint: 'settings.hint.holidayCalendar' }),
-        renderDateList('holidays'),
-        renderDateList('makeupWorkdays'),
-        renderPrices(),
-        h('div', { style: style.settingsResetRow },
-          h('button', {
-            type: 'button',
-            style: { ...style.linkButton, margin: 0, padding: '2px 0', ...(disabled || overrideCount === 0 ? style.linkButtonBusy : null) },
-            disabled: disabled || overrideCount === 0,
-            onClick: onResetAll,
-          }, t('settings.resetAll')),
-          h('div', { style: style.settingsHint }, t('settings.resetAllHint', { count: String(overrideCount) })),
+        h('section', {
+          style: style.settingsSectionBlock,
+          'aria-labelledby': 'today-spend-settings-budget-heading',
+        },
+          h('h3', {
+            id: 'today-spend-settings-budget-heading',
+            style: style.settingsSectionHeading,
+          }, t('settings.section.budget')),
+          h('fieldset', { style: style.settingsFieldset },
+            h('legend', { style: style.visuallyHidden }, t('settings.section.budget')),
+            h('div', { style: style.settingsGrid },
+              renderInput('dailyBudgetCNY', { unit: 'settings.unit.cny', hint: 'settings.hint.budget' }),
+              renderInput('monthlyBudgetCNY', { unit: 'settings.unit.cny', hint: 'settings.hint.budget' }),
+              renderInput('historyDays', { integer: true, min: 31, max: 365, unit: 'settings.unit.days', hint: 'settings.hint.historyDays' }),
+              renderInput('budgetWarnRatio', { unit: 'settings.unit.percent', hint: 'settings.hint.budgetWarnRatio' }),
+            ),
+          ),
         ),
-        h('div', { style: style.settingsNote }, t('settings.restoreNote')),
+        h('section', {
+          style: style.settingsSectionBlock,
+          'aria-labelledby': 'today-spend-settings-alerts-heading',
+        },
+          h('h3', {
+            id: 'today-spend-settings-alerts-heading',
+            style: style.settingsSectionHeading,
+          }, t('settings.section.alerts')),
+          h('fieldset', { style: style.settingsFieldset },
+            h('legend', { style: style.visuallyHidden }, t('settings.section.alerts')),
+            h('div', { style: style.settingsGrid },
+              renderInput('anomalyAlerts', {
+                checkbox: true,
+                extraHint: draft?.anomalyAlerts === false ? 'settings.hint.anomalyAlertsOff' : undefined,
+              }),
+              renderInput('anomalyMultiplier', { unit: 'settings.unit.multiplier', hint: 'settings.hint.anomalyMultiplier' }),
+              renderInput('anomalyMinCNY', { unit: 'settings.unit.cny', hint: 'settings.hint.anomalyMinCNY' }),
+              renderInput('anomalyLookbackDays', { integer: true, min: 3, max: 30, unit: 'settings.unit.days', hint: 'settings.hint.anomalyLookbackDays' }),
+              renderInput('forecastAlerts', { checkbox: true, hint: 'settings.hint.forecastAlerts' }),
+              renderInput('quietHoursEnabled', {
+                checkbox: true,
+                hint: 'settings.hint.quietHours',
+                extraHint: draft?.quietHoursEnabled === false ? 'settings.hint.quietHoursOff' : undefined,
+              }),
+              renderInput('quietHoursStart', { time: true, hint: 'settings.hint.quietHoursTime' }),
+              renderInput('quietHoursEnd', { time: true, hint: 'settings.hint.quietHoursTime' }),
+            ),
+          ),
+        ),
+        h('details', { style: style.settingsDetails },
+          h('summary', { style: style.settingsDetailsSummary },
+            h('span', null, t('settings.section.advanced')),
+          ),
+          h('div', { style: style.settingsDetailsBody },
+            h('fieldset', { style: style.settingsFieldset },
+              h('legend', { style: style.visuallyHidden }, t('settings.section.advanced')),
+              h('div', { style: style.settingsGrid },
+                renderInput('peakMultiplier', { unit: 'settings.unit.multiplier', hint: 'settings.hint.peakMultiplier' }),
+                renderInput('holidayCalendar', { checkbox: true, hint: 'settings.hint.holidayCalendar' }),
+              ),
+              renderDateList('holidays'),
+              renderDateList('makeupWorkdays'),
+              renderPrices(),
+            ),
+            h('div', { style: style.settingsResetRow },
+              h('button', {
+                type: 'button',
+                style: { ...style.linkButton, margin: 0, padding: '2px 0', ...(disabled || overrideCount === 0 ? style.linkButtonBusy : null) },
+                disabled: disabled || overrideCount === 0,
+                onClick: onResetAll,
+              }, t('settings.resetAll')),
+              h('div', { style: style.settingsHint }, t('settings.resetAllHint', { count: String(overrideCount) })),
+            ),
+            h('div', { style: style.settingsNote }, t('settings.restoreNote')),
+          ),
+        ),
         migrationSection,
         message?.kind === 'saved' || message?.kind === 'reset'
           ? h('div', { role: 'status', 'aria-live': 'polite', style: style.settingsSuccess },
@@ -4259,6 +4805,8 @@ window.__ModuleLoader__.load({
       const [settingsImportMessage, setSettingsImportMessage] = React.useState(null)
       const [settingsExportAt, setSettingsExportAt] = React.useState(() => new Date().toISOString())
       const [settingsExportCopy, setSettingsExportCopy] = React.useState('idle')
+      const [pendingConfirm, setPendingConfirm] = React.useState(null)
+      const [settingsImportFile, setSettingsImportFile] = React.useState(null)
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
       const cardRef = React.useRef(null)
@@ -4273,6 +4821,9 @@ window.__ModuleLoader__.load({
       const settingsAutoReloadRef = React.useRef(null)
       const settingsFocusRef = React.useRef({})
       const settingsFileSeqRef = React.useRef(0)
+      const modalRef = React.useRef(null)
+      const confirmReturnRef = React.useRef(null)
+      const confirmWasOpenRef = React.useRef(false)
 
       React.useEffect(() => {
         const controller = new AbortController()
@@ -4746,9 +5297,45 @@ window.__ModuleLoader__.load({
         void loadBackups()
       }
 
+      const backupLabel = item => {
+        const rawTime = formatBeijingDateTime(item?.at)
+        const time = rawTime === '' ? String(item?.at ?? '') : t('time.beijingTimestamp', { time: rawTime })
+        return t('backup.item', {
+          generation: String(item?.generation ?? ''),
+          time,
+          size: formatBytes(Number(item?.size) || 0),
+        })
+      }
+
+      const requestConfirm = options => {
+        try {
+          const active = document.activeElement
+          if (active !== null && active !== undefined && typeof active.focus === 'function') {
+            confirmReturnRef.current = active
+          }
+        } catch {
+          // Focus restoration is best-effort.
+        }
+        setPendingConfirm({
+          cancelLabel: t('confirm.cancel'),
+          danger: true,
+          ...options,
+        })
+      }
+
+      const closeConfirm = accepted => {
+        const current = pendingConfirm
+        setPendingConfirm(null)
+        if (current === null) return
+        if (accepted === true) {
+          current.onConfirm?.()
+        } else {
+          current.onCancel?.()
+        }
+      }
+
       const restoreBackup = async generation => {
         if (value?.readOnly === true) return
-        if (typeof window.confirm === 'function' && !window.confirm(t('backup.confirm'))) return
         const { seq, signal } = startBackupRequest()
         setRestoringBackup(generation)
         try {
@@ -4771,11 +5358,24 @@ window.__ModuleLoader__.load({
           cancelBackupRequest()
           setBackupPanel(previous => previous === null ? null : {
             ...previous,
-            message: `${t('backup.failed')} (${error?.message ?? String(error)})`,
+            message: `${t('backup.failed')} (${errorDescription(error, t)})`,
           })
         } finally {
           if (backupMountedRef.current) setRestoringBackup(null)
         }
+      }
+
+      const requestRestoreBackup = item => {
+        if (value?.readOnly === true) return
+        const generation = item?.generation
+        if (generation === undefined || generation === null) return
+        requestConfirm({
+          title: t('backup.confirmTitle'),
+          message: t('backup.confirm'),
+          items: [backupLabel(item)],
+          confirmLabel: t('confirm.restore'),
+          onConfirm: () => { void restoreBackup(generation) },
+        })
       }
 
       const requestRefresh = () => {
@@ -4814,6 +5414,7 @@ window.__ModuleLoader__.load({
       const resetSettingsMigrationState = () => {
         settingsFileSeqRef.current += 1
         setSettingsImportText('')
+        setSettingsImportFile(null)
         setSettingsImportPreview(null)
         setSettingsImportError(null)
         setSettingsImportMode('merge')
@@ -4832,6 +5433,7 @@ window.__ModuleLoader__.load({
         setSettingsLoad({ status: 'ready' })
         setSettingsExportAt(new Date().toISOString())
         setSettingsExportCopy('idle')
+        setSettingsImportFile(null)
         setSettingsImportPreview(null)
         setSettingsImportError(null)
         setSettingsImportMessage(null)
@@ -4856,22 +5458,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const confirmDiscardSettings = () => {
-        if (settingsSaving) return false
-        if (!settingsHasUnsaved) return true
-        if (typeof window.confirm === 'function') {
-          return window.confirm(t('settings.unsavedConfirm')) === true
-        }
-        return true
-      }
-
-      const closeSettingsIfAllowed = (alsoCloseCard = false) => {
-        if (!settingsOpen) {
-          if (alsoCloseCard) setOpen(false)
-          return true
-        }
-        if (settingsSaving) return false
-        if (!confirmDiscardSettings()) return false
+      const performCloseSettings = (alsoCloseCard = false) => {
         cancelSettingsRequest()
         setSettingsOpen(false)
         setConfigData(null)
@@ -4884,7 +5471,43 @@ window.__ModuleLoader__.load({
         setSettingsLoad({ status: 'idle' })
         resetSettingsMigrationState()
         if (alsoCloseCard) setOpen(false)
-        return true
+      }
+
+      const unsavedSettingsItems = () => {
+        const items = settingsDirtyKeys.map(key => CONFIG_KEYS.includes(key)
+          ? t(`settings.field.${key}`)
+          : key)
+        for (const key of settingsPendingDateKeys) {
+          const label = t(`settings.field.${key}`)
+          if (!items.includes(label)) items.push(label)
+        }
+        if (settingsImportDraftActive) items.push(t('settings.unsavedImportItem'))
+        return items
+      }
+
+      const closeSettingsIfAllowed = (alsoCloseCard = false, afterClose) => {
+        if (!settingsOpen) {
+          if (alsoCloseCard) setOpen(false)
+          if (typeof afterClose === 'function') afterClose()
+          return true
+        }
+        if (settingsSaving) return false
+        if (!settingsHasUnsaved) {
+          performCloseSettings(alsoCloseCard)
+          if (typeof afterClose === 'function') afterClose()
+          return true
+        }
+        requestConfirm({
+          title: t('settings.unsavedTitle'),
+          message: t('settings.unsavedConfirm'),
+          items: unsavedSettingsItems(),
+          confirmLabel: t('confirm.discard'),
+          onConfirm: () => {
+            performCloseSettings(alsoCloseCard)
+            if (typeof afterClose === 'function') afterClose()
+          },
+        })
+        return false
       }
 
       React.useEffect(() => {
@@ -4900,6 +5523,11 @@ window.__ModuleLoader__.load({
         }
         const onKeyDown = (event) => {
           if (event.key !== 'Escape') return
+          if (pendingConfirm !== null) {
+            event.preventDefault?.()
+            closeConfirm(false)
+            return
+          }
           if (settingsOpen) {
             if (closeSettingsIfAllowed(true)) triggerRef.current?.focus()
             return
@@ -4913,7 +5541,30 @@ window.__ModuleLoader__.load({
           document.removeEventListener('mousedown', onPointerDown)
           document.removeEventListener('keydown', onKeyDown)
         }
-      }, [open, settingsOpen, settingsSaving, settingsHasUnsaved])
+      }, [open, settingsOpen, settingsSaving, settingsHasUnsaved, pendingConfirm])
+
+      React.useEffect(() => {
+        if (pendingConfirm === null) {
+          if (confirmWasOpenRef.current) {
+            confirmWasOpenRef.current = false
+            const target = confirmReturnRef.current
+            confirmReturnRef.current = null
+            try {
+              target?.focus?.()
+            } catch {
+              // Focus restoration is best-effort.
+            }
+          }
+          return undefined
+        }
+        confirmWasOpenRef.current = true
+        try {
+          modalRef.current?.focus?.()
+        } catch {
+          // Stub renderers may not provide focusable nodes.
+        }
+        return undefined
+      }, [pendingConfirm])
 
       const openSettings = () => {
         if (settingsOpen) {
@@ -4982,20 +5633,25 @@ window.__ModuleLoader__.load({
         if (settingsSaving) return
         if (key !== 'holidays' && key !== 'makeupWorkdays') return
         const raw = String(settingsDateInputs?.[key] ?? '').trim()
-        if (!isCalendarDateText(raw)) {
+        const tokens = raw.split(/[\s,，;；]+/).filter(Boolean)
+        if (tokens.length === 0 || tokens.some(token => !isCalendarDateText(token))) {
           setSettingsDateErrors(previous => ({ ...(previous ?? {}), [key]: 'format' }))
           return
         }
         const list = Array.isArray(settingsDraft?.[key]) ? settingsDraft[key] : []
-        if (list.includes(raw)) {
+        const unique = []
+        for (const token of tokens) {
+          if (!list.includes(token) && !unique.includes(token)) unique.push(token)
+        }
+        if (unique.length === 0) {
           setSettingsDateErrors(previous => ({ ...(previous ?? {}), [key]: 'duplicate' }))
           return
         }
-        if (list.length >= MAX_DATE_ITEMS) {
+        if (list.length + unique.length > MAX_DATE_ITEMS) {
           setSettingsDateErrors(previous => ({ ...(previous ?? {}), [key]: 'too-many' }))
           return
         }
-        changeSettingField(key, [...list, raw].sort())
+        changeSettingField(key, [...list, ...unique].sort())
         setSettingsDateInputs(previous => ({ ...(previous ?? {}), [key]: '' }))
         clearSettingDateError(key)
       }
@@ -5006,6 +5662,21 @@ window.__ModuleLoader__.load({
         const list = Array.isArray(settingsDraft?.[key]) ? settingsDraft[key] : []
         changeSettingField(key, list.filter(item => item !== day))
         clearSettingDateError(key)
+      }
+
+      const clearSettingDates = key => {
+        if (settingsSaving) return
+        if (key !== 'holidays' && key !== 'makeupWorkdays') return
+        const list = Array.isArray(settingsDraft?.[key]) ? settingsDraft[key] : []
+        if (list.length === 0) return
+        changeSettingField(key, [])
+        setSettingsDateInputs(previous => ({ ...(previous ?? {}), [key]: '' }))
+        clearSettingDateError(key)
+      }
+
+      const insertPriceTemplate = () => {
+        if (settingsSaving) return
+        changeSettingField('prices', PRICE_TEMPLATE, { preserveClear: true })
       }
 
       const formatSettingPrices = () => {
@@ -5091,6 +5762,7 @@ window.__ModuleLoader__.load({
         if (settingsSaving || settingsFormDirty || settingsImportMessage?.kind === 'conflict') return
         settingsFileSeqRef.current += 1
         setSettingsImportText(typeof value === 'string' ? value : '')
+        setSettingsImportFile(null)
         setSettingsImportPreview(null)
         setSettingsImportError(null)
         setSettingsImportMessage(null)
@@ -5135,6 +5807,7 @@ window.__ModuleLoader__.load({
         if (settingsSaving || settingsFormDirty || settingsImportMessage?.kind === 'conflict') return
         settingsFileSeqRef.current += 1
         setSettingsImportText('')
+        setSettingsImportFile(null)
         setSettingsImportPreview(null)
         setSettingsImportError(null)
         setSettingsImportMessage(null)
@@ -5152,6 +5825,7 @@ window.__ModuleLoader__.load({
         }
         if (typeof file.size === 'number' && file.size > MAX_CONFIG_PACKAGE_BYTES) {
           setSettingsImportText('')
+          setSettingsImportFile(null)
           setSettingsImportPreview(null)
           setSettingsImportError('too-large')
           setSettingsImportMessage(null)
@@ -5165,6 +5839,7 @@ window.__ModuleLoader__.load({
           || /\.json$/i.test(name)
         if (!isText) {
           setSettingsImportText('')
+          setSettingsImportFile(null)
           setSettingsImportPreview(null)
           setSettingsImportError('file-type')
           setSettingsImportMessage(null)
@@ -5189,6 +5864,7 @@ window.__ModuleLoader__.load({
           if (typeof text !== 'string') throw new Error('not text')
           if (text.trim() === '') {
             setSettingsImportText('')
+            setSettingsImportFile(null)
             setSettingsImportPreview(null)
             setSettingsImportError('empty')
             setSettingsImportMessage(null)
@@ -5196,41 +5872,61 @@ window.__ModuleLoader__.load({
           }
           if (utf8ByteLength(text) > MAX_CONFIG_PACKAGE_BYTES) {
             setSettingsImportText('')
+            setSettingsImportFile(null)
             setSettingsImportPreview(null)
             setSettingsImportError('too-large')
             setSettingsImportMessage(null)
             return
           }
           setSettingsImportText(text)
+          setSettingsImportFile({
+            name: name.length > 0 ? name : t('settings.import.file'),
+            size: typeof file.size === 'number' && Number.isFinite(file.size)
+              ? file.size
+              : utf8ByteLength(text),
+          })
           setSettingsImportPreview(null)
           setSettingsImportError(null)
           setSettingsImportMessage(null)
         } catch {
           if (!settingsMountedRef.current || settingsFileSeqRef.current !== seq) return
           setSettingsImportText('')
+          setSettingsImportFile(null)
           setSettingsImportPreview(null)
           setSettingsImportError('file-read')
           setSettingsImportMessage(null)
         }
       }
 
-      const applyConfigImport = async () => {
+      const applyConfigImport = () => {
         if (settingsSaving || settingsFormDirty || settingsImportMessage?.kind === 'conflict') return
         if (configData === null || settingsImportPreview === null) return
         if (settingsImportPreview.canApply !== true) return
         if (settingsImportPreview.mode === 'replace') {
           const cleared = settingsImportPreview.rows.filter(row => row.status === 'cleared')
-          const fields = cleared.length === 0
-            ? '—'
-            : cleared.map(row => CONFIG_KEYS.includes(row.key)
-              ? t(`settings.field.${row.key}`)
-              : row.key).join(', ')
-          const message = t('settings.import.confirmReplace', {
-            count: String(cleared.length),
-            fields,
+          const labels = cleared.map(row => CONFIG_KEYS.includes(row.key)
+            ? t(`settings.field.${row.key}`)
+            : row.key)
+          const fields = labels.length === 0 ? '—' : labels.join(', ')
+          requestConfirm({
+            title: t('settings.import.confirmReplaceTitle'),
+            message: t('settings.import.confirmReplace', {
+              count: String(cleared.length),
+              fields,
+            }),
+            items: labels,
+            confirmLabel: t('confirm.replaceImport'),
+            onConfirm: () => { void performConfigImport() },
           })
-          if (typeof window.confirm === 'function' && window.confirm(message) !== true) return
+          return
         }
+        void performConfigImport()
+      }
+
+      const performConfigImport = async () => {
+        if (settingsSaving || settingsFormDirty || settingsImportMessage?.kind === 'conflict') return
+        if (configData === null || settingsImportPreview === null) return
+        if (settingsImportPreview.canApply !== true) return
         const requestOverrides = configImportRequest(
           configData.overrides ?? {},
           settingsImportPreview.values ?? {},
@@ -5260,6 +5956,7 @@ window.__ModuleLoader__.load({
             setSettingsExportAt(new Date().toISOString())
             setSettingsExportCopy('idle')
             setSettingsImportText('')
+            setSettingsImportFile(null)
             setSettingsImportMode('merge')
             setSettingsImportPreview(null)
             setSettingsImportError(null)
@@ -5442,16 +6139,24 @@ window.__ModuleLoader__.load({
         await sendSettingsPatch(patch, previousHistoryDays)
       }
 
-      const resetAllSettings = async () => {
+      const performResetAllSettings = async keys => {
+        const patch = {}
+        for (const key of keys) patch[key] = null
+        const previousHistoryDays = configData?.effective?.historyDays
+        await sendSettingsPatch(patch, previousHistoryDays, { reset: true })
+      }
+
+      const resetAllSettings = () => {
         if (settingsSaving || configData === null) return
         const keys = Object.keys(configData.overrides ?? {}).filter(key => CONFIG_KEYS.includes(key))
         if (keys.length === 0) return
-        const message = t('settings.resetAllConfirm', { count: String(keys.length) })
-        if (typeof window.confirm === 'function' && window.confirm(message) !== true) return
-        const patch = {}
-        for (const key of keys) patch[key] = null
-        const previousHistoryDays = configData.effective?.historyDays
-        await sendSettingsPatch(patch, previousHistoryDays, { reset: true })
+        requestConfirm({
+          title: t('settings.resetAllTitle'),
+          message: t('settings.resetAllConfirm', { count: String(keys.length) }),
+          items: keys.map(key => CONFIG_KEYS.includes(key) ? t(`settings.field.${key}`) : key),
+          confirmLabel: t('confirm.resetAll'),
+          onConfirm: () => { void performResetAllSettings(keys) },
+        })
       }
 
       React.useEffect(() => {
@@ -5487,13 +6192,7 @@ window.__ModuleLoader__.load({
         setRangeError(null)
       }
 
-      const applyRange = () => {
-        const error = rangeApplyError(value, rangeFrom, rangeTo, todayString)
-        if (error !== null) {
-          setRangeError(error)
-          return
-        }
-        if (settingsOpen && !closeSettingsIfAllowed(false)) return
+      const applyRangeNow = () => {
         setRangeError(null)
         setRangeOpen(false)
         setDetailSession(null)
@@ -5503,6 +6202,19 @@ window.__ModuleLoader__.load({
         setCustomRange({ from: rangeFrom, to: rangeTo })
         setPeriod('custom')
         setAttempt(current => current + 1)
+      }
+
+      const applyRange = () => {
+        const error = rangeApplyError(value, rangeFrom, rangeTo, todayString)
+        if (error !== null) {
+          setRangeError(error)
+          return
+        }
+        if (settingsOpen) {
+          closeSettingsIfAllowed(false, applyRangeNow)
+          return
+        }
+        applyRangeNow()
       }
 
       const sessionHint = currentSession?.today !== undefined && currentSession.today.calls > 0
@@ -5527,6 +6239,121 @@ window.__ModuleLoader__.load({
         onFocus: event => { setSecondaryButtonHover(event, true, selected) },
         onBlur: event => { setSecondaryButtonHover(event, false, selected) },
       })
+      const openSessionDetail = id => {
+        const action = () => {
+          if (detailProject !== null) setDetailProject(null)
+          setDetailSession(id)
+        }
+        if (settingsOpen) {
+          closeSettingsIfAllowed(false, action)
+          return
+        }
+        action()
+      }
+      const openProjectDetail = project => {
+        if (project?.unassigned === true) return
+        const action = () => {
+          if (detailSession !== null) setDetailSession(null)
+          setDetailProject(project.key)
+        }
+        if (settingsOpen) {
+          closeSettingsIfAllowed(false, action)
+          return
+        }
+        action()
+      }
+      const setFocusRing = (event, visible) => {
+        const target = event?.target
+        if (target?.style === undefined || target.style === null) return
+        target.style.outline = visible ? '2px solid var(--dsw-alias-brand-primary)' : ''
+        target.style.outlineOffset = visible ? '2px' : ''
+      }
+      const refreshIcon = h('svg', {
+        viewBox: '0 0 24 24',
+        width: 12,
+        height: 12,
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.8,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: false,
+        style: { flex: '0 0 auto' },
+      },
+      h('path', { d: 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8' }),
+      h('path', { d: 'M21 3v5h-5' }),
+      h('path', { d: 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16' }),
+      h('path', { d: 'M8 16H3v5' }),
+      )
+      const confirmModal = pendingConfirm === null ? null : (() => {
+        const items = Array.isArray(pendingConfirm.items) ? pendingConfirm.items : []
+        const messageId = pendingConfirm.message ? 'today-spend-confirm-message' : undefined
+        const listId = items.length > 0 ? 'today-spend-confirm-list' : undefined
+        const describedBy = [messageId, listId].filter(Boolean).join(' ') || undefined
+        return h('div', {
+          style: style.modalBackdrop,
+          onMouseDown: event => {
+            if (event.target === event.currentTarget) closeConfirm(false)
+          },
+        },
+          h('div', {
+            ref: modalRef,
+            role: 'alertdialog',
+            'aria-modal': 'true',
+            'aria-labelledby': 'today-spend-confirm-title',
+            'aria-describedby': describedBy,
+            tabIndex: -1,
+            style: style.modal,
+            onKeyDown: event => {
+              if (event.key === 'Escape') {
+                event.preventDefault?.()
+                event.stopPropagation?.()
+                closeConfirm(false)
+                return
+              }
+              if (event.key === 'Tab' && typeof modalRef.current?.querySelectorAll === 'function') {
+                const focusables = Array.from(modalRef.current.querySelectorAll(
+                  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+                )).filter(node => node !== modalRef.current)
+                if (focusables.length === 0) return
+                const first = focusables[0]
+                const last = focusables[focusables.length - 1]
+                const active = document.activeElement
+                if (event.shiftKey === true && (active === first || active === modalRef.current)) {
+                  event.preventDefault?.()
+                  last.focus?.()
+                } else if (event.shiftKey !== true && active === last) {
+                  event.preventDefault?.()
+                  first.focus?.()
+                }
+              }
+            },
+          },
+            h('h2', { id: 'today-spend-confirm-title', style: style.modalTitle }, pendingConfirm.title),
+            messageId === undefined
+              ? null
+              : h('p', { id: messageId, style: style.modalMessage }, pendingConfirm.message),
+            listId === undefined
+              ? null
+              : h('ul', { id: listId, style: style.modalList },
+                items.map((item, index) => h('li', { key: `${index}-${String(item)}` }, item))),
+            h('div', { style: style.modalActions },
+              h('button', {
+                type: 'button',
+                autoFocus: true,
+                ...secondaryButtonProps(false, false),
+                onClick: () => { closeConfirm(false) },
+              }, pendingConfirm.cancelLabel ?? t('confirm.cancel')),
+              h('button', {
+                type: 'button',
+                style: style.modalDangerButton,
+                onClick: () => { closeConfirm(true) },
+              }, pendingConfirm.confirmLabel),
+            ),
+          ),
+        )
+      })()
       const rangeNoticeText = outOfRetention
         ? t('range.outside', { from: value?.retention?.from ?? todayString })
         : rangeNotice !== null
@@ -5588,7 +6415,7 @@ window.__ModuleLoader__.load({
       const card = open
         ? h('div', {
           ref: cardRef,
-          style: style.card,
+          style: settingsOpen ? { ...style.card, ...style.cardWide } : style.card,
           role: 'dialog',
           tabIndex: -1,
           'aria-label': heading,
@@ -5605,7 +6432,26 @@ window.__ModuleLoader__.load({
                 h('span', { 'aria-hidden': true, style: style.statusDot }),
                 periodBadgeText)
                 : null,
-              value !== undefined && detailSession === null && detailProject === null
+              value !== undefined && !settingsOpen
+                ? h('button', {
+                  type: 'button',
+                  style: {
+                    ...style.secondaryButton,
+                    ...style.headerIconButton,
+                    ...(refreshing ? style.secondaryButtonBusy : null),
+                  },
+                  'aria-label': refreshing ? t('refreshing') : t('refresh'),
+                  title: refreshing ? t('refreshing') : t('refresh'),
+                  disabled: refreshing,
+                  'aria-busy': refreshing,
+                  onMouseEnter: event => { setSecondaryButtonHover(event, true, false) },
+                  onMouseLeave: event => { setSecondaryButtonHover(event, false, false) },
+                  onFocus: event => { setSecondaryButtonHover(event, true, false) },
+                  onBlur: event => { setSecondaryButtonHover(event, false, false) },
+                  onClick: requestRefresh,
+                }, refreshIcon)
+                : null,
+              value !== undefined && !settingsOpen && detailSession === null && detailProject === null
                 ? h('button', {
                   type: 'button',
                   style: {
@@ -5662,7 +6508,7 @@ window.__ModuleLoader__.load({
           readOnly
             ? h('div', { role: 'status', style: style.readOnlyBanner }, t('readOnly.warning'))
             : null,
-          detailSession === null && detailProject === null && rangeOpen
+          !settingsOpen && detailSession === null && detailProject === null && rangeOpen
             ? h('div', { style: style.rangeForm },
               h('div', { style: style.rangeRow },
                 h('label', { style: style.rangeField },
@@ -5705,19 +6551,6 @@ window.__ModuleLoader__.load({
             : null,
           settingsOpen
             ? h(React.Fragment, null,
-              h('div', { style: style.tabs, role: 'group', 'aria-label': t('settings.title') },
-                tabs.map(id => h('button', {
-                  key: id,
-                  type: 'button',
-                  'aria-pressed': period === id,
-                  style: period === id ? { ...style.tab, ...style.tabActive } : style.tab,
-                  onClick: () => {
-                    if (!closeSettingsIfAllowed(false)) return
-                    setRangeNotice(null)
-                    setPeriod(id)
-                  },
-                }, t(`tab.${id}`))),
-              ),
               h(SettingsPanel, {
                 t,
                 load: settingsLoad,
@@ -5733,6 +6566,7 @@ window.__ModuleLoader__.load({
                 formDirty: settingsFormDirty,
                 exportCopy: settingsExportCopy,
                 importText: settingsImportText,
+                importFile: settingsImportFile,
                 importMode: settingsImportMode,
                 importPreview: settingsImportPreview,
                 importError: settingsImportError,
@@ -5746,7 +6580,9 @@ window.__ModuleLoader__.load({
                 onDateInput: changeSettingDateInput,
                 onAddDate: addSettingDate,
                 onRemoveDate: removeSettingDate,
+                onClearDates: clearSettingDates,
                 onFormatPrices: formatSettingPrices,
+                onPriceTemplate: insertPriceTemplate,
                 onResetAll: () => { void resetAllSettings() },
                 onSave: () => { void submitSettings() },
                 onExportCopy: () => { void copyConfigPackage() },
@@ -5874,7 +6710,7 @@ window.__ModuleLoader__.load({
             : null,
           failed
             ? h('div', { style: { ...style.muted, ...style.error, marginTop: '6px' } },
-              `${stale ? t('stale') : t('readError')}${result.error !== undefined ? ` (${result.error})` : ''}`)
+              `${stale ? t('stale') : t('readError')}${result.error !== undefined ? ` (${errorDescription(result.error, t)})` : ''}`)
             : null,
           sessionError !== null
             ? h('div', { style: { ...style.muted, ...style.error, marginTop: '4px' } }, t('session.openFailed'))
@@ -5920,132 +6756,117 @@ window.__ModuleLoader__.load({
             ? h(BudgetTrend, { trend, t })
             : null,
           selectedAvailable && purposes.length > 0
-            ? h('div', null,
-              h('div', { style: style.sectionTitle }, t('section.purposes')),
-              purposes.map(purpose => h('div', { key: purpose.purpose, style: style.row },
-                h('span', { style: style.rowLabel }, purposeLabel(purpose.purpose, t)),
-                h('span', { style: style.rowValue }, purpose.costCNY > 0 ? money(purpose.costCNY) : '—'),
-              )),
+            ? h('details', { style: style.collapsibleSection },
+              h('summary', { style: style.collapsibleSummary },
+                h('span', null, t('section.purposes')),
+                h('span', { style: style.collapsibleCount }, String(purposes.length)),
+              ),
+              h('div', { style: style.collapsibleBody },
+                purposes.map(purpose => h('div', { key: purpose.purpose, style: style.row },
+                  h('span', { style: style.rowLabel }, purposeLabel(purpose.purpose, t)),
+                  h('span', { style: style.rowValue }, purpose.costCNY > 0 ? money(purpose.costCNY) : '—'),
+                )),
+              ),
             )
             : null,
           selectedAvailable
-            ? h('div', null,
-              h('div', { style: style.sectionTitle }, t('section.models')),
-              models.length === 0
-                ? h('div', { style: style.muted }, t(period === 'session' ? 'session.empty' : 'noUsage'))
-                : models.map(model => h('div', { key: `${model.provider}/${model.model}` },
-                  h('div', { style: style.row },
-                    h('span', { style: style.modelName }, modelLabel(model.model)),
-                    h('span', { style: style.rowValue }, model.priced ? money(model.costCNY) : '—'),
-                  ),
-                  h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
-                    `${t('input')} ${tokens(model.inputTokens)} · ${t('cacheHit')} ${tokens(model.cacheHitTokens)}`
-                    + ` · ${t('output')} ${tokens(model.outputTokens)}`
-                    + (model.cacheHitRate > 0 ? ` · ${t('cache.rate', { rate: percent(model.cacheHitRate) })}` : '')),
-                )),
+            ? h('details', { style: style.collapsibleSection },
+              h('summary', { style: style.collapsibleSummary },
+                h('span', null, t('section.models')),
+                h('span', { style: style.collapsibleCount }, String(models.length)),
+              ),
+              h('div', { style: style.collapsibleBody },
+                models.length === 0
+                  ? h('div', { style: style.muted }, t(period === 'session' ? 'session.empty' : 'noUsage'))
+                  : models.map(model => h('div', { key: `${model.provider}/${model.model}` },
+                    h('div', { style: style.row },
+                      h('span', { style: style.modelName }, modelLabel(model.model)),
+                      h('span', { style: style.rowValue }, model.priced ? money(model.costCNY) : '—'),
+                    ),
+                    h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
+                      `${t('input')} ${tokens(model.inputTokens)} · ${t('cacheHit')} ${tokens(model.cacheHitTokens)}`
+                      + ` · ${t('output')} ${tokens(model.outputTokens)}`
+                      + (model.cacheHitRate > 0 ? ` · ${t('cache.rate', { rate: percent(model.cacheHitRate) })}` : '')),
+                  )),
+              ),
             )
             : null,
           selectedAvailable && topSessions.length > 0
-            ? h('div', null,
-              h('div', { style: style.sectionTitle }, t('section.sessions')),
-              topSessions.map(session => {
-                const id = typeof session.id === 'string' ? session.id : String(session.id)
-                const sessionModels = Array.isArray(session.models) ? session.models : []
-                const current = currentSession?.id === id
-                const label = typeof session.title === 'string' && session.title.length > 0
-                  ? session.title
-                  : id.slice(0, 10)
-                const project = typeof session.project === 'string' && session.project.length > 0
-                  ? `${session.project} · `
-                  : ''
-                return h('div', { key: id, style: style.sessionRow },
-                  h('div', {
-                    role: 'button',
-                    tabIndex: 0,
-                    title: `${id} · ${t('detail.open')}`,
-                    style: style.sessionMain,
-                    onClick: () => {
-                      if (settingsOpen && !closeSettingsIfAllowed(false)) return
-                      if (detailProject !== null) setDetailProject(null)
-                      setDetailSession(id)
+            ? h('details', { style: style.collapsibleSection },
+              h('summary', { style: style.collapsibleSummary },
+                h('span', null, t('section.sessions')),
+                h('span', { style: style.collapsibleCount }, String(topSessions.length)),
+              ),
+              h('div', { style: style.collapsibleBody },
+                topSessions.map(session => {
+                  const id = typeof session.id === 'string' ? session.id : String(session.id)
+                  const sessionModels = Array.isArray(session.models) ? session.models : []
+                  const current = currentSession?.id === id
+                  const label = typeof session.title === 'string' && session.title.length > 0
+                    ? session.title
+                    : id.slice(0, 10)
+                  const project = typeof session.project === 'string' && session.project.length > 0
+                    ? `${session.project} · `
+                    : ''
+                  return h('div', { key: id, style: style.sessionRow },
+                    h('button', {
+                      type: 'button',
+                      title: `${id} · ${t('detail.open')}`,
+                      style: style.sessionMainButton,
+                      onClick: () => { openSessionDetail(id) },
                     },
-                    onKeyDown: event => {
-                      if (event.target !== event.currentTarget) return
-                      if (event.key !== 'Enter' && event.key !== ' ') return
-                      event.preventDefault()
-                      if (settingsOpen && !closeSettingsIfAllowed(false)) return
-                      if (detailProject !== null) setDetailProject(null)
-                      setDetailSession(id)
-                    },
-                  },
-                    h('div', { style: style.row },
-                      h('span', { style: current ? { ...style.modelName, color: 'var(--dsw-alias-brand-primary)' } : style.modelName },
-                        label + (current ? ` · ${t('session.current')}` : '')),
-                      h('span', { style: style.rowValue }, session.costCNY > 0 ? money(session.costCNY) : '—')),
-                    h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
-                      project
-                      + t('session.meta', { calls: String(session.calls), tokens: tokens(session.tokens) })
-                      + (sessionModels.length > 0 ? ` · ${sessionModels.map(modelLabel).join(' / ')}` : '')
-                      + (session.share > 0 ? ` · ${t('session.share', { percent: percent(session.share) })}` : '')
-                      + ` · ${relativeTime(session.lastTime, t)}`),
-                  ),
-                  canOpenSession
-                    ? h('button', {
+                      h('div', { style: style.row },
+                        h('span', { style: current ? { ...style.modelName, color: 'var(--dsw-alias-brand-primary)' } : style.modelName },
+                          label + (current ? ` · ${t('session.current')}` : '')),
+                        h('span', { style: style.rowValue }, session.costCNY > 0 ? money(session.costCNY) : '—')),
+                      h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px' } },
+                        project
+                        + t('session.meta', { calls: String(session.calls), tokens: tokens(session.tokens) })
+                        + (sessionModels.length > 0 ? ` · ${sessionModels.map(modelLabel).join(' / ')}` : '')
+                        + (session.share > 0 ? ` · ${t('session.share', { percent: percent(session.share) })}` : '')
+                        + ` · ${relativeTime(session.lastTime, t)}`),
+                    ),
+                    canOpenSession
+                      ? h('button', {
+                        type: 'button',
+                        style: style.copyButton,
+                        title: t('session.open'),
+                        'aria-label': t('session.open'),
+                        onClick: event => {
+                          event.stopPropagation()
+                          openSession(id)
+                        },
+                      }, '↗')
+                      : null,
+                    h('button', {
                       type: 'button',
                       style: style.copyButton,
-                      title: t('session.open'),
-                      'aria-label': t('session.open'),
+                      title: t('session.copy'),
+                      'aria-label': t('session.copy'),
                       onClick: event => {
                         event.stopPropagation()
-                        openSession(id)
+                        void copySession(id)
                       },
-                    }, '↗')
-                    : null,
-                  h('button', {
-                    type: 'button',
-                    style: style.copyButton,
-                    title: t('session.copy'),
-                    'aria-label': t('session.copy'),
-                    onClick: event => {
-                      event.stopPropagation()
-                      void copySession(id)
-                    },
-                  }, copiedSession === id ? '✓' : t('detail.copy')),
-                )
-              }),
+                    }, copiedSession === id ? '✓' : t('detail.copy')),
+                  )
+                }),
+              ),
             )
             : null,
           selectedAvailable && Array.isArray(selected.projects)
-            ? h('div', null,
-              h('div', { style: style.sectionTitle }, t('section.projects')),
-              projects.length === 0
-                ? h('div', { style: style.muted }, t('project.empty'))
-                : projects.map(project => {
-                  const unassigned = project.unassigned === true
-                  const key = unassigned ? 'unassigned' : String(project.key)
-                  const label = projectDisplayName(project, duplicateProjects, t)
-                  const open = () => {
-                    if (unassigned) return
-                    if (settingsOpen && !closeSettingsIfAllowed(false)) return
-                    if (detailSession !== null) setDetailSession(null)
-                    setDetailProject(project.key)
-                  }
-                  return h('div', { key, style: style.sessionRow },
-                    h('div', {
-                      role: unassigned ? undefined : 'button',
-                      tabIndex: unassigned ? undefined : 0,
-                      title: unassigned ? undefined : t('project.open'),
-                      style: unassigned ? { ...style.sessionMain, cursor: 'default' } : style.sessionMain,
-                      onClick: unassigned ? undefined : open,
-                      onKeyDown: unassigned
-                        ? undefined
-                        : event => {
-                          if (event.target !== event.currentTarget) return
-                          if (event.key !== 'Enter' && event.key !== ' ') return
-                          event.preventDefault()
-                          open()
-                        },
-                    },
+            ? h('details', { style: style.collapsibleSection },
+              h('summary', { style: style.collapsibleSummary },
+                h('span', null, t('section.projects')),
+                h('span', { style: style.collapsibleCount }, String(projects.length)),
+              ),
+              h('div', { style: style.collapsibleBody },
+                projects.length === 0
+                  ? h('div', { style: style.muted }, t('project.empty'))
+                  : projects.map(project => {
+                    const unassigned = project.unassigned === true
+                    const key = unassigned ? 'unassigned' : String(project.key)
+                    const label = projectDisplayName(project, duplicateProjects, t)
+                    const content = h(React.Fragment, null,
                       h('div', { style: style.row },
                         h('span', { style: style.modelName }, label),
                         h('span', { style: style.rowValue }, project.totalCNY > 0 ? money(project.totalCNY) : '—')),
@@ -6056,9 +6877,19 @@ window.__ModuleLoader__.load({
                         })
                         + (project.share > 0 ? ` · ${t('session.share', { percent: percent(project.share) })}` : '')
                         + (unassigned ? ` · ${t('project.unassignedHint')}` : '')),
-                    ),
-                  )
-                }),
+                    )
+                    return h('div', { key, style: style.sessionRow },
+                      unassigned
+                        ? h('div', { style: { ...style.sessionMainButton, cursor: 'default' } }, content)
+                        : h('button', {
+                          type: 'button',
+                          title: t('project.open'),
+                          style: style.sessionMainButton,
+                          onClick: () => { openProjectDetail(project) },
+                        }, content),
+                    )
+                  }),
+              ),
             )
             : null,
           selectedAvailable && selected.unpricedTokens > 0
@@ -6128,16 +6959,14 @@ window.__ModuleLoader__.load({
                 ? h('div', { role: 'status', style: style.readOnlyBanner }, t('readOnly.restoreUnavailable'))
                 : null,
               backupPanel.status === 'loading'
-                ? h('div', { style: style.muted }, t('backup.loading'))
+                ? h('div', { role: 'status', style: style.muted }, t('backup.loading'))
                 : backupPanel.status === 'error'
-                  ? h('div', { style: { ...style.muted, ...style.error } },
-                    `${t('backup.failed')} (${backupPanel.error})`)
+                  ? h('div', { role: 'alert', style: { ...style.muted, ...style.error } },
+                    `${t('backup.loadFailed')} (${errorDescription(backupPanel.error, t)})`)
                   : (backupPanel.items?.length ?? 0) === 0
                     ? h('div', { style: style.muted }, t('backup.empty'))
                     : backupPanel.items.map(item => h('div', { key: item.generation, style: style.row },
-                      h('span', { style: style.rowLabel },
-                        `${item.generation} · ${new Date(item.at).toLocaleString()}`
-                        + ` · ${formatBytes(item.size)}`),
+                      h('span', { style: style.rowLabel }, backupLabel(item)),
                       item.valid === true
                         ? h('button', {
                           type: 'button',
@@ -6145,7 +6974,7 @@ window.__ModuleLoader__.load({
                             ? style.copyButton
                             : { ...style.copyButton, ...style.linkButtonBusy },
                           disabled: restoringBackup !== null || readOnly,
-                          onClick: () => { void restoreBackup(item.generation) },
+                          onClick: () => { requestRestoreBackup(item) },
                         }, restoringBackup === item.generation ? '…' : t('backup.restore'))
                         : h('span', { style: { ...style.muted, ...style.error } }, t('backup.invalid')),
                     )),
@@ -6155,9 +6984,11 @@ window.__ModuleLoader__.load({
             )
             : null,
           ),
-          h('div', { style: style.footerRow },
+          h('div', { style: { ...style.footerRow, ...style.panelFooter } },
             h('span', { style: style.muted }, value !== undefined
-              ? t('updated', { time: new Date(value.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })
+              ? t('updated', {
+                time: (formatBeijingDateTime(value.generatedAt) || String(value.generatedAt)).slice(11),
+              })
               : ''),
             h('div', { style: style.footerButtons },
               h('button', {
@@ -6197,7 +7028,18 @@ window.__ModuleLoader__.load({
         )
         : null
 
-      return h('div', { ref: rootRef, style: style.anchor }, trigger, card)
+      return h('div', {
+        ref: rootRef,
+        style: style.anchor,
+        onFocus: event => {
+          const target = event?.target
+          const visible = typeof target?.matches === 'function'
+            ? target.matches(':focus-visible')
+            : true
+          if (visible) setFocusRing(event, true)
+        },
+        onBlur: event => { setFocusRing(event, false) },
+      }, trigger, card, confirmModal)
     }
 
     return {
