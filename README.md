@@ -35,7 +35,7 @@
 
 ## 安装与启用
 
-要求 DeepSeek Harness `^0.3.0-rc.2`。本包通过根目录 `cordis.patch.yml` 自动注册插件行 `today-spend`，安装并启用后无需手动添加插件行。
+要求 DeepSeek Harness `^0.3.0-rc.2 || ^0.4.0-rc.1`。本包通过根目录 `cordis.patch.yml` 自动注册插件行 `today-spend`，安装并启用后无需手动添加插件行。
 
 已收录于 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 插件目录：[kevinvane/dsh-today-spend](https://awesome-dsh-plugin.com/p/kevinvane/dsh-today-spend/)。
 
@@ -122,6 +122,6 @@ dsh plugin --profile web add -w \
 
 ## 兼容性与开发
 
-- `engines.dsh` 声明为 `^0.3.0-rc.2`；`today_spend` 保留旧版顶层字段（`totalCNY`、`totalTokens`、`models` 等）。
+- `engines.dsh` 声明为 `^0.3.0-rc.2 || ^0.4.0-rc.1`；`today_spend` 保留旧版顶层字段（`totalCNY`、`totalTokens`、`models` 等）。
 - 所有读取和写入都在本机完成；浏览器端只访问同源、需要登录态的 `/api/today-spend` 接口，不包含对话内容。
 - `npm test` 运行测试，`npm run check` 做语法检查，`TZ=UTC npm test` 验证时间函数不依赖运行环境时区。
