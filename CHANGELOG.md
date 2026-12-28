@@ -2,6 +2,25 @@
 
 本项目的版本变更记录。日期均为北京时间。
 
+## 2.7.2 - 2026-12-28
+
+补丁版本，将 DSH 兼容范围扩展至 `0.4.0-rc.1`。不改变账本 `LEDGER_VERSION = 2`、配置文件 `version: 1`、17 项配置键与默认值，不新增 Host 路由、本地存储键、运行时依赖或外部网络请求。
+
+### 兼容性
+
+- `package.json` 的 `engines.dsh` 由 `^0.3.0-rc.2` 扩展为 `^0.3.0-rc.2 || ^0.4.0-rc.1`，继续兼容 DSH 0.3.0 系列，并支持 DSH 0.4.0-rc.1。
+- 核对 DSH 0.4.0-rc.1 使用的插件契约：`conversation.composer.dock` 插槽、`ctx.sessionQuery`、`ctx.tools.register`、`ctx.on('session/event')` / `ctx.on('llm/stream')` 与 `ctx.connection.fetch.register` 的 `requestBody: 'buffered'` 声明保持兼容；无需修改插件逻辑。
+- 更新 `README.md` 安装要求与兼容性说明，并同步 `docs/CONFIGURATION.md` 中的 `engines.dsh` 与 `ConnectionFetchRoute` 兼容性口径。
+
+### 测试
+
+- `npm run check`、`npm test`、`TZ=UTC npm test` 与 `npm pack --dry-run` 均通过（`npm test` 与 `TZ=UTC npm test` 各 247 项）。
+
+### 升级说明与回滚
+
+- 直接从 v2.7.1 升级即可，无需迁移账本或修改配置；配置、账本、导出 / 导入格式与提醒口径保持不变。
+- 回滚到 v2.7.1 仍可读取相同账本与配置，但旧版本在 DSH 0.4.0-rc.1 上可能被 `engines.dsh` 范围检查拒绝安装；在 DSH 0.3.0 系列上回滚不受影响。
+
 ## 2.7.1 - 2026-12-25
 
 补丁版本，修复深色主题下主按钮文字不可见，并按 UI/UX 审查结果优化设置页布局、确认交互、导入预览与主面板可读性。不改变账本 `LEDGER_VERSION = 2`、配置文件 `version: 1`、17 项配置键与默认值，不新增 Host 路由、本地存储键、运行时依赖或外部网络请求，兼容 DSH `^0.3.0-rc.2`。

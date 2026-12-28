@@ -249,7 +249,7 @@
 
 ## 兼容性
 
-- `engines.dsh` 声明为 `^0.3.0-rc.2`（当前运行版本）。
+- `engines.dsh` 声明为 `^0.3.0-rc.2 || ^0.4.0-rc.1`（兼容 DSH 0.3.0 系列并支持 0.4.0-rc.1）。
 - `today_spend` 保留旧版顶层字段（`totalCNY`、`totalTokens`、`models` 等），旧客户端或脚本可继续读取。
 - 账本 `LEDGER_VERSION` 仍为 2，仅新增可选顶层 `lastCall`（最近一次调用，形状异常或缺失按 `null`，超出保留窗口时清空）；旧版本可忽略该字段并继续读取 `days` / `cursors`。
 - 快照与工具输出新增可选 `readOnly` 布尔值（只读模式为 `true`）。自定义范围完全早于保留窗口时返回零值 `ranges.custom` 并带 `outOfRetention: true`，不带上一周期对比。
@@ -260,5 +260,5 @@
 - v2.5.0 快照顶层增量提供非负整数 `configRevision`（无设置文件时为 `0`，持久化后重启保留），旧客户端忽略该字段。配置文件独立于账本，`LEDGER_VERSION` 仍为 2；回滚到 v2.4.0 后配置文件被忽略但保留在磁盘，`cordis.patch.yml` 从未被插件修改。
 - v2.6.0 将配置扩展为 17 项（新增 `forecastAlerts` / `quietHoursEnabled` / `quietHoursStart` / `quietHoursEnd`），快照与工具结果 `alerts` 增量提供 `forecast: { enabled }` 与 `quietHours: { enabled, start, end }`；旧客户端忽略新字段。两项新开关默认 `false`，未开启时通知行为、去重标记与工具页脚与 v2.5.1 一致；回滚到 v2.5.1 后这四个配置键被忽略但保留在磁盘，账本 `LEDGER_VERSION` 仍为 2。已发送通知的 `localStorage` 标记继续沿用，不补发也不重复。
 - v2.7.0 新增客户端配置包导出 / 导入与合并 / 替换应用；配置项仍为 17 项，配置文件仍为 `version: 1`，不新增 Host 路由、配置键、账本字段、本地存储键或运行时依赖，账本 `LEDGER_VERSION` 仍为 2。回滚到 v2.6.0 仅失去配置迁移界面；已导入的值仍是普通面板覆盖，旧版可正常读取。
-- 配置读写路由与既有路由均声明 `requestBody: 'buffered'`，与 DSH `^0.3.0-rc.2` 的 `ConnectionFetchRoute` 类型一致。
+- 配置读写路由与既有路由均声明 `requestBody: 'buffered'`，与 DSH `^0.3.0-rc.2 || ^0.4.0-rc.1` 的 `ConnectionFetchRoute` 类型一致。
 - 详细使用说明见 [使用说明](USAGE.md)。
