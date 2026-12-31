@@ -23,8 +23,8 @@ async function withTempDir(fn) {
   }
 }
 
-test('CONFIG_KEYS and defaultConfig expose all seventeen canonical fields', () => {
-  assert.equal(CONFIG_KEYS.length, 17)
+test('CONFIG_KEYS and defaultConfig expose all eighteen canonical fields', () => {
+  assert.equal(CONFIG_KEYS.length, 18)
   assert.deepEqual(new Set(CONFIG_KEYS), new Set([
     'dailyBudgetCNY',
     'monthlyBudgetCNY',
@@ -43,6 +43,7 @@ test('CONFIG_KEYS and defaultConfig expose all seventeen canonical fields', () =
     'quietHoursEnabled',
     'quietHoursStart',
     'quietHoursEnd',
+    'projectBudgets',
   ]))
   const defaults = defaultConfig()
   assert.deepEqual(defaults, {
@@ -63,6 +64,7 @@ test('CONFIG_KEYS and defaultConfig expose all seventeen canonical fields', () =
     quietHoursEnabled: false,
     quietHoursStart: '22:00',
     quietHoursEnd: '08:00',
+    projectBudgets: {},
   })
   defaults.holidays.push('2026-01-01')
   assert.deepEqual(defaultConfig().holidays, [])

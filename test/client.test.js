@@ -72,6 +72,7 @@ function makeConfigPayload(options = {}) {
     quietHoursEnabled: false,
     quietHoursStart: '22:00',
     quietHoursEnd: '08:00',
+    projectBudgets: {},
   }
   const effective = { ...defaults, ...(options.effective ?? {}) }
   const inherited = { ...defaults, ...(options.inherited ?? {}) }
@@ -102,7 +103,7 @@ function fakeStorage(initial = {}) {
 function loadClient({ notification, storage, navigator, document } = {}) {
   let source = fs.readFileSync(CLIENT_URL, 'utf8')
   assert.ok(source.includes(EXPORT_MARKER), 'factory tail found')
-  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, money, notificationFor, notificationsFor, forecastNotificationsFor, anomalyFor, normalizeAlerts, thresholdPercent, median, monthCutoff, pruneNotified, parseClockMinutes, inQuietHours, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice, normalizeSnapshot, normalizeFieldErrorCode, isCalendarDateText, parseSettingNumber, formatPercentValue, validateSettingDraft, formatSettingValue, draftFromConfig, dirtyConfigKeys, validateConfigOverrides, buildConfigPackage, parseConfigPackage, diffConfigImport, configImportRequest, configExportFileName, normalizeConfigPayload, readConfig, saveConfig }\n${EXPORT_MARKER}`)
+  source = source.replace(EXPORT_MARKER, `    globalThis.__helpers = { buildReport, buildCsv, buildJson, copyText, csvField, exportFileName, money, notificationFor, notificationsFor, forecastNotificationsFor, anomalyFor, normalizeAlerts, normalizeProjectBudgets, projectBudgetNotificationsFor, thresholdPercent, median, monthCutoff, pruneNotified, parseClockMinutes, inQuietHours, readNotified, writeNotified, readMonthlyNotified, writeMonthlyNotified, quickRange, compareRanges, comparisonText, rangeApplyError, rangeExportable, isDay, formatBytes, openSessionSafely, dictionaries, beijingClock, validNextPeriod, formatBeijingBoundary, formatDuration, effectivePeriod, boundaryReloadKey, periodNotice, normalizeSnapshot, normalizeFieldErrorCode, isCalendarDateText, parseSettingNumber, formatPercentValue, validateSettingDraft, formatSettingValue, draftFromConfig, dirtyConfigKeys, validateConfigOverrides, buildConfigPackage, parseConfigPackage, diffConfigImport, configImportRequest, configExportFileName, normalizeConfigPayload, readConfig, saveConfig }\n${EXPORT_MARKER}`)
 
   const sandbox = {
     console, Date, JSON, Math, Number, String, Array, Object, Set, Map, Promise, Error,
@@ -5836,4 +5837,459 @@ test('main panel collapses secondary sections, offers a header refresh, and draw
   const mouseTarget = { style: {}, matches: () => false }
   root.props.onFocus({ target: mouseTarget })
   assert.equal(mouseTarget.style.outline, undefined, 'pointer focus skips the keyboard focus ring')
+})
+
+test('projectBudgets drafts validate, normalize, and dirty-detect without false positives', () => {
+  const helpers = helperClient()
+  const A = 'aaaaaaaaaaaa'
+
+  assert.deepEqual(JSON.parse(JSON.stringify(helpers.validateSettingDraft('projectBudgets', {
+    [A]: { dailyCNY: '2', monthlyCNY: '' },
+  }))), { ok: true, value: { [A]: { dailyCNY: 2 } } })
+  assert.deepEqual(JSON.parse(JSON.stringify(helpers.validateSettingDraft('projectBudgets', {
+    [A]: { dailyCNY: 0, monthlyCNY: '12.5' },
+  }))), { ok: true, value: { [A]: { dailyCNY: 0, monthlyCNY: 12.5 } } })
+  assert.equal(helpers.validateSettingDraft('projectBudgets', { [A]: { dailyCNY: 'abc' } }).code, 'type')
+  assert.equal(helpers.validateSettingDraft('projectBudgets', { [A]: { dailyCNY: '-1' } }).code, 'range')
+  assert.equal(helpers.validateSettingDraft('projectBudgets', { [A]: { hourlyCNY: '1' } }).code, 'unknown-field')
+  assert.equal(helpers.validateSettingDraft('projectBudgets', { bad: { dailyCNY: '1' } }).code, 'format')
+  assert.equal(helpers.validateSettingDraft('projectBudgets', { [A]: null }).code, 'type')
+  assert.deepEqual(JSON.parse(JSON.stringify(helpers.formatSettingValue('projectBudgets', { [A]: { dailyCNY: 2 } }))), {
+    [A]: { dailyCNY: '2', monthlyCNY: '' },
+  })
+
+  const config = makeConfigPayload({
+    effective: { projectBudgets: { [A]: { dailyCNY: 2 } } },
+    inherited: { projectBudgets: {} },
+    overrides: { projectBudgets: { [A]: { dailyCNY: 2 } } },
+    sources: { projectBudgets: 'settings' },
+  })
+  const draft = helpers.draftFromConfig(config)
+  assert.deepEqual(JSON.parse(JSON.stringify(draft.projectBudgets)), { [A]: { dailyCNY: '2', monthlyCNY: '' } })
+  assert.equal(helpers.dirtyConfigKeys(config, draft).join(','), '')
+  assert.equal(helpers.dirtyConfigKeys(config, {
+    ...draft,
+    projectBudgets: { [A]: { dailyCNY: '3', monthlyCNY: '' } },
+  }).join(','), 'projectBudgets')
+  assert.equal(helpers.dirtyConfigKeys(config, {
+    ...draft,
+    projectBudgets: {},
+  }).join(','), 'projectBudgets')
+
+  const emptyConfig = makeConfigPayload({
+    effective: { projectBudgets: {} },
+    inherited: { projectBudgets: {} },
+    sources: { projectBudgets: 'default' },
+  })
+  const emptyDraft = helpers.draftFromConfig(emptyConfig)
+  emptyDraft.projectBudgets = { [A]: { dailyCNY: '', monthlyCNY: '' } }
+  assert.equal(
+    helpers.dirtyConfigKeys(emptyConfig, emptyDraft).join(','),
+    '',
+    'an empty project row added for the detail shortcut is not dirty',
+  )
+
+  const packageValue = helpers.validateConfigOverrides({
+    projectBudgets: { [A]: { dailyCNY: 2 } },
+  })
+  assert.equal(packageValue.ok, true)
+  assert.equal(helpers.validateConfigOverrides({
+    projectBudgets: { [A]: { dailyCNY: '2' } },
+  }).errors[0].code, 'type')
+})
+
+test('project budget normalization and notifications respect thresholds and forecast switches', () => {
+  const helpers = helperClient()
+  const A = 'aaaaaaaaaaaa'
+  const B = 'bbbbbbbbbbbb'
+  const normalized = helpers.normalizeProjectBudgets([
+    { key: A, name: 'demo', daily: { limitCNY: 0, spentCNY: 2 }, monthly: { limitCNY: 20, spentCNY: 4 } },
+    { key: B, name: '', daily: { limitCNY: 3, spentCNY: 'bad', ratio: Number.NaN } },
+    { key: 'not-a-key', daily: { limitCNY: 1 } },
+    { key: A, daily: { limitCNY: 1 } },
+  ], '2026-12-15')
+  assert.equal(normalized.length, 2)
+  assert.equal(normalized[0].daily.limitCNY, 0)
+  assert.equal(normalized[0].daily.spentCNY, 2)
+  assert.equal(normalized[0].monthly.remainingDays, 17)
+  assert.equal(normalized[1].name, null)
+  assert.equal(normalized[1].daily.limitCNY, 3)
+  assert.equal(normalized[1].daily.spentCNY, 0)
+
+  const value = {
+    day: '2026-12-15',
+    alerts: { budgetWarnRatio: 0.8, forecast: { enabled: true } },
+    projectBudgets: [{
+      key: A,
+      name: 'demo',
+      daily: { limitCNY: 5, spentCNY: 4, ratio: 0.8, remainingCNY: 1, overCNY: 0 },
+      monthly: {
+        limitCNY: 20,
+        spentCNY: 4,
+        ratio: 0.2,
+        remainingCNY: 16,
+        overCNY: 0,
+        remainingDays: 17,
+        dailyAllowanceCNY: 0.941176,
+      },
+      forecast: {
+        day: { spentCNY: 4, projectedCNY: 4.5, limitCNY: 5, overBudget: false },
+        month: { spentCNY: 4, projectedCNY: 25, limitCNY: 20, overBudget: true },
+      },
+    }],
+  }
+  const items = helpers.projectBudgetNotificationsFor(value, value.alerts)
+  assert.deepEqual([...items.map(item => item.key).sort()], [
+    `project:${A}:daily:warn`,
+    `project:${A}:monthly:forecast`,
+  ])
+  assert.equal(items.find(item => item.key.endsWith(':warn')).thresholdRatio, 0.8)
+  assert.equal(items.find(item => item.key.endsWith(':forecast')).projectedCNY, 25)
+  assert.equal(items.every(item => item.projectName === 'demo'), true)
+
+  const noForecast = helpers.projectBudgetNotificationsFor(value, {
+    ...value.alerts,
+    forecast: { enabled: false },
+  })
+  assert.deepEqual([...noForecast.map(item => item.key)], [`project:${A}:daily:warn`])
+
+  const overAlerts = { budgetWarnRatio: 0.8, forecast: { enabled: false } }
+  const over = helpers.projectBudgetNotificationsFor({
+    ...value,
+    alerts: overAlerts,
+    projectBudgets: [{
+      ...value.projectBudgets[0],
+      daily: { limitCNY: 5, spentCNY: 6, ratio: 1.2, remainingCNY: 0, overCNY: 1 },
+    }],
+  }, overAlerts)
+  assert.deepEqual([...over.map(item => item.key)], [`project:${A}:daily:over`])
+  assert.equal(over[0].tag, `today-spend-project-${A}-daily-over-2026-12-15`)
+
+  const disabled = helpers.projectBudgetNotificationsFor({
+    ...value,
+    projectBudgets: [{
+      ...value.projectBudgets[0],
+      daily: { limitCNY: 0, spentCNY: 9, ratio: 0 },
+      monthly: { limitCNY: 0, spentCNY: 9, ratio: 0 },
+    }],
+  }, value.alerts)
+  assert.equal(disabled.length, 0)
+})
+
+test('project budget notifications reuse day flags and do not resend after the first tier', () => {
+  const A = 'aaaaaaaaaaaa'
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const realNow = Date.now
+  Date.now = () => now
+  try {
+    const shown = []
+    class FakeNotification {
+      static permission = 'granted'
+      constructor(title, options) {
+        shown.push({ title, options })
+      }
+      close() {}
+    }
+    const storage = fakeStorage()
+    const value = {
+      ...snapshot,
+      day: '2026-12-15',
+      projectBudgets: [{
+        key: A,
+        name: 'demo',
+        daily: { limitCNY: 5, spentCNY: 5, ratio: 1, remainingCNY: 0, overCNY: 0 },
+        monthly: { limitCNY: 100, spentCNY: 5, ratio: 0.05, remainingCNY: 95, overCNY: 0 },
+        forecast: { day: {}, month: {} },
+      }],
+    }
+    const first = renderTodaySpend(value, {
+      0: { status: 'ready', value },
+      1: true,
+      4: 'today',
+      19: now,
+    }, { notification: FakeNotification, storage })
+    const firstEffect = first.effects.find(effect => (
+      String(effect.fn).includes('projectBudgetNotificationsFor(')
+      && String(effect.fn).includes('pruneNotified()')
+    ))
+    assert.ok(firstEffect, 'notification effect handles project budgets')
+    firstEffect.fn()
+    assert.equal(shown.length, 1)
+    assert.equal(shown[0].title, 'demo · 今日预算已用完')
+    assert.equal(shown[0].options.body, 'demo：今日已用 ¥5.00 / ¥5.00（100.0%）。')
+    assert.equal(storage.getItem('today-spend:notified:2026-12-15'), `{"project:${A}:daily:over":true}`)
+
+    const second = renderTodaySpend(value, {
+      0: { status: 'ready', value },
+      1: true,
+      4: 'today',
+      19: now,
+    }, { notification: FakeNotification, storage })
+    const secondEffect = second.effects.find(effect => (
+      String(effect.fn).includes('projectBudgetNotificationsFor(')
+      && String(effect.fn).includes('pruneNotified()')
+    ))
+    secondEffect.fn()
+    assert.equal(shown.length, 1, 'the same project threshold is not resent')
+  } finally {
+    Date.now = realNow
+  }
+})
+
+test('project detail and project rows show configured budget progress and a settings shortcut', () => {
+  const A = 'aaaaaaaaaaaa'
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const budget = {
+    key: A,
+    name: 'demo',
+    daily: { limitCNY: 2, spentCNY: 1, ratio: 0.5, remainingCNY: 1, overCNY: 0 },
+    monthly: {
+      limitCNY: 30,
+      spentCNY: 12,
+      ratio: 0.4,
+      remainingCNY: 18,
+      overCNY: 0,
+      remainingDays: 17,
+      dailyAllowanceCNY: 1.058824,
+    },
+    forecast: {
+      day: { spentCNY: 1, projectedCNY: 2, limitCNY: 2, overBudget: false },
+      month: { spentCNY: 12, projectedCNY: 24, limitCNY: 30, overBudget: false },
+    },
+  }
+  const value = {
+    ...snapshot,
+    projectBudgets: [budget],
+    ranges: {
+      ...snapshot.ranges,
+      today: {
+        ...snapshot.ranges.today,
+        projects: [{
+          key: A, name: 'demo', unassigned: false, totalCNY: 1, tokens: 100, calls: 1, sessions: 1, share: 0.333,
+        }],
+      },
+      projectDetail: {
+        project: { key: A, name: 'demo' },
+        from: '2026-12-01',
+        to: '2026-12-15',
+        totalCNY: 12,
+        totalTokens: 300,
+        calls: 3,
+        sessions: 1,
+        share: 0.4,
+        cacheHitRate: 0,
+        cacheSavedCNY: 0,
+        peak: { calls: 3, costCNY: 12, tokens: 300 },
+        offpeak: { calls: 0, costCNY: 0, tokens: 0 },
+        models: [],
+        purposes: [],
+        topSessions: [],
+        daily: [],
+        unpricedTokens: 0,
+      },
+    },
+  }
+  const list = renderTodaySpend(value, {
+    0: { status: 'ready', value },
+    1: true,
+    4: 'today',
+    19: now,
+  })
+  assert.ok(nodeText(list.tree).includes('本月预算 ¥12.00 / ¥30.00（40.0%）'))
+
+  const detail = renderTodaySpend(value, {
+    0: { status: 'ready', value },
+    1: true,
+    4: 'today',
+    19: now,
+    21: A,
+  })
+  const text = nodeText(detail.tree)
+  assert.ok(text.includes('项目预算'))
+  assert.ok(findNode(detail.tree, node => node.props?.role === 'progressbar' && node.props?.['aria-label'] === '今日'))
+  assert.ok(findNode(detail.tree, node => node.props?.role === 'progressbar' && node.props?.['aria-label'] === '本月'))
+  const setBudget = findNode(detail.tree, node => node.type === 'button' && nodeText(node) === '设置预算')
+  assert.ok(setBudget, 'project detail exposes the budget settings shortcut')
+})
+
+test('settings project budget card lists current-month and configured projects and saves the whole map', async () => {
+  const A = 'aaaaaaaaaaaa'
+  const B = 'bbbbbbbbbbbb'
+  const value = {
+    ...snapshot,
+    configRevision: 2,
+    ranges: {
+      ...snapshot.ranges,
+      month: {
+        ...snapshot.ranges.month,
+        projects: [{
+          key: A, name: 'demo', unassigned: false, totalCNY: 12, tokens: 300, calls: 3, sessions: 1, share: 0.4,
+        }],
+      },
+    },
+    projectBudgets: [{
+      key: B,
+      name: 'other',
+      daily: { limitCNY: 0, spentCNY: 0, ratio: 0, remainingCNY: 0, overCNY: 0 },
+      monthly: { limitCNY: 20, spentCNY: 5, ratio: 0.25, remainingCNY: 15, overCNY: 0, remainingDays: 17, dailyAllowanceCNY: 0.882353 },
+      forecast: { day: {}, month: {} },
+    }],
+  }
+  const config = makeConfigPayload({
+    effective: { projectBudgets: { [B]: { monthlyCNY: 20 } } },
+    inherited: { projectBudgets: {} },
+    overrides: { projectBudgets: { [B]: { monthlyCNY: 20 } } },
+    sources: { projectBudgets: 'settings' },
+  })
+  const { harness, calls, tree } = await openLoadedSettings({ value, config })
+  const dailyA = findNode(tree, node => node.props?.id === `today-spend-setting-projectBudgets-${A}-daily`)
+  const monthlyA = findNode(tree, node => node.props?.id === `today-spend-setting-projectBudgets-${A}-monthly`)
+  const monthlyB = findNode(tree, node => node.props?.id === `today-spend-setting-projectBudgets-${B}-monthly`)
+  assert.ok(dailyA && monthlyA && monthlyB)
+  assert.equal(dailyA.props.value, '')
+  assert.equal(monthlyA.props.value, '')
+  assert.equal(monthlyB.props.value, '20')
+  assert.ok(nodeText(tree).includes('demo'))
+  assert.ok(nodeText(tree).includes('other'))
+
+  monthlyA.props.onChange({ target: { value: '15' } })
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: async () => makeConfigPayload({
+        revision: 3,
+        effective: { projectBudgets: { [A]: { monthlyCNY: 15 }, [B]: { monthlyCNY: 20 } } },
+        inherited: { projectBudgets: {} },
+        overrides: { projectBudgets: { [A]: { monthlyCNY: 15 }, [B]: { monthlyCNY: 20 } } },
+        sources: { projectBudgets: 'settings' },
+      }),
+    })
+  }
+  const next = harness.render()
+  findNode(next, node => node.type === 'button' && nodeText(node) === '保存').props.onClick()
+  await flush()
+  assert.equal(calls.length, 2)
+  assert.deepEqual(JSON.parse(calls[1].options.body), {
+    revision: 2,
+    overrides: {
+      projectBudgets: {
+        [A]: { monthlyCNY: 15 },
+        [B]: { monthlyCNY: 20 },
+      },
+    },
+  })
+})
+
+test('config packages carry projectBudgets and remain compatible with old 17-key packages', () => {
+  const helpers = helperClient()
+  const A = 'aaaaaaaaaaaa'
+  const B = 'bbbbbbbbbbbb'
+  const packageObject = helpers.buildConfigPackage({
+    dailyBudgetCNY: 5,
+    projectBudgets: { [A]: { dailyCNY: 2, monthlyCNY: 20 } },
+  }, '2026-12-31T00:00:00.000Z')
+  assert.deepEqual(JSON.parse(JSON.stringify(packageObject.overrides.projectBudgets)), {
+    [A]: { dailyCNY: 2, monthlyCNY: 20 },
+  })
+  const parsed = helpers.parseConfigPackage(JSON.stringify(packageObject))
+  assert.equal(parsed.ok, true)
+  const preview = helpers.diffConfigImport(makeConfigPayload({
+    effective: { projectBudgets: { [B]: { monthlyCNY: 8 } } },
+    inherited: { projectBudgets: { [B]: { monthlyCNY: 8 } } },
+    overrides: { projectBudgets: { [B]: { monthlyCNY: 8 } } },
+    sources: { projectBudgets: 'settings' },
+  }), parsed.overrides, 'merge')
+  const row = [...preview.rows].find(item => item.key === 'projectBudgets')
+  assert.equal(row.status, 'changed')
+  assert.equal(preview.canApply, true)
+  assert.deepEqual(JSON.parse(JSON.stringify(helpers.configImportRequest(
+    { projectBudgets: { [B]: { monthlyCNY: 8 } } },
+    parsed.overrides,
+    'merge',
+  ))), {
+    dailyBudgetCNY: 5,
+    projectBudgets: { [A]: { dailyCNY: 2, monthlyCNY: 20 } },
+  })
+  assert.deepEqual(JSON.parse(JSON.stringify(helpers.configImportRequest(
+    { projectBudgets: { [B]: { monthlyCNY: 8 } }, monthlyBudgetCNY: 100 },
+    {},
+    'replace',
+  ))), {
+    monthlyBudgetCNY: null,
+    projectBudgets: null,
+  })
+
+  const legacy = {
+    format: 'dsh-today-spend-config',
+    formatVersion: 1,
+    overrides: { dailyBudgetCNY: 5 },
+  }
+  const legacyParsed = helpers.parseConfigPackage(JSON.stringify(legacy))
+  assert.equal(legacyParsed.ok, true)
+  assert.equal(Object.hasOwn(legacyParsed.overrides, 'projectBudgets'), false)
+})
+
+test('project detail budget shortcut opens settings and adds an empty row without a false dirty state', async () => {
+  const A = 'aaaaaaaaaaaa'
+  const now = Date.parse('2026-12-15T21:00:00+08:00')
+  const value = {
+    ...snapshot,
+    configRevision: 2,
+    projectBudgets: [],
+    ranges: {
+      ...snapshot.ranges,
+      projectDetail: {
+        project: { key: A, name: 'demo' },
+        from: '2026-12-15',
+        to: '2026-12-15',
+        totalCNY: 0,
+        totalTokens: 0,
+        calls: 0,
+        sessions: 0,
+        share: 0,
+        cacheHitRate: 0,
+        cacheSavedCNY: 0,
+        peak: { calls: 0, costCNY: 0, tokens: 0 },
+        offpeak: { calls: 0, costCNY: 0, tokens: 0 },
+        models: [],
+        purposes: [],
+        topSessions: [],
+        daily: [],
+        unpricedTokens: 0,
+      },
+    },
+  }
+  const harness = createPersistentHarness(() => undefined, {
+    0: { status: 'ready', value },
+    1: true,
+    4: 'today',
+    19: now,
+    21: A,
+  })
+  harness.sandbox.AbortController = AbortController
+  const calls = []
+  harness.sandbox.fetch = (url, init = {}) => {
+    calls.push({ url: String(url), options: init })
+    return Promise.resolve({ ok: true, status: 200, json: async () => makeConfigPayload() })
+  }
+  let tree = harness.render()
+  const shortcut = findNode(tree, node => node.type === 'button' && nodeText(node) === '设置预算')
+  assert.ok(shortcut, 'project detail shows the budget shortcut')
+  shortcut.props.onClick()
+  await flush()
+  tree = harness.render()
+  assert.equal(harness.states[22], true, 'settings opened')
+  assert.equal(harness.states[21], null, 'project detail closed')
+  assert.equal(harness.refs[13].current.key, A, 'the project budget row is focused')
+  assert.equal(calls.length, 1)
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.states[25].projectBudgets)), {
+    [A]: { dailyCNY: '', monthlyCNY: '' },
+  })
+  const dailyInput = findNode(tree, node => node.props?.id === `today-spend-setting-projectBudgets-${A}-daily`)
+  assert.ok(dailyInput, 'the empty project budget row is rendered')
+  assert.equal(dailyInput.props.value, '')
+  const save = findNode(tree, node => node.type === 'button' && nodeText(node) === '保存')
+  assert.equal(save.props.disabled, true, 'the untouched empty row does not mark the form dirty')
 })

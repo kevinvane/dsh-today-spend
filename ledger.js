@@ -195,7 +195,7 @@ const DEFAULT_ALERTS = {
 
 export class LedgerStore {
   /**
-   * @param {{ ctx: object, pricing: { prices: Record<string, object>, peakMultiplier: number }, historyDays: number, dailyBudgetCNY: number, monthlyBudgetCNY: number, alerts?: object, filePath: string, scanTimeoutMs?: number }} options - ledger dependencies.
+   * @param {{ ctx: object, pricing: { prices: Record<string, object>, peakMultiplier: number }, historyDays: number, dailyBudgetCNY: number, monthlyBudgetCNY: number, projectBudgets?: Record<string, object>, alerts?: object, filePath: string, scanTimeoutMs?: number }} options - ledger dependencies.
    */
   constructor(options) {
     this.ctx = options.ctx
@@ -203,6 +203,11 @@ export class LedgerStore {
     this.historyDays = options.historyDays
     this.dailyBudgetCNY = options.dailyBudgetCNY
     this.monthlyBudgetCNY = options.monthlyBudgetCNY
+    this.projectBudgets = options.projectBudgets !== null
+      && typeof options.projectBudgets === 'object'
+      && !Array.isArray(options.projectBudgets)
+      ? options.projectBudgets
+      : {}
     this.alerts = options.alerts ?? DEFAULT_ALERTS
     this.filePath = options.filePath
     this.logger = options.ctx?.logger
@@ -340,13 +345,14 @@ export class LedgerStore {
    * rescan. Growing the history window invalidates in-flight scans, rebuilds
    * session-derived buckets while preserving live-only calls, and persists;
    * shrinking trims immediately. Calendar overrides only affect future writes.
-   * @param {{ pricing: object, historyDays: number, dailyBudgetCNY: number, monthlyBudgetCNY: number, alerts: object }} options - effective settings.
+   * @param {{ pricing: object, historyDays: number, dailyBudgetCNY: number, monthlyBudgetCNY: number, projectBudgets: Record<string, object>, alerts: object }} options - effective settings.
    */
   reconfigure(options) {
     if (options.pricing !== undefined) this.pricing = options.pricing
     if (options.alerts !== undefined) this.alerts = options.alerts
     if (options.dailyBudgetCNY !== undefined) this.dailyBudgetCNY = options.dailyBudgetCNY
     if (options.monthlyBudgetCNY !== undefined) this.monthlyBudgetCNY = options.monthlyBudgetCNY
+    if (options.projectBudgets !== undefined) this.projectBudgets = options.projectBudgets
     const nextHistoryDays = options.historyDays ?? this.historyDays
     if (nextHistoryDays === this.historyDays) return
     const previousHistoryDays = this.historyDays
@@ -2130,6 +2136,75 @@ export class LedgerStore {
       },
       dailyAverage7dCNY: round6(ranges.week.totalCNY / 7),
     }
+    const projectSpend = (projects, key) => {
+      let total = 0
+      for (const project of Array.isArray(projects) ? projects : []) {
+        if (project === null || typeof project !== 'object') continue
+        if (project.unassigned === true || project.key !== key) continue
+        const amount = Number(project.totalCNY)
+        if (Number.isFinite(amount) && amount > 0) total += amount
+      }
+      return total
+    }
+    const projectBudget = (limit, spent) => {
+      const normalizedLimit = typeof limit === 'number' && Number.isFinite(limit) && limit > 0 ? limit : 0
+      const base = budget(normalizedLimit, spent)
+      return base
+    }
+    const projectBudgetEntries = []
+    const configuredProjectBudgets = this.projectBudgets !== null
+      && typeof this.projectBudgets === 'object'
+      && !Array.isArray(this.projectBudgets)
+      ? this.projectBudgets
+      : {}
+    for (const key of Object.keys(configuredProjectBudgets).sort()) {
+      if (!PROJECT_KEY.test(key)) continue
+      const configured = configuredProjectBudgets[key]
+      if (configured === null || typeof configured !== 'object' || Array.isArray(configured)) continue
+      const todaySpent = projectSpend(ranges.today.projects, key)
+      const monthSpent = projectSpend(ranges.month.projects, key)
+      const dayLimit = typeof configured.dailyCNY === 'number'
+        && Number.isFinite(configured.dailyCNY)
+        && configured.dailyCNY > 0
+        ? configured.dailyCNY
+        : 0
+      const monthLimit = typeof configured.monthlyCNY === 'number'
+        && Number.isFinite(configured.monthlyCNY)
+        && configured.monthlyCNY > 0
+        ? configured.monthlyCNY
+        : 0
+      const dailyInfo = projectBudget(dayLimit, todaySpent)
+      const monthlyBase = projectBudget(monthLimit, monthSpent)
+      const monthlyInfo = {
+        ...monthlyBase,
+        remainingDays,
+        dailyAllowanceCNY: monthLimit > 0 && monthlyBase.remainingCNY > 0
+          ? round6(monthlyBase.remainingCNY / remainingDays)
+          : 0,
+      }
+      const projectedDay = todaySpent / Math.max(dayElapsed, 0.05)
+      const projectedMonth = monthSpent / monthElapsedDays * daysInMonth
+      projectBudgetEntries.push({
+        key,
+        name: projectNames.get(key) ?? null,
+        daily: dailyInfo,
+        monthly: monthlyInfo,
+        forecast: {
+          day: {
+            spentCNY: round6(todaySpent),
+            projectedCNY: round6(projectedDay),
+            limitCNY: round6(dayLimit),
+            overBudget: dayLimit > 0 && projectedDay > dayLimit,
+          },
+          month: {
+            spentCNY: round6(monthSpent),
+            projectedCNY: round6(projectedMonth),
+            limitCNY: round6(monthLimit),
+            overBudget: monthLimit > 0 && projectedMonth > monthLimit,
+          },
+        },
+      })
+    }
 
     let lastCall = null
     const storedLastCall = this.data.lastCall ?? null
@@ -2174,6 +2249,7 @@ export class LedgerStore {
       trend,
       budgets,
       forecast,
+      projectBudgets: projectBudgetEntries,
       lastCall,
       ...(currentSession === undefined ? {} : { currentSession }),
       // v1-compatible top-level view of today's summary.

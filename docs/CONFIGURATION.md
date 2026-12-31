@@ -21,6 +21,8 @@
     quietHoursEnabled: false # 开启免打扰；默认 false
     quietHoursStart: '22:00' # 免打扰开始（北京时间，含），默认 22:00
     quietHoursEnd: '08:00'   # 免打扰结束（北京时间，不含），默认 08:00；起止相同表示全天
+    projectBudgets:          # 按项目 key 设置的今日 / 本月预算，默认 {}
+      'a1b2c3d4e5f6': { dailyCNY: 2, monthlyCNY: 30 }
     peakMultiplier: 2
     holidayCalendar: true   # 默认使用内置 2025–2027 节假日日历；false 时只用下面的列表
     holidays:               # 额外假日（高峰时段不生效）；可覆盖内置调休日
@@ -64,6 +66,7 @@
 | `quietHoursEnabled` | `false` | 仅显式 `true` 开启免打扰；时段内不发送任何浏览器通知，也不写入已通知标记。 |
 | `quietHoursStart` | `'22:00'` | 免打扰开始时刻，北京时间 24 小时制 `HH:MM`（`00:00`–`23:59`），包含该时刻。 |
 | `quietHoursEnd` | `'08:00'` | 免打扰结束时刻，北京时间 24 小时制 `HH:MM`（`00:00`–`23:59`），不包含该时刻；早于开始时刻时跨午夜，与开始相同表示全天免打扰。 |
+| `projectBudgets` | `{}` | 按项目 key（规范化 `cwd` 的 SHA-256 前 12 位十六进制）设置今日 / 本月预算，值为 `{ dailyCNY?, monthlyCNY? }` 且均为非负有限数字；`0` 或缺失表示该维度不设预算。最多 100 个项目键；不接受 `null`、未知字段、非法 key 或危险键。项目 key 只来自路径哈希，配置不保存项目名或完整路径。 |
 
 在 `cordis.patch.yml` 中非法或缺失的配置会保持 v2.4.0 的宽松回退语义，静默回退默认值，不抛出、不中断插件加载；被忽略的字段会通过配置接口的 `warnings` 提示。面板保存使用严格校验，任何非法字段都会返回字段级错误，文件与内存保持不变。生效口径会写入快照与工具结果的 `alerts` 字段（`{ budgetWarnRatio, anomaly: { enabled, multiplier, minCNY, lookbackDays }, forecast: { enabled }, quietHours: { enabled, start, end } }`）；当新增开关关闭时，即使时间不是默认值也不追加对应说明。工具页脚只在非默认配置时追加实际提醒口径，默认配置下页脚与既有输出逐字一致。
 
@@ -81,6 +84,7 @@
 | 基础 | `forecastAlerts` | 开关 | 开启后日 / 月预测超支提醒；默认关闭 |
 | 基础 | `quietHoursEnabled` | 开关 | 开启后按北京时间静默所有浏览器通知；关闭时下方时间仍可编辑但不生效 |
 | 基础 | `quietHoursStart` / `quietHoursEnd` | 时间输入（`HH:MM`） | 严格 24 小时制 `00:00`–`23:59`；开始包含、结束不包含；支持跨午夜，起止相同表示全天 |
+| 基础 | `projectBudgets` | 当前月项目 / 已配置项目的今日 / 本月预算输入 | 按项目 key 合并保存为一个对象；`0` 或留空表示该维度不设预算；清除某项目即移除其 key；恢复继承值发送 `null` |
 | 高级 | `peakMultiplier` | 正数 | 高峰相对空闲倍率 |
 | 高级 | `holidayCalendar` | 开关 | 关闭后只用下方两个日期列表判定峰谷 |
 | 高级 | `holidays` / `makeupWorkdays` | 日期列表（`YYYY-MM-DD`） | 去重并升序保存；同一天同时在两个列表时以调休上班日为准 |
@@ -92,6 +96,7 @@
 
 - 面板高级字段与 patch 字段按顶层键整字段替换：面板的 `holidays` 会完全替换 patch 的 `holidays`，不会合并两个列表；`prices`、`makeupWorkdays` 同理。清除面板覆盖后才重新看到 patch 的整份值。
 - `prices` 覆盖对象的校验规则：纯对象、最多 100 个模型键；键为非空字符串、长度 ≤ 128、不含控制字符；值必须为纯对象，且只允许 `cacheHit` / `cacheMiss` / `cacheWrite` / `output` 四个字段（未知字段返回 `unknown-field`）；每个价格字段为有限数字且 `>= 0`。只保存显式写出的字段，缺失字段在解析生效价格时按 `provider/model` → 裸模型 / 别名 → 默认基础价回退，不回填进覆盖对象。保存成功后历史金额按新价格重新估算。
+- `projectBudgets` 的校验规则：纯对象、最多 100 个项目键；每个键必须匹配 12 位小写十六进制项目 key（`/^[0-9a-f]{12}$/`），拒绝 `__proto__` / `constructor` / `prototype`；值必须为纯对象，仅允许 `dailyCNY` / `monthlyCNY` 两个字段，值为有限数字且 `>= 0`。未知字段返回 `unknown-field`，非法 key 返回 `format`。项目键即使当前没有会话也保留；项目改名、移动或路径写法变化会产生新 key，需要重新设置预算。
 - 节假日 / 调休列表变更只影响之后写入事件的峰谷归属，不会重写历史桶中已有的 `peak` 标记；同一天同时出现在假日与调休列表时以调休上班日为准。`holidayCalendar: false` 时只使用配置列表。
 - 设置页顶部 `warnings` 仅包含 `{ key, code, source }`（`source` 为 `patch` 或 `file`），表示该字段因非法被忽略并回退；不包含文件系统路径或原始非法值。配置文件的损坏副本与账本备份、滚动账本备份相互独立，互不恢复。
 
@@ -108,7 +113,7 @@
   }
   ```
   `overrides` 只保存面板显式设置的顶层字段，值必须是规范值；合法 JSON 中个别非法字段会在加载时被丢弃并记录 warning，其余覆盖保留；`revision` 非安全非负整数按 `0` 处理。
-- 优先级固定为「内置默认 ← `cordis.patch.yml` 显式值 ← 面板 `overrides`」。合并以顶层字段为单位：`prices`、`holidays`、`makeupWorkdays` 由高优先级层整字段替换，不与低层逐字段合并。`prices` 中未写出的价格字段仍按模型/别名/`provider/model` 规则回退基础价，不回填进覆盖对象。
+- 优先级固定为「内置默认 ← `cordis.patch.yml` 显式值 ← 面板 `overrides`」。合并以顶层字段为单位：`prices`、`holidays`、`makeupWorkdays`、`projectBudgets` 由高优先级层整字段替换，不与低层逐字段合并。`prices` 中未写出的价格字段仍按模型/别名/`provider/model` 规则回退基础价，不回填进覆盖对象。
 - 在面板清除某项覆盖（接口中该键传 `null`）会恢复继承值：有 patch 值则回到 patch 值，否则回到内置默认；不会修改 `cordis.patch.yml`。预算隐藏使用 `0`，不能用 `null` 代替（patch 中的 `null` 预算仍按现有语义解析为 `0`，但不会写入面板设置文件）。
 - 面板保存后立即热生效：预算、提醒、价格、峰谷倍率、节假日日历与历史窗口的生效结果与重启后一致；`historyDays` 增大时后台重扫历史并保留会话外调用，减小时立即裁剪。价格与峰谷倍率会按新配置重新估算历史展示；节假日 / 调休变更只影响之后写入事件的峰谷归属，不重写历史桶的 `peak` 标记。
 - 保存前会做 revision 乐观锁与磁盘内容摘要校验。运行期间被外部手工编辑的配置不会实时加载，也不允许面板保存覆盖：保存返回冲突，外部修改需重载插件 / 重启后生效。写入使用同目录临时文件 → `fsync` → `rename` 原子替换，并串行化并发保存；失败会清理临时文件并保留原文件，内存保持旧配置。
@@ -130,16 +135,17 @@
     "dailyBudgetCNY": 8,
     "historyDays": 35,
     "holidays": ["2026-10-01"],
-    "prices": { "deepseek-flash": { "output": 4 } }
+    "prices": { "deepseek-flash": { "output": 4 } },
+    "projectBudgets": { "a1b2c3d4e5f6": { "dailyCNY": 2, "monthlyCNY": 30 } }
   }
 }
 ```
 
 - `format` 固定为 `dsh-today-spend-config`，`formatVersion` 必须为数字 `1`；`exportedAt` 为客户端生成的 ISO 时间字符串，仅作信息提示，导入时可省略。
-- 只允许上述 4 个顶层键；顶层与 `overrides` 都必须是纯对象。`overrides` 只允许 17 项配置键，缺失键表示该键不在包内；`null`、未知键、`__proto__` / `constructor` / `prototype` 与非法值都会在校验中报错并被阻止应用。
+- 只允许上述 4 个顶层键；顶层与 `overrides` 都必须是纯对象。`overrides` 只允许 18 项配置键，缺失键表示该键不在包内；`null`、未知键、`__proto__` / `constructor` / `prototype` 与非法值都会在校验中报错并被阻止应用。v2.7.2 导出的 17 项配置包仍可直接导入；包含 `projectBudgets` 的包在 v2.7.2 中会因未知配置键被拒绝，不会部分应用。
 - 输入文本按 UTF-8 字节数限制为 64 KiB；UTF-8 多字节字符按实际字节计算，超限直接拒绝，不解析也不发送请求。
-- 字段校验与 Host 严格校验同口径：数值 / 整数范围、百分比 `0 < ratio < 1`、布尔、`HH:MM` 时间、`holidays` / `makeupWorkdays` 合法日期去重升序且各最多 1000 项、`prices` 纯对象最多 100 个模型键且仅含 4 个价格字段非负有限数字（模型键 ≤ 128 字符、不含控制字符）。最终仍以 Host `PUT` 严格校验兜底。
-- 导出只读取配置接口返回的 `overrides`，不包含 `revision`、`effective`、`inherited`、`sources`、`warnings`、`resolvedPrices`、默认值、`cordis.patch.yml` 内容、账本数据、会话信息、项目路径或 profile 信息。没有面板覆盖时禁用导出并显示说明；主表单存在未保存修改或保存进行中时禁用导出与导入。
+- 字段校验与 Host 严格校验同口径：数值 / 整数范围、百分比 `0 < ratio < 1`、布尔、`HH:MM` 时间、`holidays` / `makeupWorkdays` 合法日期去重升序且各最多 1000 项、`prices` 纯对象最多 100 个模型键且仅含 4 个价格字段非负有限数字（模型键 ≤ 128 字符、不含控制字符）、`projectBudgets` 最多 100 个 12 位十六进制项目键且每个项目仅含 `dailyCNY` / `monthlyCNY` 非负有限数字。最终仍以 Host `PUT` 严格校验兜底。
+- 导出只读取配置接口返回的 `overrides`，不包含 `revision`、`effective`、`inherited`、`sources`、`warnings`、`resolvedPrices`、默认值、`cordis.patch.yml` 内容、账本数据、会话信息、项目路径或 profile 信息；`projectBudgets` 只含项目 key 与额度，不含项目名。没有面板覆盖时禁用导出并显示说明；主表单存在未保存修改或保存进行中时禁用导出与导入。
 - 复制 JSON 与下载 JSON 使用同一份快照内容；下载文件名为 `today-spend-config-<YYYYMMDD-HHmm>.json`（北京时间）。复制失败沿用剪贴板降级提示，不会发起网络请求。
 - 导入前必须先「校验并预览」：逐项展示字段、当前生效值与来源、导入值与状态（新增 / 修改 / 未变化 / 将清除 / 无效），并显示包级 / 字段级错误与计数。非法包、未知键、超限、文件读取失败或字段错误都不会发送 `PUT`。
 - **合并导入**（默认）：`PUT` 只包含配置包中出现的键；当前其他面板覆盖保持不变。
@@ -157,9 +163,9 @@
 ```json
 {
   "revision": 3,
-  "effective": { "dailyBudgetCNY": 8, "historyDays": 35, "...": "共 17 项规范值" },
+  "effective": { "dailyBudgetCNY": 8, "historyDays": 35, "...": "共 18 项规范值" },
   "inherited": { "dailyBudgetCNY": 5, "...": "去除面板覆盖后的生效值" },
-  "defaults": { "dailyBudgetCNY": 5, "...": "17 项内置默认值" },
+  "defaults": { "dailyBudgetCNY": 5, "...": "18 项内置默认值" },
   "sources": { "dailyBudgetCNY": "settings", "historyDays": "default" },
   "overrides": { "dailyBudgetCNY": 8 },
   "resolvedPrices": { "deepseek-flash": { "cacheHit": 0.02, "cacheMiss": 1, "cacheWrite": 1, "output": 4 } },
@@ -171,7 +177,7 @@
 
 `PUT` 请求体为 `{ "revision": 3, "overrides": { "dailyBudgetCNY": 8, "anomalyMinCNY": null } }`：
 
-- 只允许 `revision` 与 `overrides` 两个顶层键；`overrides` 只允许 17 项配置键；值为 `null` 表示清除该项面板覆盖，空对象表示无改动；请求体上限 64 KiB。非对象、缺失或非安全非负整数 `revision`、未知顶层键 / 配置键、原型污染键或超限请求体返回 `400 { "error": "invalid-request" }`。
+- 只允许 `revision` 与 `overrides` 两个顶层键；`overrides` 只允许 18 项配置键；值为 `null` 表示清除该项面板覆盖，空对象表示无改动；请求体上限 64 KiB。非对象、缺失或非安全非负整数 `revision`、未知顶层键 / 配置键、原型污染键或超限请求体返回 `400 { "error": "invalid-request" }`。
 - 字段严格校验失败会收集全部错误并返回 `400 { "error": "invalid-config", "fields": [{ "key": "historyDays", "code": "range" }] }`；错误码为 `type` / `range` / `integer` / `format` / `unknown-key` / `too-many` / `unknown-field`。
 - `revision` 与当前值不一致返回 `409 { "error": "revision-conflict", "revision": <当前值> }`；磁盘内容被外部修改返回 `409 { "error": "external-change" }`；写入失败返回 `500 { "error": "write-failed" }`。所有校验先于写文件和修改内存，失败时文件与内存均保持旧值。
 - 成功返回 `200` 与 `GET` 同形状的最新载荷，`revision` 递增。保存后工具描述与页脚会按最新配置重新注册，快照顶层 `configRevision` 同步递增；默认配置下的既有输出不变。
@@ -220,12 +226,14 @@
 - **自定义范围**：只统计保留窗口（`historyDays`，默认 35 天）内的日期，超出部分自动收缩并提示；未来日期不能应用。环比使用紧邻的等长上一周期，上期不足时显示「—」。
 - **预算余量**：`budgets.daily` / `budgets.monthly` 在 `limitCNY`、`spentCNY`、`ratio` 之外始终提供 `remainingCNY`（预算 > 0 时为 `round6(max(0, limit - spent))`，预算为 0 时为 0）与 `overCNY`（预算 > 0 时为 `round6(max(0, spent - limit))`，预算为 0 时为 0）。`budgets.monthly` 还始终提供 `remainingDays`（含今天，`daysInMonth - dayOfMonth + 1`，按北京时间自然日与闰年计算，范围 1–31）和 `dailyAllowanceCNY`（预算 > 0 且剩余额度 > 0 时为 `round6(remainingCNY / remainingDays)`，否则为 0）。恰好用完时 `remainingCNY` 与 `overCNY` 均为 0，`dailyAllowanceCNY` 为 0；`ratio` 保持 `spent / limit` 且不截断。
 - **项目聚合**：每个范围的 `projects` 只按范围内每条会话级用量归集已知项目，累加金额、tokens、调用次数与去重会话数。未归属桶按残差闭合（范围总额减去已知项目之和，金额、tokens、调用次数、会话数四项分别闭合），包含缺失 `cwd` / 元数据尚未加载、旧账本缺少 `sessionUsage`、以及无 `sessionId` 的会话外调用；无会话 ID 的调用只计入金额 / tokens / 调用次数，不虚增会话数。未归属条目的 `key` / `name` 为 `null`，仅在任一数值非 0 时出现并固定排在最后；项目按金额、tokens 降序与 key 升序排列。只统计保留窗口内数据，元数据暂不可用时先归入未归属，下一次刷新自动补全。
+- **项目预算**：快照与工具结果顶层始终提供 `projectBudgets` 数组（未配置时为 `[]`）。每个已配置项目返回 `{ key, name, daily, monthly, forecast }`：`daily` / `monthly` 与全局预算字段同形（`limitCNY` / `spentCNY` / `ratio` / `remainingCNY` / `overCNY`；月预算另含 `remainingDays` / `dailyAllowanceCNY`），`forecast.day` / `forecast.month` 含 `spentCNY` / `projectedCNY` / `limitCNY` / `overBudget`。项目花费只取对应范围 `projects` 中该 key 的 `totalCNY`，未归属桶不计入任何项目预算；额度为 0 的维度仍返回项目花费，但 `limitCNY` / `ratio` / `remainingCNY` / `overCNY` / `overBudget` 为 0 或 `false`。预测与全局同公式：日按当天已过比例、月按本月已过天数外推。已配置但当前无消费的项目仍列出（花费 0），元数据不可用时 `name` 为 `null`。
 - **峰谷判定时间基准**：DeepSeek 官方价格页（2026-12 核对，<https://api-docs.deepseek.com/zh-cn/quick_start/pricing/>）只规定高峰时段为北京时间周一至周五（不含法定节假日）09:00–12:00、14:00–18:00，未说明跨时段请求按请求开始、完成还是其他时刻判定，也未给出账单级判定说明。本插件按来源时间戳近似：会话内事件使用 `assistant/message` / `compaction/summary` 事件自身的 `time`；会话外 `llm/stream` 调用使用流开始时间（`Date.now()`），而非 usage 返回或流结束时间。跨时段请求可能被整体归入单一时段，面板与工具结果为估算，不是官方账单；在官方明确口径前不切换基准，也不重算历史桶。
 - **月度趋势**：按北京时间自然月汇总保留窗口内最多近 6 个月；月初早于保留窗口时标记为部分月份。历史月份统一按当前 `dailyBudgetCNY` 统计超日预算天数，日预算为 0 时不统计；日均 = 月内金额 / 月内可用天数。
 - **异常提醒**：取今日之前**最近 `anomalyLookbackDays`（默认 7）个有消费日**（`day < 今日` 且 `totalCNY > 0`，零消费日不占额度，按日期升序取最后 N 天）的中位数，至少需要 3 个有消费日；今日金额 ≥ `anomalyMultiplier`（默认 3）× 中位数且 ≥ `anomalyMinCNY`（默认 ¥1；`0` 表示不设下限）时提醒。日预算已达 `budgetWarnRatio`（默认 80%）时抑制，让位给预算提醒；`anomalyAlerts: false` 时完全关闭。每天最多一次，仅基于日级总额，不定位到具体调用。例如 `anomalyLookbackDays: 7` 下，若今日之前 10 天中有 5 天消费、中间夹着零消费日，只取其中最近 5 个有消费日（不足 7 个）；若最近 7 个有消费日为 `[1, 1, 1, 1, 1, 1, 10]`，中位数为 1。
 - **预测超支提醒**：`forecastAlerts: true` 时，日 / 月两个维度独立判定：对应预算 `limitCNY > 0`、预测 `overBudget === true`、预测金额有限、当前实际进度 `ratio < budgetWarnRatio`（默认 80%）；实际达到警戒线或已超预算时不再发送预测提醒，由日 / 月预算提醒接管。日 / 月分别每天 / 每月最多一次，使用现有 `notified` 对象中的 `daily:forecast` / `monthly:forecast` 标记，通知 tag 为 `today-spend-daily-forecast-<day>` / `today-spend-monthly-forecast-<month>`；与预算通知、异常提醒可同时触发。旧快照缺少 `forecast` 或预算 / 预测字段非法时不触发。
+- **项目预算提醒**：`projectBudgets` 中每个项目按日 / 月两个维度独立判定，警戒线与超预算阈值复用全局 `budgetWarnRatio`（100% 始终为超预算）；预测提醒仅在 `forecastAlerts: true`、对应项目维度 `limitCNY > 0`、实际进度 `ratio < budgetWarnRatio` 且预测 `overBudget === true` 时发送，实际到警戒线后由预算提醒接管。每个项目每个维度每天 / 每月每个阈值最多一次，标记键为 `project:<key>:<daily|monthly>:<warn|over|forecast>`，复用 `today-spend:notified:<day>` / `today-spend:notified-month:<month>` 记录；不新增存储键。通知标题 / 正文带项目显示名（无名称时用 `#<key 前 8 位>`），tag 带项目 key 与周期。全局预算与项目预算相互独立，可同时提醒；项目异常突增提醒不在此版本范围，异常检测仍只看全局日级总额。
 - **免打扰时段**：`quietHoursEnabled: true` 时按北京时间判断当前是否处于 `quietHoursStart`（含）至 `quietHoursEnd`（不含）之间；`start < end` 为当天区间，`start > end` 跨午夜，`start === end` 表示全天免打扰。命中时段时所有浏览器通知（预算、预测超支、异常）都暂停发送，且不写入当天 / 当月已通知标记；关闭免打扰或时段结束后，下一次快照刷新会补发仍待触发的提醒且每项只发一次。`quietHoursEnabled: false` 时不静默，即使时间字段被修改也不影响通知。
-- **已知限制**：内置节假日日历只覆盖 2025–2027 年，之后需要随版本更新；图片、搜索/抓取等非模型费用不计入；没有价格配置的模型只统计 tokens，金额显示「—」；升级前的历史账本缺少会话级 tokens 或 `sessionUsage` 时，本会话视图、会话明细、项目明细和全量导出只覆盖升级后记录的部分，旧桶用量在项目聚合里全部归入未归属，不猜测项目；不同路径写法（如大小写差异或符号链接）可能成为不同项目，同名目录不会自动合并。
+- **已知限制**：内置节假日日历只覆盖 2025–2027 年，之后需要随版本更新；图片、搜索/抓取等非模型费用不计入；没有价格配置的模型只统计 tokens，金额显示「—」；升级前的历史账本缺少会话级 tokens 或 `sessionUsage` 时，本会话视图、会话明细、项目明细和全量导出只覆盖升级后记录的部分，旧桶用量在项目聚合里全部归入未归属，不猜测项目；不同路径写法（如大小写差异或符号链接）可能成为不同项目，同名目录不会自动合并。项目预算绑定路径哈希 key，改名 / 移动 / 路径写法变化不会自动迁移预算；项目花费为 0 时无法判断是「没有消费」还是「元数据尚未加载」。
 
 ## 账本存储
 
@@ -245,7 +253,7 @@
 - 所有读取和写入都在本机完成；插件不发起任何网络请求，也不向外部发送数据。
 - 浏览器端只访问同源、需要登录态的 `/api/today-spend`（以及 `/api/today-spend/backups`、`/api/today-spend/backups/restore`、`/api/today-spend/config`），返回聚合后的金额、tokens、预算信息、会话标题/项目名等显示元数据、备份元数据和白名单配置载荷，不包含对话内容；恢复接口只接受 `bak` / `bak.1` … `bak.4` 白名单，不接收文件路径；配置接口不接收路径 / 文件名 / profile 参数，不返回文件系统路径或原始非法请求值，错误日志也不记录配置路径或原始请求体。
 - 会话标题与工作目录名只从本机会话查询服务读取，缓存在 Host 内存并随同源快照返回浏览器用于显示，不写入账本；完整 `cwd` 不离开 Host，快照只包含项目 key 与末段显示名，日志、账本与导出都不包含完整路径。CSV 导出保持 v2.3.3 的列、行顺序与内容不变，不包含标题或项目名；JSON 导出会保留快照中的 `title` / `project` 字段并自动包含 `projects` 项目汇总；复制报告为纯文本，可能包含项目名。
-- 配置包导出 / 导入只在浏览器本机完成，不发起外部网络请求，也不写入新的 `localStorage` / `sessionStorage` 键；配置包只包含 17 项面板 `overrides`，不包含账本、会话、路径、profile、默认值或 `cordis.patch.yml` 内容。导入的文件读取、校验、预览与冲突状态仅保存在组件内存中，应用仍只调用现有同源配置 `PUT`。
+- 配置包导出 / 导入只在浏览器本机完成，不发起外部网络请求，也不写入新的 `localStorage` / `sessionStorage` 键；配置包只包含 18 项面板 `overrides`，不包含账本、会话、路径、profile、默认值或 `cordis.patch.yml` 内容。`projectBudgets` 只包含项目 key 与额度，不包含项目名、完整 `cwd` 或会话 ID。导入的文件读取、校验、预览与冲突状态仅保存在组件内存中，应用仍只调用现有同源配置 `PUT`。
 
 ## 兼容性
 
@@ -260,5 +268,6 @@
 - v2.5.0 快照顶层增量提供非负整数 `configRevision`（无设置文件时为 `0`，持久化后重启保留），旧客户端忽略该字段。配置文件独立于账本，`LEDGER_VERSION` 仍为 2；回滚到 v2.4.0 后配置文件被忽略但保留在磁盘，`cordis.patch.yml` 从未被插件修改。
 - v2.6.0 将配置扩展为 17 项（新增 `forecastAlerts` / `quietHoursEnabled` / `quietHoursStart` / `quietHoursEnd`），快照与工具结果 `alerts` 增量提供 `forecast: { enabled }` 与 `quietHours: { enabled, start, end }`；旧客户端忽略新字段。两项新开关默认 `false`，未开启时通知行为、去重标记与工具页脚与 v2.5.1 一致；回滚到 v2.5.1 后这四个配置键被忽略但保留在磁盘，账本 `LEDGER_VERSION` 仍为 2。已发送通知的 `localStorage` 标记继续沿用，不补发也不重复。
 - v2.7.0 新增客户端配置包导出 / 导入与合并 / 替换应用；配置项仍为 17 项，配置文件仍为 `version: 1`，不新增 Host 路由、配置键、账本字段、本地存储键或运行时依赖，账本 `LEDGER_VERSION` 仍为 2。回滚到 v2.6.0 仅失去配置迁移界面；已导入的值仍是普通面板覆盖，旧版可正常读取。
+- v2.8.0 将配置扩展为 18 项（新增 `projectBudgets`），快照顶层与 `today_spend` / `spend_report` 结果增量提供 `projectBudgets` 数组；项目预算提醒复用现有通知存储中的新 flag 键，不新增 `localStorage` 键、Host 路由或账本字段，账本 `LEDGER_VERSION` 仍为 2。`projectBudgets: {}` 时快照多一个空数组、默认工具文字与页脚不变。回滚到 v2.7.2 后 `projectBudgets` 被旧版忽略并可能产生 warning，旧版保存配置时可能移除该键；需要保留时先导出配置包。v2.8.0 可导入 v2.7.2 的 17 项配置包；包含 `projectBudgets` 的包在 v2.7.2 会被未知配置键校验阻止。
 - 配置读写路由与既有路由均声明 `requestBody: 'buffered'`，与 DSH `^0.3.0-rc.2 || ^0.4.0-rc.1` 的 `ConnectionFetchRoute` 类型一致。
 - 详细使用说明见 [使用说明](USAGE.md)。

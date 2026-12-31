@@ -334,6 +334,7 @@ class ConfigController {
           historyDays: effective.historyDays,
           dailyBudgetCNY: effective.dailyBudgetCNY,
           monthlyBudgetCNY: effective.monthlyBudgetCNY,
+          projectBudgets: effective.projectBudgets,
           alerts,
         })
         if (historyDaysChanged) this.store.requestScan(this.sessionQuery)
@@ -651,6 +652,43 @@ function budgetText(heading, budget, monthly, day) {
 }
 
 /**
+ * Build short project-budget summary lines for tool text. Only projects with a
+ * configured daily/monthly budget that reached the warning ratio are included.
+ * @param {unknown} raw - snapshot projectBudgets.
+ * @param {number} warnRatio - configured warning ratio.
+ * @param {string | undefined} day - current Beijing day for month day counts.
+ * @returns {string[]} at most five summary lines.
+ */
+function projectBudgetLines(raw, warnRatio, day) {
+  const entries = Array.isArray(raw) ? raw : []
+  const ratio = Number.isFinite(warnRatio) && warnRatio > 0 && warnRatio < 1 ? warnRatio : 0.8
+  const shown = []
+  for (const entry of entries) {
+    if (entry === null || typeof entry !== 'object' || typeof entry.key !== 'string') continue
+    const parts = []
+    let severity = 0
+    let highest = 0
+    for (const [scope, title, monthly] of [['daily', '今日预算', false], ['monthly', '本月预算', true]]) {
+      const info = budgetNumbers(entry[scope], monthly, day)
+      if (info === undefined || !(info.ratio >= ratio)) continue
+      parts.push(budgetText(title, entry[scope], monthly, day))
+      const over = info.over > 0 || info.ratio >= 1
+      severity = Math.max(severity, over ? 2 : 1)
+      highest = Math.max(highest, info.ratio)
+    }
+    if (parts.length === 0) continue
+    const label = typeof entry.name === 'string' && entry.name.length > 0
+      ? `「${entry.name}」`
+      : `#${entry.key.slice(0, 8)}`
+    shown.push({ severity, highest, text: `项目预算 ${label}：${parts.join('；')}。` })
+  }
+  return shown
+    .sort((a, b) => b.severity - a.severity || b.highest - a.highest)
+    .slice(0, 5)
+    .map(item => item.text)
+}
+
+/**
  * The v1-compatible tool value for today's usage.
  * @param {object} snapshot - day snapshot.
  * @returns {object} tool value.
@@ -665,6 +703,7 @@ function todayValue(snapshot) {
     peakMultiplier: snapshot.peakMultiplier,
     ...snapshot.ranges.today,
     budgets: snapshot.budgets,
+    projectBudgets: Array.isArray(snapshot.projectBudgets) ? snapshot.projectBudgets : [],
     forecast: snapshot.forecast,
     lastCall: snapshot.lastCall,
     coverage: snapshot.coverage,
@@ -694,6 +733,7 @@ function reportValue(snapshot, range) {
     ...selected,
     daily: snapshot.daily.filter(day => day.day >= selected.from && day.day <= selected.to),
     budgets: snapshot.budgets,
+    projectBudgets: Array.isArray(snapshot.projectBudgets) ? snapshot.projectBudgets : [],
     forecast: snapshot.forecast,
     lastCall: snapshot.lastCall,
     coverage: snapshot.coverage,
@@ -777,9 +817,9 @@ function pricingBasis(config, pricing = resolvePricing(config)) {
     calendarShort = '；应用配置的 holidays / makeupWorkdays 覆盖内置日历'
   }
   const todayDescription = configuredPrices || !builtin || customCalendar
-    ? `读取今日（北京时间）的估算消耗，包含当前与下一时段、缓存与峰谷拆分、花费预测、最近一次调用、会话排行、按项目拆分、预算余量和覆盖说明，${priceShort}${calendarShort}。`
-    : '读取今日（北京时间）的估算消耗，包含当前与下一时段、缓存与峰谷拆分、花费预测、最近一次调用、会话排行、按项目拆分、预算余量和覆盖说明，按 DeepSeek 官方价格计算。'
-  const reportDescription = '读取今日、近 7 天或本月的估算消耗、每日趋势、按模型/用途/会话/项目的拆分、当前与下一时段、缓存与峰谷拆分、花费预测、预算余量与覆盖说明。'
+    ? `读取今日（北京时间）的估算消耗，包含当前与下一时段、缓存与峰谷拆分、花费预测、最近一次调用、会话排行、按项目拆分、项目预算、预算余量和覆盖说明，${priceShort}${calendarShort}。`
+    : '读取今日（北京时间）的估算消耗，包含当前与下一时段、缓存与峰谷拆分、花费预测、最近一次调用、会话排行、按项目拆分、项目预算、预算余量和覆盖说明，按 DeepSeek 官方价格计算。'
+  const reportDescription = '读取今日、近 7 天或本月的估算消耗、每日趋势、按模型/用途/会话/项目的拆分、项目预算、当前与下一时段、缓存与峰谷拆分、花费预测、预算余量与覆盖说明。'
     + (configuredPrices || !builtin || customCalendar ? `估算口径：${pricePart}；${calendarPart}。` : '金额按 DeepSeek 官方价格估算，使用内置 2025–2027 年法定节假日与调休日历。')
   return { footer, todayDescription, reportDescription }
 }
@@ -860,6 +900,7 @@ function renderUsage(value, basisFooter = '金额按 DeepSeek 官方价格估算
   if (dailyBudget !== undefined || monthlyBudget !== undefined) {
     lines.push([dailyBudget, monthlyBudget].filter(Boolean).join('；') + '。')
   }
+  lines.push(...projectBudgetLines(value.projectBudgets, value.alerts?.budgetWarnRatio, budgetDay))
   if (value.coverage?.liveSince !== undefined) {
     lines.push(`自动审查、标题生成等不入会话日志的调用自 ${beijingDate(value.coverage.liveSince)} 起计入。`)
   }
@@ -910,6 +951,7 @@ export async function apply(ctx, config) {
     historyDays,
     dailyBudgetCNY: effective.dailyBudgetCNY,
     monthlyBudgetCNY: effective.monthlyBudgetCNY,
+    projectBudgets: effective.projectBudgets,
     alerts,
     filePath: ledgerPath(ctx),
   })

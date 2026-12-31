@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { apply } from '../index.js'
 import { startOfBeijingDay } from '../pricing.js'
+import { projectInfo } from '../session-meta.js'
 
 test('today_spend and spend_report include the v2.0.0 additions', async () => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'today-spend-tools-'))
@@ -76,7 +77,7 @@ test('today_spend and spend_report include the v2.0.0 additions', async () => {
   }
 })
 
-async function withTools(config, sessionEvents, fn) {
+async function withTools(config, sessionEvents, fn, options = {}) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'today-spend-tools-'))
   const tools = {}
   const disposers = []
@@ -96,7 +97,7 @@ async function withTools(config, sessionEvents, fn) {
     tools: { register(definition) { tools[definition.name] = definition } },
     sessionQuery: {
       async listSessions() {
-        return [{ header: { id: 'session-tools' } }]
+        return [{ header: { id: 'session-tools', ...(options.cwd === undefined ? {} : { cwd: options.cwd }) } }]
       },
       async readSession() {
         return { inheritedEventCount: 0, events: sessionEvents }
@@ -113,6 +114,41 @@ async function withTools(config, sessionEvents, fn) {
     await fs.rm(home, { recursive: true, force: true })
   }
 }
+
+test('project budgets appear in tool JSON and only add text lines after reaching warning', async () => {
+  const cwd = '/work/demo'
+  const key = projectInfo(cwd).key
+  const events = [assistantEvent({ inputTokens: 1_000_000, outputTokens: 100_000 })]
+  const quiet = await withTools({}, events, async tools => {
+    const value = await tools.today_spend.execute()
+    return {
+      value,
+      text: tools.today_spend.output.render(undefined, value)[0].text,
+    }
+  }, { cwd })
+  assert.deepEqual(quiet.value.projectBudgets, [])
+  assert.doesNotMatch(quiet.text, /项目预算/)
+
+  const configured = await withTools({
+    projectBudgets: { [key]: { dailyCNY: 0.5, monthlyCNY: 20 } },
+  }, events, async tools => {
+    const value = await tools.today_spend.execute()
+    const report = await tools.spend_report.execute({ period: 'month' })
+    return {
+      value,
+      text: tools.today_spend.output.render(undefined, value)[0].text,
+      report,
+      description: tools.today_spend.description,
+    }
+  }, { cwd })
+  assert.equal(configured.value.projectBudgets.length, 1)
+  assert.equal(configured.value.projectBudgets[0].key, key)
+  assert.equal(configured.value.projectBudgets[0].name, 'demo')
+  assert.match(configured.text, /项目预算 「demo」：今日预算/)
+  assert.match(configured.text, /超出/)
+  assert.deepEqual(configured.report.projectBudgets, configured.value.projectBudgets)
+  assert.match(configured.description, /项目预算/)
+})
 
 function assistantEvent(usage) {
   return {

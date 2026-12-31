@@ -87,6 +87,8 @@ window.__ModuleLoader__.load({
         'detail.projectEmpty': 'No usage for this project in the current history window.',
         'detail.legacy': 'A ledger from before v2.1.0 may not contain per-session tokens.',
         'detail.share': '{percent} of all history',
+        'detail.setBudget': 'Set budget',
+        'detail.projectBudgetTitle': 'Project budget',
         'section.projects': 'By project',
         'project.unassigned': 'Unassigned / non-session calls',
         'project.unassignedHint': 'Missing project metadata or calls outside sessions',
@@ -94,6 +96,8 @@ window.__ModuleLoader__.load({
         'project.empty': 'No project metadata for this range.',
         'project.open': 'Open project details',
         'project.duplicate': '{name} #{suffix}',
+        'project.budget': 'This month budget {spent} / {limit} ({percent})',
+        'project.monthSpent': 'Spent this month {amount}',
         'export.partial': 'Export used the compact view; some sessions may be missing.',
         'trend.title': 'Budget trend',
         'trend.chart': 'Monthly budget trend',
@@ -192,6 +196,8 @@ window.__ModuleLoader__.load({
         'notify.forecastBody': '{spent} of {limit} used so far; current pace projects {projected}.',
         'notify.monthly.forecastTitle': 'This month is projected to exceed budget',
         'notify.monthly.forecastBody': '{spent} of {limit} used so far; current pace projects {projected}.',
+        'notify.projectTitle': '{project} · {title}',
+        'notify.projectBody': '{project}: {body}',
         'notify.anomalyTitle': 'Spending spike today',
         'notify.anomalyBody': 'Today {spent}, about {ratio}× the recent median of {baseline}.',
         'updated': 'Updated {time}',
@@ -284,12 +290,16 @@ window.__ModuleLoader__.load({
         'settings.field.holidays': 'Holiday dates',
         'settings.field.makeupWorkdays': 'Makeup workdays',
         'settings.field.prices': 'Price overrides (JSON)',
+        'settings.field.projectBudgets': 'Project budgets',
         'settings.hint.peakMultiplier': 'Peak price relative to off-peak; positive number',
         'settings.hint.holidayCalendar': 'When off, only the two date lists below determine peak and off-peak',
         'settings.hint.holidays': 'Real YYYY-MM-DD dates, up to 1000 items; makeup workdays win on the same day',
         'settings.hint.makeupWorkdays': 'Real YYYY-MM-DD dates, up to 1000 items; takes precedence over holiday dates on the same day',
         'settings.hint.calendarPrecedence': 'If a date appears in both lists, makeup workdays take precedence.',
         'settings.hint.prices': 'Only include fields you override; provider/model wins over a bare model; missing fields fall back to base prices; saved prices re-estimate history.',
+        'settings.hint.projectBudgets': 'Set today and this month budgets per project; 0 or empty disables that dimension. Project keys derive from workspace paths, so moving a project creates a new key.',
+        'settings.projectBudgets.empty': 'No projects have spending this month yet. Open a project and choose "Set budget" to add one.',
+        'settings.projectBudgets.clear': 'Clear',
         'settings.prices.format': 'Format',
         'settings.prices.templateTitle': 'Example template',
         'settings.prices.template': 'Insert price template',
@@ -446,6 +456,8 @@ window.__ModuleLoader__.load({
         'detail.projectEmpty': '当前历史窗口内没有该项目的用量。',
         'detail.legacy': 'v2.1.0 之前的账本可能没有会话级 tokens。',
         'detail.share': '占历史总消耗 {percent}',
+        'detail.setBudget': '设置预算',
+        'detail.projectBudgetTitle': '项目预算',
         'section.projects': '按项目',
         'project.unassigned': '未归属项目 / 会话外调用',
         'project.unassignedHint': '缺少项目元数据或会话外调用',
@@ -453,6 +465,8 @@ window.__ModuleLoader__.load({
         'project.empty': '该范围内没有项目元数据。',
         'project.open': '打开项目明细',
         'project.duplicate': '{name} #{suffix}',
+        'project.budget': '本月预算 {spent} / {limit}（{percent}）',
+        'project.monthSpent': '本月已用 {amount}',
         'export.partial': '导出使用了精简数据，可能缺少部分会话。',
         'trend.title': '预算趋势',
         'trend.chart': '月度预算趋势',
@@ -551,6 +565,8 @@ window.__ModuleLoader__.load({
         'notify.forecastBody': '当前已用 {spent} / {limit}，按当前速度预计 {projected}。',
         'notify.monthly.forecastTitle': '本月预计将超预算',
         'notify.monthly.forecastBody': '当前已用 {spent} / {limit}，按当前速度预计 {projected}。',
+        'notify.projectTitle': '{project} · {title}',
+        'notify.projectBody': '{project}：{body}',
         'notify.anomalyTitle': '今日消耗异常升高',
         'notify.anomalyBody': '今日已用 {spent}，约为近期中位数 {baseline} 的 {ratio} 倍。',
         'updated': '更新于 {time}',
@@ -643,12 +659,16 @@ window.__ModuleLoader__.load({
         'settings.field.holidays': '假日列表',
         'settings.field.makeupWorkdays': '调休上班日',
         'settings.field.prices': '价格覆盖（JSON）',
+        'settings.field.projectBudgets': '项目预算',
         'settings.hint.peakMultiplier': '高峰相对空闲价的倍率，只接受正数',
         'settings.hint.holidayCalendar': '关闭后只用下方两个日期列表判定峰谷',
         'settings.hint.holidays': 'YYYY-MM-DD 真实日历日，最多 1000 项；同一天同时在两个列表时以调休上班日为准',
         'settings.hint.makeupWorkdays': 'YYYY-MM-DD 真实日历日，最多 1000 项；同一天与假日列表冲突时以本列表为准',
         'settings.hint.calendarPrecedence': '同一天同时出现在两个列表时，以调休上班日为准。',
         'settings.hint.prices': '只写需要覆盖的字段；provider/model 优先于裸模型；缺失字段回退基础价；保存后历史金额会按新价格重新估算。',
+        'settings.hint.projectBudgets': '按项目设置今日 / 本月预算；0 或留空表示该维度不设预算。项目 key 来自工作区路径，移动或重命名项目后需要重新设置。',
+        'settings.projectBudgets.empty': '本月还没有可设置预算的项目；可打开项目明细并点击「设置预算」。',
+        'settings.projectBudgets.clear': '清除',
         'settings.prices.format': '格式化',
         'settings.prices.templateTitle': '示例模板',
         'settings.prices.template': '填入示例模板',
@@ -1664,6 +1684,115 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Normalize one budget-like snapshot object, keeping zero-budget fields
+     * available for project views while never producing NaN.
+     * @param {unknown} raw - budget snapshot.
+     * @param {boolean} monthly - include monthly days and allowance.
+     * @param {string | undefined} day - current Beijing day.
+     * @returns {{ limitCNY: number, spentCNY: number, ratio: number, remainingCNY: number, overCNY: number, remainingDays?: number, dailyAllowanceCNY?: number }} normalized budget.
+     */
+    function normalizeBudgetSnapshot(raw, monthly, day) {
+      const source = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+      const limit = typeof source.limitCNY === 'number' && Number.isFinite(source.limitCNY) && source.limitCNY > 0
+        ? source.limitCNY
+        : 0
+      const spent = typeof source.spentCNY === 'number' && Number.isFinite(source.spentCNY) && source.spentCNY >= 0
+        ? source.spentCNY
+        : 0
+      const ratio = limit > 0
+        ? (typeof source.ratio === 'number' && Number.isFinite(source.ratio) ? source.ratio : spent / limit)
+        : 0
+      const remaining = source.remainingCNY !== undefined
+        && typeof source.remainingCNY === 'number'
+        && Number.isFinite(source.remainingCNY)
+        && source.remainingCNY >= 0
+        ? source.remainingCNY
+        : round6(Math.max(0, limit - spent))
+      const over = source.overCNY !== undefined
+        && typeof source.overCNY === 'number'
+        && Number.isFinite(source.overCNY)
+        && source.overCNY >= 0
+        ? source.overCNY
+        : round6(Math.max(0, spent - limit))
+      if (!monthly) {
+        return { limitCNY: limit, spentCNY: spent, ratio, remainingCNY: remaining, overCNY: over }
+      }
+      let days = 1
+      if (typeof source.remainingDays === 'number' && Number.isFinite(source.remainingDays) && source.remainingDays >= 1) {
+        days = source.remainingDays
+      } else if (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+        const [year, month, dayOfMonth] = day.split('-').map(Number)
+        const inMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+        days = Math.max(1, inMonth - dayOfMonth + 1)
+      }
+      const allowance = typeof source.dailyAllowanceCNY === 'number'
+        && Number.isFinite(source.dailyAllowanceCNY)
+        && source.dailyAllowanceCNY >= 0
+        ? source.dailyAllowanceCNY
+        : limit > 0 && remaining > 0
+          ? round6(remaining / days)
+          : 0
+      return {
+        limitCNY: limit,
+        spentCNY: spent,
+        ratio,
+        remainingCNY: remaining,
+        overCNY: over,
+        remainingDays: days,
+        dailyAllowanceCNY: allowance,
+      }
+    }
+
+    /**
+     * Normalize the snapshot projectBudgets list for display and notifications.
+     * Old snapshots without the field yield an empty list.
+     * @param {unknown} raw - snapshot projectBudgets.
+     * @param {string | undefined} day - current Beijing day.
+     * @returns {Array<object>} normalized project budget entries in input order.
+     */
+    function normalizeProjectBudgets(raw, day) {
+      if (!Array.isArray(raw)) return []
+      const seen = new Set()
+      const entries = []
+      for (const item of raw) {
+        if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+        if (typeof item.key !== 'string' || !PROJECT_KEY_PATTERN.test(item.key) || seen.has(item.key)) continue
+        seen.add(item.key)
+        const daily = normalizeBudgetSnapshot(item.daily, false, day)
+        const monthly = normalizeBudgetSnapshot(item.monthly, true, day)
+        const forecastSource = item.forecast !== null && typeof item.forecast === 'object' ? item.forecast : {}
+        const normalizeForecast = part => {
+          const source = part !== null && typeof part === 'object' ? part : {}
+          const limit = typeof source.limitCNY === 'number' && Number.isFinite(source.limitCNY) && source.limitCNY >= 0
+            ? source.limitCNY
+            : 0
+          const spent = typeof source.spentCNY === 'number' && Number.isFinite(source.spentCNY) && source.spentCNY >= 0
+            ? source.spentCNY
+            : 0
+          const projected = typeof source.projectedCNY === 'number'
+            && Number.isFinite(source.projectedCNY)
+            && source.projectedCNY >= 0
+            ? source.projectedCNY
+            : spent
+          return {
+            spentCNY: spent,
+            projectedCNY: projected,
+            limitCNY: limit,
+            overBudget: source.overBudget === true && limit > 0 && projected > limit,
+          }
+        }
+        entries.push({
+          key: item.key,
+          name: typeof item.name === 'string' && item.name.length > 0 ? item.name : null,
+          daily,
+          monthly,
+          forecast: { day: normalizeForecast(forecastSource.day), month: normalizeForecast(forecastSource.month) },
+        })
+      }
+      return entries
+    }
+
+    /**
      * Format a wall-clock time in Beijing time (UTC+8).
      * @param {number} time - epoch milliseconds.
      * @returns {string} HH:MM, or empty string for invalid input.
@@ -2063,6 +2192,62 @@ window.__ModuleLoader__.load({
           projectedCNY: forecast.projectedCNY,
           ratio: budget.ratio,
         })
+      }
+      return items
+    }
+
+    /**
+     * Build warning, over-budget and forecast notifications for per-project
+     * budgets. Each project and dimension is independent; project anomaly
+     * alerts are intentionally not part of this version.
+     * @param {object} value - normalized snapshot.
+     * @param {object} [alerts] - raw or normalized alert settings.
+     * @returns {Array<object>} pending project notifications.
+     */
+    function projectBudgetNotificationsFor(value, alerts = DEFAULT_ALERTS) {
+      if (value === null || typeof value !== 'object') return []
+      const settings = normalizeAlerts(alerts)
+      const now = Date.now()
+      const day = typeof value.day === 'string' ? value.day : beijingDate(now)
+      const month = day.length >= 7 ? day.slice(0, 7) : beijingDate(now).slice(0, 7)
+      const entries = normalizeProjectBudgets(value.projectBudgets, day)
+      const items = []
+      for (const entry of entries) {
+        const label = entry.name ?? `#${entry.key.slice(0, 8)}`
+        for (const scope of ['daily', 'monthly']) {
+          const budget = entry[scope]
+          const threshold = notificationFor(budget, settings.budgetWarnRatio)
+          const period = scope === 'daily' ? day : month
+          if (threshold !== null) {
+            items.push({
+              scope,
+              projectKey: entry.key,
+              projectName: label,
+              threshold,
+              thresholdRatio: threshold === 'over' ? 1 : settings.budgetWarnRatio,
+              key: `project:${entry.key}:${scope}:${threshold}`,
+              tag: `today-spend-project-${entry.key}-${scope}-${threshold}-${period}`,
+              spentCNY: budget.spentCNY,
+              limitCNY: budget.limitCNY,
+              ratio: budget.ratio,
+            })
+          }
+          if (!settings.forecast.enabled) continue
+          const forecast = entry.forecast[scope === 'daily' ? 'day' : 'month']
+          if (!(budget.limitCNY > 0) || !(budget.ratio < settings.budgetWarnRatio)) continue
+          if (forecast.overBudget !== true || !Number.isFinite(forecast.projectedCNY)) continue
+          items.push({
+            scope,
+            projectKey: entry.key,
+            projectName: label,
+            key: `project:${entry.key}:${scope}:forecast`,
+            tag: `today-spend-project-${entry.key}-${scope}-forecast-${period}`,
+            spentCNY: budget.spentCNY,
+            limitCNY: budget.limitCNY,
+            projectedCNY: forecast.projectedCNY,
+            ratio: budget.ratio,
+          })
+        }
       }
       return items
     }
@@ -2717,6 +2902,7 @@ window.__ModuleLoader__.load({
       'quietHoursEnabled',
       'quietHoursStart',
       'quietHoursEnd',
+      'projectBudgets',
     ]
     const KNOWN_FIELD_ERRORS = new Set([
       'type', 'range', 'integer', 'format', 'unknown-key', 'too-many', 'unknown-field',
@@ -2732,9 +2918,13 @@ window.__ModuleLoader__.load({
     }, null, 2)
     const PRICE_FIELDS = Object.freeze(['cacheHit', 'cacheMiss', 'cacheWrite', 'output'])
     const PRICE_FIELD_SET = new Set(PRICE_FIELDS)
+    const PROJECT_BUDGET_FIELDS = Object.freeze(['dailyCNY', 'monthlyCNY'])
+    const PROJECT_BUDGET_FIELD_SET = new Set(PROJECT_BUDGET_FIELDS)
+    const PROJECT_KEY_PATTERN = /^[0-9a-f]{12}$/
     const DANGEROUS_CONFIG_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
     const MAX_PRICE_KEYS = 100
     const MAX_PRICE_KEY_LENGTH = 128
+    const MAX_PROJECT_BUDGET_KEYS = 100
 
     /**
      * Normalize a server field error code to one with a local message.
@@ -2791,6 +2981,44 @@ window.__ModuleLoader__.load({
     function formatPercentValue(ratio) {
       if (!Number.isFinite(ratio)) return ''
       return String(Number((ratio * 100).toPrecision(15)))
+    }
+
+    /**
+     * Validate one projectBudgets object. Form drafts may carry numeric text,
+     * while config packages must use numbers only.
+     * @param {unknown} value - candidate map.
+     * @param {boolean} allowStrings - accept string numbers (draft mode).
+     * @returns {{ ok: true, value: Record<string, object> } | { ok: false, code: string }} result.
+     */
+    function validateProjectBudgetsValue(value, allowStrings) {
+      if (!isPlainObjectValue(value)) return { ok: false, code: 'type' }
+      const keys = Object.keys(value)
+      if (keys.length > MAX_PROJECT_BUDGET_KEYS) return { ok: false, code: 'too-many' }
+      const normalized = {}
+      for (const projectKey of keys) {
+        if (typeof projectKey !== 'string'
+          || !PROJECT_KEY_PATTERN.test(projectKey)
+          || DANGEROUS_CONFIG_KEYS.has(projectKey)) {
+          return { ok: false, code: 'format' }
+        }
+        const budget = value[projectKey]
+        if (!isPlainObjectValue(budget)) return { ok: false, code: 'type' }
+        const entry = {}
+        for (const field of Object.keys(budget)) {
+          if (!PROJECT_BUDGET_FIELD_SET.has(field)) return { ok: false, code: 'unknown-field' }
+          let amount = budget[field]
+          if (allowStrings && typeof amount === 'string') {
+            if (amount.trim() === '') continue
+            amount = parseSettingNumber(amount)
+            if (amount === null) return { ok: false, code: 'type' }
+          }
+          if (typeof amount !== 'number' || !Number.isFinite(amount)) return { ok: false, code: 'type' }
+          if (amount < 0) return { ok: false, code: 'range' }
+          entry[field] = amount === 0 ? 0 : amount
+        }
+        if (Object.keys(entry).length > 0) normalized[projectKey] = entry
+      }
+      return { ok: true, value: normalized }
     }
 
     /**
@@ -2885,6 +3113,8 @@ window.__ModuleLoader__.load({
           }
           return isPlainObjectValue(draft) ? { ok: true, value: draft } : { ok: false, code: 'type' }
         }
+        case 'projectBudgets':
+          return validateProjectBudgetsValue(draft, true)
         default:
           return { ok: false, code: 'unknown-key' }
       }
@@ -3050,6 +3280,8 @@ window.__ModuleLoader__.load({
           }
           return { ok: true, value: normalized }
         }
+        case 'projectBudgets':
+          return validateProjectBudgetsValue(value, false)
         default:
           return { ok: false, code: 'unknown-key' }
       }
@@ -3313,7 +3545,7 @@ window.__ModuleLoader__.load({
       let text
       if (key === 'budgetWarnRatio' && typeof value === 'number' && Number.isFinite(value)) {
         text = `${formatPercentValue(value)}%`
-      } else if (key === 'holidays' || key === 'makeupWorkdays' || key === 'prices') {
+      } else if (key === 'holidays' || key === 'makeupWorkdays' || key === 'prices' || key === 'projectBudgets') {
         try {
           text = JSON.stringify(value)
         } catch {
@@ -3351,6 +3583,23 @@ window.__ModuleLoader__.load({
       }
       if (key === 'prices') {
         return JSON.stringify(value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {}, null, 2)
+      }
+      if (key === 'projectBudgets') {
+        const source = isPlainObjectValue(value) ? value : {}
+        const out = {}
+        for (const projectKey of Object.keys(source)) {
+          if (!PROJECT_KEY_PATTERN.test(projectKey)) continue
+          const entry = isPlainObjectValue(source[projectKey]) ? source[projectKey] : {}
+          out[projectKey] = {
+            dailyCNY: typeof entry.dailyCNY === 'number' && Number.isFinite(entry.dailyCNY)
+              ? String(entry.dailyCNY)
+              : '',
+            monthlyCNY: typeof entry.monthlyCNY === 'number' && Number.isFinite(entry.monthlyCNY)
+              ? String(entry.monthlyCNY)
+              : '',
+          }
+        }
+        return out
       }
       if (key === 'budgetWarnRatio') return formatPercentValue(typeof value === 'number' ? value : 0)
       return typeof value === 'number' && Number.isFinite(value) ? String(value) : ''
@@ -3424,6 +3673,16 @@ window.__ModuleLoader__.load({
             ? [...new Set(effective[key].filter(isCalendarDateText))].sort()
             : effective[key]
           if (JSON.stringify(current) !== JSON.stringify(base)) keys.push(key)
+          continue
+        }
+        if (key === 'projectBudgets') {
+          const base = isPlainObjectValue(effective[key]) ? effective[key] : {}
+          const checked = validateSettingDraft(key, draft[key])
+          if (checked.ok) {
+            if (canonicalConfigStringify(checked.value) !== canonicalConfigStringify(base)) keys.push(key)
+          } else if (canonicalConfigStringify(draft[key]) !== canonicalConfigStringify(formatSettingValue(key, base))) {
+            keys.push(key)
+          }
           continue
         }
         const checked = validateSettingDraft(key, draft[key])
@@ -3853,7 +4112,7 @@ window.__ModuleLoader__.load({
      * Read-only detail for one project across the current history window.
      * @param {{ detail: object | undefined, loading: boolean, failed: boolean, t: Function, copied: string | null, onBack: Function, onCopy: Function, onOpen: Function, canOpenSession: boolean, sessionError: string | null }} props - detail props.
      */
-    function ProjectDetail({ detail, displayName, loading, failed, t, copied, onBack, onCopy, onOpen, canOpenSession, sessionError }) {
+    function ProjectDetail({ detail, displayName, loading, failed, t, copied, onBack, onCopy, onOpen, canOpenSession, sessionError, budget, onSetBudget, warnRatio = 0.8 }) {
       const back = h('div', { style: style.actions },
         h('button', { type: 'button', style: style.linkButton, onClick: onBack }, `← ${t('detail.back')}`),
       )
@@ -3882,6 +4141,33 @@ window.__ModuleLoader__.load({
         h('div', { style: style.detailId },
           h('span', { style: style.muted }, typeof project.key === 'string' ? project.key : ''),
         ),
+        typeof onSetBudget === 'function'
+          ? h('div', { style: { ...style.actions, marginTop: '4px' } },
+            h('button', { type: 'button', style: style.linkButton, onClick: onSetBudget },
+              t('detail.setBudget')))
+          : null,
+        budget !== undefined
+          ? h('div', { style: { ...style.budgetRow, marginTop: '8px' } },
+            h('div', { style: style.sectionTitle }, t('detail.projectBudgetTitle')),
+            h(BudgetBar, {
+              label: t('budget.scope.daily'),
+              budget: budget.daily,
+              scope: 'daily',
+              day: detail.to,
+              warnRatio,
+              t,
+            }),
+            h(BudgetBar, {
+              label: t('budget.scope.monthly'),
+              budget: budget.monthly,
+              scope: 'monthly',
+              monthly: true,
+              day: detail.to,
+              warnRatio,
+              t,
+            }),
+          )
+          : null,
         h('div', { style: style.amountBig }, `≈${money(detail.totalCNY)}`),
         h('div', { style: style.muted },
           `${detail.from === detail.to ? detail.from : `${detail.from} – ${detail.to}`}`
@@ -4008,6 +4294,9 @@ window.__ModuleLoader__.load({
       importError,
       importMessage,
       staleRevision,
+      projectBudgetRows,
+      focusProjectKey,
+      day,
       onBack,
       onRetry,
       onReload,
@@ -4344,6 +4633,98 @@ window.__ModuleLoader__.load({
           ),
         )
       }
+      const renderProjectBudgets = () => {
+        const id = 'today-spend-setting-projectBudgets'
+        const hintId = `${id}-hint`
+        const hasError = errors?.projectBudgets !== undefined
+        const errorId = hasError ? `${id}-error` : undefined
+        const describedBy = [hintId, errorId].filter(Boolean).join(' ')
+        const current = isPlainObjectValue(draft?.projectBudgets) ? draft.projectBudgets : {}
+        const rows = Array.isArray(projectBudgetRows) ? projectBudgetRows : []
+        const updateEntry = (projectKey, field, value) => {
+          const entry = isPlainObjectValue(current[projectKey]) ? current[projectKey] : {}
+          onChange('projectBudgets', {
+            ...current,
+            [projectKey]: { ...entry, [field]: value },
+          })
+        }
+        const removeEntry = projectKey => {
+          const next = { ...current }
+          delete next[projectKey]
+          onChange('projectBudgets', next)
+        }
+        const labelFor = row => row.name ?? `#${row.key.slice(0, 8)}`
+        return h('div', { style: style.settingsField },
+          renderSourceRow('projectBudgets', h('span', {
+            style: style.settingsLabel,
+          }, t('settings.field.projectBudgets'))),
+          rows.length === 0
+            ? h('div', { style: style.settingsHint }, t('settings.projectBudgets.empty'))
+            : h('div', { id, style: { marginTop: '4px' } },
+              rows.map(row => {
+                const entry = isPlainObjectValue(current[row.key]) ? current[row.key] : {}
+                const inputId = `${id}-${row.key}`
+                const isFocus = focusProjectKey === row.key
+                return h('div', {
+                  key: row.key,
+                  style: {
+                    ...style.settingsControlRow,
+                    flexWrap: 'wrap',
+                    padding: '6px 0',
+                    borderTop: '1px solid var(--dsw-alias-border-l2)',
+                  },
+                },
+                h('span', { style: { ...style.modelName, flex: '1 1 140px', minWidth: 0 } }, labelFor(row)),
+                h('span', { style: { ...style.muted, flex: '0 0 auto', fontSize: '11px' } },
+                  t('project.monthSpent', { amount: money(row.spentCNY) })),
+                h('label', { style: { ...style.muted, display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px' } },
+                  t('budget.scope.daily'),
+                  h('input', {
+                    id: `${inputId}-daily`,
+                    ref: node => { if (isFocus) registerField(`projectBudgets:${row.key}`, node) },
+                    type: 'number',
+                    inputMode: 'decimal',
+                    step: 'any',
+                    min: 0,
+                    value: entry.dailyCNY ?? '',
+                    disabled,
+                    'aria-label': `${labelFor(row)} ${t('budget.scope.daily')}`,
+                    'aria-invalid': hasError ? 'true' : undefined,
+                    'aria-describedby': describedBy,
+                    style: { ...style.settingsInput, width: '84px' },
+                    onChange: event => { updateEntry(row.key, 'dailyCNY', event.target.value) },
+                  }),
+                ),
+                h('label', { style: { ...style.muted, display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px' } },
+                  t('budget.scope.monthly'),
+                  h('input', {
+                    id: `${inputId}-monthly`,
+                    type: 'number',
+                    inputMode: 'decimal',
+                    step: 'any',
+                    min: 0,
+                    value: entry.monthlyCNY ?? '',
+                    disabled,
+                    'aria-label': `${labelFor(row)} ${t('budget.scope.monthly')}`,
+                    'aria-invalid': hasError ? 'true' : undefined,
+                    'aria-describedby': describedBy,
+                    style: { ...style.settingsInput, width: '84px' },
+                    onChange: event => { updateEntry(row.key, 'monthlyCNY', event.target.value) },
+                  }),
+                ),
+                h('button', {
+                  type: 'button',
+                  style: { ...smallLink, ...(disabled ? style.linkButtonBusy : null) },
+                  disabled: disabled || !Object.hasOwn(current, row.key),
+                  onClick: () => { removeEntry(row.key) },
+                }, t('settings.projectBudgets.clear')),
+                )
+              }),
+            ),
+          h('div', { id: hintId, style: style.settingsHint }, t('settings.hint.projectBudgets')),
+          renderError('projectBudgets'),
+        )
+      }
       const warningItems = Array.isArray(config.warnings) ? config.warnings : []
       const warningFieldLabel = key => CONFIG_KEYS.includes(key)
         ? t(`settings.field.${key}`)
@@ -4668,6 +5049,7 @@ window.__ModuleLoader__.load({
               renderInput('historyDays', { integer: true, min: 31, max: 365, unit: 'settings.unit.days', hint: 'settings.hint.historyDays' }),
               renderInput('budgetWarnRatio', { unit: 'settings.unit.percent', hint: 'settings.hint.budgetWarnRatio' }),
             ),
+            renderProjectBudgets(),
           ),
         ),
         h('section', {
@@ -4820,6 +5202,7 @@ window.__ModuleLoader__.load({
       const settingsMountedRef = React.useRef(true)
       const settingsAutoReloadRef = React.useRef(null)
       const settingsFocusRef = React.useRef({})
+      const projectBudgetFocusRef = React.useRef(null)
       const settingsFileSeqRef = React.useRef(0)
       const modalRef = React.useRef(null)
       const confirmReturnRef = React.useRef(null)
@@ -4943,6 +5326,8 @@ window.__ModuleLoader__.load({
       const chartDaily = period === 'session' && Array.isArray(selected?.daily) ? selected.daily : daily
       const dailyBudget = value?.budgets?.daily
       const monthlyBudget = value?.budgets?.monthly
+      const projectBudgetEntries = normalizeProjectBudgets(value?.projectBudgets, value?.day)
+      const projectBudgetByKey = new Map(projectBudgetEntries.map(entry => [entry.key, entry]))
       const forecast = value?.forecast
       const lastCall = value?.lastCall ?? null
       const periodState = effectivePeriod(value, now)
@@ -5008,6 +5393,33 @@ window.__ModuleLoader__.load({
       const settingsStaleRevision = settingsOpen
         && configData !== null
         && (value?.configRevision ?? 0) > configData.revision
+      const projectBudgetSettingsRows = (() => {
+        const rows = new Map()
+        const add = (key, name, spentCNY) => {
+          if (typeof key !== 'string' || !PROJECT_KEY_PATTERN.test(key)) return
+          const existing = rows.get(key)
+          if (existing === undefined) {
+            rows.set(key, { key, name: name ?? null, spentCNY: Number.isFinite(spentCNY) ? spentCNY : 0 })
+          } else {
+            if (existing.name === null && typeof name === 'string' && name.length > 0) existing.name = name
+            if (!(existing.spentCNY > 0) && Number.isFinite(spentCNY)) existing.spentCNY = spentCNY
+          }
+        }
+        const monthProjects = value?.ranges?.month?.projects
+        for (const project of Array.isArray(monthProjects) ? monthProjects : []) {
+          if (project === null || typeof project !== 'object' || project.unassigned === true) continue
+          add(project.key, project.name, Number(project.totalCNY))
+        }
+        for (const entry of projectBudgetEntries) add(entry.key, entry.name, entry.monthly.spentCNY)
+        const focusProject = projectBudgetFocusRef.current
+        if (focusProject !== null) add(focusProject.key, focusProject.name, 0)
+        for (const key of Object.keys(isPlainObjectValue(settingsDraft?.projectBudgets) ? settingsDraft.projectBudgets : {})) {
+          add(key, null, 0)
+        }
+        return [...rows.values()].sort((a, b) => b.spentCNY - a.spentCNY
+          || (a.name ?? a.key).localeCompare(b.name ?? b.key)
+          || a.key.localeCompare(b.key))
+      })()
       const stale = failed && value !== undefined
       const readOnly = value?.readOnly === true
       const hasDailyBudget = dailyBudget !== undefined && dailyBudget.limitCNY > 0
@@ -5049,8 +5461,9 @@ window.__ModuleLoader__.load({
         if (inQuietHours(Date.now(), alertSettings.quietHours)) return
         const items = notificationsFor(value)
         const forecasts = forecastNotificationsFor(value, alertSettings)
+        const projectItems = projectBudgetNotificationsFor(value, alertSettings)
         const spike = anomalyFor(value, alertSettings)
-        if (items.length === 0 && forecasts.length === 0 && spike === null) return
+        if (items.length === 0 && forecasts.length === 0 && projectItems.length === 0 && spike === null) return
         const day = typeof value.day === 'string' ? value.day : beijingDate(Date.now())
         const month = day.slice(0, 7)
         const dailyFlags = readNotified(day)
@@ -5097,6 +5510,46 @@ window.__ModuleLoader__.load({
               body,
               tag: item.tag,
             })
+            notification.onclick = () => {
+              window.focus()
+              notification.close()
+            }
+            flags[item.key] = true
+            if (item.scope === 'monthly') writeMonthlyNotified(month, flags)
+            else writeNotified(day, flags)
+          } catch {
+            // Some webviews expose Notification but refuse to display it.
+          }
+        }
+        for (const item of projectItems) {
+          const flags = item.scope === 'monthly' ? monthlyFlags : dailyFlags
+          if (flags[item.key] === true) continue
+          const prefix = prefixFor(item)
+          const isForecast = item.key.endsWith(':forecast')
+          const title = isForecast
+            ? t(`${prefix}.forecastTitle`)
+            : t(`${prefix}.${item.threshold}Title`, {
+              threshold: thresholdPercent(item.thresholdRatio),
+            })
+          const body = isForecast
+            ? t(`${prefix}.forecastBody`, {
+              spent: money(item.spentCNY),
+              limit: money(item.limitCNY),
+              projected: money(item.projectedCNY),
+            })
+            : t(`${prefix}.${item.threshold}Body`, {
+              spent: money(item.spentCNY),
+              limit: money(item.limitCNY),
+              percent: percent(item.ratio),
+            })
+          try {
+            const notification = new Notification(
+              t('notify.projectTitle', { project: item.projectName, title }),
+              {
+                body: t('notify.projectBody', { project: item.projectName, body }),
+                tag: item.tag,
+              },
+            )
             notification.onclick = () => {
               window.focus()
               notification.close()
@@ -5425,7 +5878,16 @@ window.__ModuleLoader__.load({
 
       const applyLoadedConfig = payload => {
         setConfigData(payload)
-        setSettingsDraft(draftFromConfig(payload))
+        const nextDraft = draftFromConfig(payload)
+        if (projectBudgetFocusRef.current !== null
+          && isPlainObjectValue(nextDraft.projectBudgets)
+          && !Object.hasOwn(nextDraft.projectBudgets, projectBudgetFocusRef.current.key)) {
+          nextDraft.projectBudgets = {
+            ...nextDraft.projectBudgets,
+            [projectBudgetFocusRef.current.key]: { dailyCNY: '', monthlyCNY: '' },
+          }
+        }
+        setSettingsDraft(nextDraft)
         setSettingsErrors({})
         setSettingsClears({})
         setSettingsDateInputs({})
@@ -5461,6 +5923,7 @@ window.__ModuleLoader__.load({
       const performCloseSettings = (alsoCloseCard = false) => {
         cancelSettingsRequest()
         setSettingsOpen(false)
+        projectBudgetFocusRef.current = null
         setConfigData(null)
         setSettingsDraft(null)
         setSettingsMessage(null)
@@ -5566,12 +6029,16 @@ window.__ModuleLoader__.load({
         return undefined
       }, [pendingConfirm])
 
-      const openSettings = () => {
+      const openSettings = focus => {
         if (settingsOpen) {
           closeSettingsIfAllowed(false)
           return
         }
         if (settingsSaving) return
+        const nextFocus = focus !== null && typeof focus === 'object' && typeof focus.key === 'string'
+          ? { key: focus.key, name: typeof focus.name === 'string' ? focus.name : null }
+          : null
+        projectBudgetFocusRef.current = nextFocus
         if (detailSession !== null) setDetailSession(null)
         if (detailProject !== null) setDetailProject(null)
         if (rangeOpen) setRangeOpen(false)
@@ -5587,6 +6054,11 @@ window.__ModuleLoader__.load({
         resetSettingsMigrationState()
         void loadConfig()
       }
+
+      React.useEffect(() => {
+        if (!settingsOpen || projectBudgetFocusRef.current === null || configData === null) return
+        focusSettingField(`projectBudgets:${projectBudgetFocusRef.current.key}`)
+      }, [settingsOpen, configData])
 
       const changeSettingField = (key, value, options = {}) => {
         setSettingsDraft(previous => ({ ...(previous ?? {}), [key]: value }))
@@ -6481,7 +6953,7 @@ window.__ModuleLoader__.load({
                 onMouseLeave: event => { setSecondaryButtonHover(event, false, settingsOpen) },
                 onFocus: event => { setSecondaryButtonHover(event, true, settingsOpen) },
                 onBlur: event => { setSecondaryButtonHover(event, false, settingsOpen) },
-                onClick: openSettings,
+                onClick: () => { openSettings() },
               },
               h('svg', {
                 viewBox: '0 0 24 24',
@@ -6572,6 +7044,9 @@ window.__ModuleLoader__.load({
                 importError: settingsImportError,
                 importMessage: settingsImportMessage,
                 staleRevision: settingsStaleRevision,
+                projectBudgetRows: projectBudgetSettingsRows,
+                focusProjectKey: projectBudgetFocusRef.current?.key ?? null,
+                day: value?.day,
                 onBack: () => { closeSettingsIfAllowed(false) },
                 onRetry: () => { void loadConfig() },
                 onReload: () => { void loadConfig() },
@@ -6627,6 +7102,14 @@ window.__ModuleLoader__.load({
                 onOpen: id => { openSession(id) },
                 canOpenSession,
                 sessionError,
+                budget: projectBudgetByKey.get(detailProject),
+                warnRatio,
+                onSetBudget: () => {
+                  openSettings({
+                    key: detailProject,
+                    name: projectDetail?.project?.name ?? null,
+                  })
+                },
               })
               : h(React.Fragment, null,
           h('div', { style: style.tabs, role: 'group', 'aria-label': heading },
@@ -6866,6 +7349,17 @@ window.__ModuleLoader__.load({
                     const unassigned = project.unassigned === true
                     const key = unassigned ? 'unassigned' : String(project.key)
                     const label = projectDisplayName(project, duplicateProjects, t)
+                    const projectBudget = unassigned ? undefined : projectBudgetByKey.get(key)
+                    const projectMonthly = projectBudget === undefined
+                      ? undefined
+                      : budgetState(projectBudget.monthly, { monthly: true, day: value?.day })
+                    const projectBudgetColor = projectMonthly === undefined
+                      ? undefined
+                      : projectMonthly.over > 0 || projectMonthly.ratio >= 1
+                        ? 'var(--dsw-alias-state-error-primary)'
+                        : projectMonthly.ratio >= warnRatio
+                          ? 'var(--dsw-alias-state-warn-primary)'
+                          : 'var(--dsw-alias-label-secondary)'
                     const content = h(React.Fragment, null,
                       h('div', { style: style.row },
                         h('span', { style: style.modelName }, label),
@@ -6877,6 +7371,14 @@ window.__ModuleLoader__.load({
                         })
                         + (project.share > 0 ? ` · ${t('session.share', { percent: percent(project.share) })}` : '')
                         + (unassigned ? ` · ${t('project.unassignedHint')}` : '')),
+                      projectMonthly === undefined
+                        ? null
+                        : h('div', { style: { ...style.muted, fontSize: '11px', marginBottom: '4px', color: projectBudgetColor } },
+                          t('project.budget', {
+                            spent: money(projectMonthly.spent),
+                            limit: money(projectMonthly.limit),
+                            percent: percent(projectMonthly.ratio),
+                          })),
                     )
                     return h('div', { key, style: style.sessionRow },
                       unassigned

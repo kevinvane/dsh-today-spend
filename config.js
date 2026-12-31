@@ -27,15 +27,20 @@ export const CONFIG_KEYS = Object.freeze([
   'quietHoursEnabled',
   'quietHoursStart',
   'quietHoursEnd',
+  'projectBudgets',
 ])
 
 const CONFIG_KEY_SET = new Set(CONFIG_KEYS)
 const PRICE_FIELDS = Object.freeze(['cacheHit', 'cacheMiss', 'cacheWrite', 'output'])
 const PRICE_FIELD_SET = new Set(PRICE_FIELDS)
+const PROJECT_BUDGET_FIELDS = Object.freeze(['dailyCNY', 'monthlyCNY'])
+const PROJECT_BUDGET_FIELD_SET = new Set(PROJECT_BUDGET_FIELDS)
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+const PROJECT_KEY_PATTERN = /^[0-9a-f]{12}$/
 const MAX_DATE_ITEMS = 1000
 const MAX_PRICE_KEYS = 100
 const MAX_PRICE_KEY_LENGTH = 128
+const MAX_PROJECT_BUDGET_KEYS = 100
 const MAX_INVALID_BACKUPS = 5
 const CONFIG_VERSION = 1
 
@@ -57,6 +62,7 @@ const DEFAULTS = Object.freeze({
   quietHoursEnabled: false,
   quietHoursStart: '22:00',
   quietHoursEnd: '08:00',
+  projectBudgets: {},
 })
 
 const writeChains = new Map()
@@ -188,6 +194,31 @@ export function validateField(key, value) {
           entry[field] = normalizedNumber(amount)
         }
         normalized[modelKey] = entry
+      }
+      return { ok: true, value: normalized }
+    }
+    case 'projectBudgets': {
+      if (!isPlainObject(value)) return { ok: false, code: 'type' }
+      const keys = Object.keys(value)
+      if (keys.length > MAX_PROJECT_BUDGET_KEYS) return { ok: false, code: 'too-many' }
+      const normalized = {}
+      for (const projectKey of keys) {
+        if (typeof projectKey !== 'string'
+          || !PROJECT_KEY_PATTERN.test(projectKey)
+          || DANGEROUS_KEYS.has(projectKey)) {
+          return { ok: false, code: 'format' }
+        }
+        const budget = value[projectKey]
+        if (!isPlainObject(budget)) return { ok: false, code: 'type' }
+        const entry = {}
+        for (const field of Object.keys(budget)) {
+          if (!PROJECT_BUDGET_FIELD_SET.has(field)) return { ok: false, code: 'unknown-field' }
+          const amount = budget[field]
+          if (typeof amount !== 'number' || !Number.isFinite(amount)) return { ok: false, code: 'type' }
+          if (amount < 0) return { ok: false, code: 'range' }
+          entry[field] = normalizedNumber(amount)
+        }
+        if (Object.keys(entry).length > 0) normalized[projectKey] = entry
       }
       return { ok: true, value: normalized }
     }
@@ -338,6 +369,46 @@ export function sanitizeLayer(raw, options = {}) {
             entry[field] = normalizedNumber(amount)
           }
           sanitized[modelKey] = entry
+        }
+        values[key] = sanitized
+        break
+      }
+      case 'projectBudgets': {
+        if (!isPlainObject(value)) {
+          warn(key, 'type')
+          break
+        }
+        const sanitized = {}
+        for (const projectKey of Object.keys(value)) {
+          if (typeof projectKey !== 'string'
+            || !PROJECT_KEY_PATTERN.test(projectKey)
+            || DANGEROUS_KEYS.has(projectKey)) {
+            warn(key, 'format')
+            continue
+          }
+          const budget = value[projectKey]
+          if (!isPlainObject(budget)) {
+            warn(key, 'type')
+            continue
+          }
+          const entry = {}
+          for (const field of Object.keys(budget)) {
+            if (!PROJECT_BUDGET_FIELD_SET.has(field)) {
+              warn(key, 'unknown-field')
+              continue
+            }
+            const amount = budget[field]
+            if (typeof amount !== 'number' || !Number.isFinite(amount)) {
+              warn(key, 'type')
+              continue
+            }
+            if (amount < 0) {
+              warn(key, 'range')
+              continue
+            }
+            entry[field] = normalizedNumber(amount)
+          }
+          if (Object.keys(entry).length > 0) sanitized[projectKey] = entry
         }
         values[key] = sanitized
         break

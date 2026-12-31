@@ -173,6 +173,9 @@ test('PUT config persists all fields, hot applies, rebuilds tools, and survives 
         quietHoursEnabled: true,
         quietHoursStart: '23:15',
         quietHoursEnd: '06:45',
+        projectBudgets: {
+          abcdef012345: { dailyCNY: 1.5, monthlyCNY: 20 },
+        },
       }
       const { response, body } = await configPut(app, { revision: 0, overrides })
       assert.equal(response.status, 200)
@@ -194,6 +197,7 @@ test('PUT config persists all fields, hot applies, rebuilds tools, and survives 
       assert.equal(body.effective.quietHoursEnabled, true)
       assert.equal(body.effective.quietHoursStart, '23:15')
       assert.equal(body.effective.quietHoursEnd, '06:45')
+      assert.deepEqual(body.effective.projectBudgets, overrides.projectBudgets)
       assert.equal(body.inherited.dailyBudgetCNY, 7)
       assert.deepEqual(body.inherited.prices, patch.prices)
       assert.deepEqual(body.inherited.holidays, patch.holidays)
